@@ -1,0 +1,46 @@
+; Engine configuration file.
+; Godot 4 project — Phase 0 skeleton (no gameplay).
+; Original game: HTML5 <canvas id="game" width="960" height="560"> → same viewport here.
+
+config_version=5
+
+[application]
+
+config/name="Three Floors to Death"
+config/name_localized="سه طبقه تا مرگ"
+config/version="0.1.0-phase0"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7", "Mobile")
+
+[autoload]
+
+GameConfig="*res://scripts/autoload/game_config.gd"
+AssetRegistry="*res://scripts/autoload/asset_registry.gd"
+MobileInput="*res://scripts/autoload/mobile_input.gd"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=560
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+window/handheld/orientation=4
+
+[gui]
+
+theme/custom_font="res://assets/fonts/ttf/Vazirmatn-Regular.ttf"
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+pointing/emulate_mouse_from_touch=true
+
+[internationalization]
+
+locale/fallback="fa"
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true
