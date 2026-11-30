@@ -7,6 +7,10 @@ extends Node2D
 ##   ۴) آرش همراه بام می‌افتد و روی زمین می‌غلتد
 ##   ۵) زامبی‌ها روی آوار هجوم می‌آورند؛ غبار می‌نشیند
 ##   ۶) محو تیره → صفحهٔ باخت
+## v0.2.3 بخش ۴ — زامبی‌های این سکانس دقیقاً همان «زامبی‌های واقعی بازی» هستند
+##   (همان کلاس Zombie و همان ترسیم برداری: اندازه/نسبت بدن/رنگ‌بندی/سبک هنری
+##   یکسان — هیچ شکل جایگزین یا موقتی وجود ندارد و هیچ دارایی جدیدی تولید نشده؛
+##   بالا-رفتن و دویدن با همان اسپرایت برداری و انیمیشن مناسب انجام می‌شود)
 ## زمان‌بندی DF_T مرجع (~۲۰٪ فشرده) و زیرنویس‌های DF_CAPS عیناً همان‌ها.
 
 const DF_T := {
@@ -30,7 +34,8 @@ const DF_CAPS := [
 var world: Node = null
 var t := 0.0
 var ended := false
-var climbers: Array = []           # [{floor, side, x0}]
+var climbers: Array = []           # [{zombie, side, hw, yTop}]
+var swarmers: Array = []           # [{zombie, from_x, to_x, delay}]
 var _boom: Array = [false, false, false, false]  # انفجار طبقهٔ ۰/۱ (دو مرحله)
 var _roof_hit := false
 var _landed := false
@@ -43,12 +48,21 @@ func setup(w: Node) -> void:
         alive.sort_custom(func(a, b) -> bool: return absf(TFTD.TOWER_X - a.position.x) < absf(TFTD.TOWER_X - b.position.x))
         var floors_of := [0, 0, 1, 1, 2, 2]
         for i in range(mini(6, alive.size())):
-                var z = alive[i]
-                climbers.append({"floor": floors_of[i], "side": -1 if z.position.x < TFTD.TOWER_X else 1})
-        # اگر زامبی زنده نبود، چند شبح برای برقراری صحنه
+                var src = alive[i]
+                climbers.append(_make_cine_zombie(str(src.type), int(floors_of[i]),
+                        -1 if src.position.x < TFTD.TOWER_X else 1))
+        # اگر زامبی زنده نبود، همان زامبی‌های واقعی بازی از نوع normal
         if climbers.is_empty():
                 for i in range(3):
-                        climbers.append({"floor": i % 3, "side": -1 if i % 2 == 0 else 1})
+                        climbers.append(_make_cine_zombie("normal", i % 3, -1 if i % 2 == 0 else 1))
+        # هجوم روی آوار — ۸ زامبی واقعی از دو طرف میدان می‌دوند
+        for i in range(8):
+                var ztype := "fast" if i % 3 == 2 else "normal"
+                var cz := _make_cine_zombie(ztype, 0, 1)
+                var from_x := -40.0 + i * 130.0
+                var to_x := TFTD.TOWER_X + (float(i % 2) * 30.0 - 15.0) + (24.0 if i % 3 == 0 else -26.0)
+                swarmers.append({"zombie": cz.zombie, "from_x": from_x, "to_x": to_x,
+                        "delay": float(i) * 0.37, "dir": 1 if to_x > from_x else -1})
         t = 0.0
         ended = false
         _cap_idx = -1
@@ -57,6 +71,18 @@ func setup(w: Node) -> void:
                 world.tower_view.cine_cracks = 0.0
         if world.audio != null:
                 world.audio.cs_rumble()
+
+## ساخت یک زامبی «واقعیِ بازی» برای سکانس — همان کلاس/ترسیم گیم‌پلی؛
+## به لیست zombies دنیا اضافه نمی‌شود (هوش مصنوعیِ موج خاموش است، حرکت دستی کنترل می‌شود)
+func _make_cine_zombie(ztype: String, floor_i: int, side: int) -> Dictionary:
+        var z := Zombie.make(ztype, maxi(1, world.wave), TFTD.CHAPTER_1, null)
+        z.world = null                     # بدون ذرات/آسیب تُرک در سکانس
+        z.position = Vector2(TFTD.TOWER_X, TFTD.GROUND_Y)
+        z.dir = -side                      # رو به برج
+        z.walk_phase = randf() * PI * 2.0
+        add_child(z)
+        var hw := 56.0 if floor_i == 0 else (50.0 if floor_i == 1 else 44.0)
+        return {"zombie": z, "side": side, "hw": hw, "floor": floor_i}
 
 func finish() -> void:
         if ended:
@@ -82,8 +108,20 @@ func _process(dt: float) -> void:
         if t < float(DF_T.col1) and randf() < dt * 2.4 and world.audio != null:
                 world.audio.cs_rumble()
 
-        ## ۱) بالا آمدن زامبی‌ها (پیشرفت تا climbEnd)
+        ## ۱) بالا آمدن زامبی‌های واقعی دیوار (پیشرفت تا climbEnd)
         var climb_k := clampf(t / float(DF_T.climbEnd), 0.0, 1.0)
+        for c in climbers:
+                var z: Zombie = c.zombie
+                var fl: int = c.floor
+                var side: int = c.side
+                var yBase := TFTD.GROUND_Y - fl * TFTD.TOWER_FLOOR_H
+                var yTop := yBase - TFTD.TOWER_FLOOR_H
+                var yy := lerpf(TFTD.GROUND_Y, yTop + 6.0, climb_k)
+                var xx := TFTD.TOWER_X + side * (float(c.hw) + 3.0)
+                var wob := sin(t * 9.0 + float(fl) * 2.1) * 2.0
+                z.position = Vector2(xx + wob, yy)
+                z.dir = -side                      # رو به دیوار برج
+                z.walk_phase += dt * 4.2           # انیمیشن بالا-رفتن با همان اسپرایت
 
         ## ۳) فروریختن طبقه‌ها (collapse مرجع)
         _collapse_floor(0, float(DF_T.col1), float(DF_T.col1Dur), 0.45)
@@ -145,7 +183,19 @@ func _process(dt: float) -> void:
                                 world.subs.say(str(DF_CAPS[i][2]), "n", "", false,
                                         float(DF_CAPS[i][1]) - float(DF_CAPS[i][0]))
 
-        ## ۶) محو تیره و پایان
+        ## ۵-b) هجوم زامبی‌های واقعی روی آوار
+        if t >= float(DF_T.swarm):
+                for s in swarmers:
+                    if t < float(DF_T.swarm) + float(s.delay):
+                            continue
+                    var z2: Zombie = s.zombie
+                    var k3 := clampf((t - float(DF_T.swarm) - float(s.delay)) * 1.2, 0.0, 1.0)
+                    var xx2: float = lerpf(float(s.from_x), float(s.to_x), k3)
+                    var bob := sin(t * 7.0 + float(s.from_x)) * 1.6
+                    z2.position = Vector2(xx2, TFTD.GROUND_Y + 6.0 - k3 * 6.0 + bob)
+                    z2.dir = 1 if int(s.to_x) >= int(s.from_x) else -1
+                    z2.walk_phase += dt * 5.4
+
         queue_redraw()
         if t >= float(DF_T.end):
                 finish()
@@ -203,7 +253,7 @@ func _brick_burst(i: int, n: int) -> void:
         if world.audio != null:
                 world.audio.cs_crack()
 
-# ---------------- رندر overlay: نوار سینما + زامبی‌های بالا-رونده + هجوم ----------------
+# ---------------- رندر overlay: نوار سینما + محو پایانی ----------------
 func _draw() -> void:
         # نوارهای سینمایی مرجع (۴۲px بالا/پایین)
         draw_rect(Rect2(0, 0, TFTD.W, 42), Color(0, 0, 0, 0.92))
@@ -212,49 +262,3 @@ func _draw() -> void:
         var fade := clampf((t - float(DF_T.fadeStart)) / float(DF_T.fadeDur), 0.0, 1.0)
         if fade > 0.0:
                 draw_rect(Rect2(0, 0, TFTD.W, TFTD.H), Color(0.031, 0.008, 0.016, fade))
-        _draw_climbers()
-        _draw_swarm()
-
-## زامبی‌های در حال بالا آمدن — سیلوئت هم‌روح مرجع (پوستهٔ ZTYPES)
-func _draw_climbers() -> void:
-        var climb_k := clampf(t / float(DF_T.climbEnd), 0.0, 1.0)
-        for c in climbers:
-                var fl: int = c.floor
-                var side: int = c.side
-                var hw := 56.0 if fl == 0 else (50.0 if fl == 1 else 44.0)
-                var yBase := TFTD.GROUND_Y - fl * TFTD.TOWER_FLOOR_H
-                var yTop := yBase - TFTD.TOWER_FLOOR_H
-                # از سطح زمین به طبقهٔ هدف می‌خزد
-                var yy := lerpf(TFTD.GROUND_Y, yTop + 6.0, climb_k)
-                var xx := TFTD.TOWER_X + side * (hw + 3.0)
-                var wob := sin(t * 9.0 + float(fl) * 2.1) * 2.0
-                _zombie_silhouette(xx + wob, yy, 0.9 if fl != 0 else 1.0, side)
-
-## هجوم روی آوار بعد از swarm — سیلوئت‌هایی که به تودهٔ آوار می‌دوند
-func _draw_swarm() -> void:
-        if t < float(DF_T.swarm):
-                return
-        for i in range(8):
-                var phase := (t - float(DF_T.swarm)) * 1.2 + float(i) * 0.37
-                var k := clampf(phase, 0.0, 1.0)
-                var from_x := -40.0 + i * 130.0
-                var to_x := TFTD.TOWER_X + (float(i % 2) * 30.0 - 15.0) + (24.0 if i % 3 == 0 else -26.0)
-                var xx := lerpf(from_x, to_x, k)
-                var yy := TFTD.GROUND_Y + 6.0 - k * 6.0
-                var bob := sin(t * 7.0 + float(i)) * 1.6
-                _zombie_silhouette(xx, yy + bob, 0.85, 1 if to_x > from_x else -1)
-
-## سیلوئت زامبی (بدنه + سر + دست‌های بالا — رنگ‌های همان نوع مرجع)
-func _zombie_silhouette(x: float, y: float, sc: float, side: int) -> void:
-        var skin := Color("#7fa657")
-        var shirt := Color("#4a5d73")
-        var s := sc
-        draw_set_transform(Vector2(x, y))
-        draw_circle(Vector2(side * 1.5 * s, -34 * s), 6.4 * s, skin)                     # سر
-        draw_circle(Vector2(side * 2.6 * s, -36 * s), 1.6 * s, Color(0.25, 0.32, 0.18))  # چشم
-        draw_rect(Rect2(-6 * s, -28 * s, 12 * s, 20 * s), shirt)                          # بدن
-        draw_line(Vector2(-6 * s, -26 * s), Vector2(-11 * s, -38 * s), skin, 3.4 * s, true)   # دست بالا
-        draw_line(Vector2(6 * s, -26 * s), Vector2(11 * s, -38 * s), skin, 3.4 * s, true)
-        draw_rect(Rect2(-5 * s, -8 * s, 4.2 * s, 8 * s), Color("#333d4d"))                # پاها
-        draw_rect(Rect2(1 * s, -8 * s, 4.2 * s, 8 * s), Color("#333d4d"))
-        draw_set_transform_matrix(Transform2D())

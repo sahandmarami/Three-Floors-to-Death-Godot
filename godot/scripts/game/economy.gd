@@ -22,6 +22,7 @@ var torch := {"owned": false, "battery": 100.0}                        # چرا�
 var peddler := {"cd": 0, "here": false, "visits": 0}                   # state.peddler مرجع (خط ۶۵۲۹)
 var night_hint_shown := false   # پیام آموزشی «شب شود» — فقط یک‌بار در طول بازی (v0.2.1)
 var radio_done := false         # معمای «کوک بی‌سیم» حل شده؟ (v0.2.2 — بخش ۸)
+var d1_choice := ""            # تصمیم D1_N03 فصل ۱ — "probe" / "rest" (v0.2.3 بخش ۵)
 var weapon_spent := 0          # مبنای غرامت «زیر آوار ماندن» — فازهای بعد
 var saved_wave := 0            # موجی که سیو روی آن است (۰ = بدون سیو)
 var stats := {"kills": 0, "earned": 0, "shots": 0, "maxCombo": 0, "turKills": 0}
@@ -115,6 +116,7 @@ func collect_save() -> Dictionary:
                 "peddlerCd": int(peddler.cd),
                 "nightHint": night_hint_shown,
                 "radioDone": radio_done,
+                "d1": d1_choice,
                 "stats": stats.duplicate(),
                 "torch": torch.duplicate(),
                 "weaponSpent": weapon_spent,
@@ -191,6 +193,7 @@ func apply_save(d: Dictionary) -> void:
         peddler.here = false
         night_hint_shown = bool(d.get("nightHint", false))
         radio_done = bool(d.get("radioDone", false))
+        d1_choice = str(d.get("d1", ""))
         var st: Dictionary = d.get("stats", {})
         for k in stats:
                 stats[k] = int(st.get(k, 0))
@@ -219,6 +222,7 @@ func reset() -> void:
         peddler = {"cd": 0, "here": false, "visits": 0}
         night_hint_shown = false
         radio_done = false
+        d1_choice = ""
         weapon_spent = 0
         stats = {"kills": 0, "earned": 0, "shots": 0, "maxCombo": 0, "turKills": 0}
         saved_wave = 0

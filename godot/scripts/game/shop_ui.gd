@@ -131,6 +131,7 @@ func _build_root() -> void:
         root.set_anchors_preset(Control.PRESET_FULL_RECT)
         root.mouse_filter = Control.MOUSE_FILTER_IGNORE
         add_child(root)
+        UiKit.apply_theme(root)
 
 ## پنل ساخت‌وساز — بالا-راست، جمع‌شونده (هم‌ارز #buildPanel مرجع)
 func _build_panel() -> void:
@@ -187,17 +188,20 @@ func _build_panel() -> void:
         hh2.set_anchors_preset(Control.PRESET_FULL_RECT)
         hh2.offset_left = 10
         hh2.offset_right = -10
-        hh2.add_theme_constant_override("separation", 6)
+        hh2.add_theme_constant_override("separation", UiKit.ICON_TEXT_SEP)
         hh2.alignment = BoxContainer.ALIGNMENT_CENTER
         hh2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        # RTL سربرگ مثل مرجع: آیکون ابزار راست، نام وسط، فلش جمع‌شدن چپ
+        # RTL سربرگ مثل مرجع — v0.2.3: کل گروه (آیکون + عنوان + فلش) یک واحد وسط سربرگ
         hh2.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        hh2.add_child(_glyph("tools", 17, UiKit.GOLD))
-        hh2.add_child(_rtl(_label("ساخت‌وساز", 16, UiKit.GOLD, font_bold)))
-        var chev_slot := Control.new()
-        chev_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        hh2.add_child(chev_slot)
+        var head_glyph := _glyph("tools", 17, UiKit.GOLD)
+        head_glyph.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        hh2.add_child(head_glyph)
+        var head_lbl := _rtl(_label("ساخت‌وساز", 16, UiKit.GOLD, font_bold))
+        head_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+        head_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        hh2.add_child(head_lbl)
         head_chev = _glyph("chev_down", 13, UiKit.TXT_DIM, 1.2)
+        head_chev.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         hh2.add_child(head_chev)
         head_btn.add_child(hh2)
         head_btn.pressed.connect(toggle_panel)
@@ -265,8 +269,8 @@ func _build_panel() -> void:
         scroll = ScrollContainer.new()
         scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
         scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-        # ارتفاع متناسب محتوا مثل مرجع — بدون فضای خالی اضافی
-        scroll.custom_minimum_size = Vector2(514, 0)
+        # v0.2.3 بخش ۲ — عرض پنل ≈ ۴۰٪ صفحه (۳۸۴px)؛ ارتفاع با _fit_scroll متناسب کالاها
+        scroll.custom_minimum_size = Vector2(372, 0)
         var scroll_pad := MarginContainer.new()
         scroll_pad.add_theme_constant_override("margin_left", 6)
         scroll_pad.add_theme_constant_override("margin_right", 6)
@@ -276,13 +280,13 @@ func _build_panel() -> void:
         body.add_child(scroll_pad)
         grid = GridContainer.new()
         grid.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        grid.columns = 5
+        grid.columns = 3                       # v0.2.3 — ۳ ستونِ هم‌اندازه در عرض ۳۸۴
         grid.add_theme_constant_override("h_separation", 6)
         grid.add_theme_constant_override("v_separation", 6)
         grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         scroll.add_child(grid)
 
-        status_label = _rtl(_label("", 10, Color("#d7e0f5"), font_med))
+        status_label = _rtl(_label("", 11, Color("#d7e0f5"), font_med))
         status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         status_label.visible = false
         var st_pad := MarginContainer.new()
@@ -298,10 +302,11 @@ func _tab_button(txt: String) -> Button:
         var b := Button.new()
         b.text = txt
         b.text_direction = Control.TEXT_DIRECTION_RTL
+        b.alignment = HORIZONTAL_ALIGNMENT_CENTER   # v0.2.3 — متنِ زبانه دقیقاً وسط
         b.focus_mode = Control.FOCUS_NONE
         b.add_theme_font_override("font", font_bold)
-        b.add_theme_font_size_override("font_size", 12)
-        b.custom_minimum_size = Vector2(92, 40)
+        b.add_theme_font_size_override("font_size", 11)
+        b.custom_minimum_size = Vector2(0, 40)
         b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         var sb := StyleBoxFlat.new()
         sb.bg_color = UiKit.TAB_A.lerp(UiKit.TAB_B, 0.4)
@@ -320,6 +325,7 @@ func _tab_button(txt: String) -> Button:
         return b
 
 ## حالت جمع‌شده: فقط سربرگ به‌صورت قرص (CSS: #buildPanel.collapsed)
+## v0.2.3 بخش ۲ — عرض باز ≈ ۴۰٪ عرض صفحه (۳۸۴px در فضای ۹۶۰)
 func _apply_collapsed() -> void:
         var body: VBoxContainer = null
         if panel.has_node("PV/Body"):
@@ -328,7 +334,7 @@ func _apply_collapsed() -> void:
                 body.visible = not collapsed
         head_chev.kind = "chev_up" if collapsed else "chev_down"
         head_chev.queue_redraw()
-        panel.custom_minimum_size.x = 170 if collapsed else 514
+        panel.custom_minimum_size.x = 170 if collapsed else 384
 
 func toggle_panel() -> void:
         collapsed = not collapsed
@@ -445,13 +451,13 @@ func _build_ped_dialog() -> void:
         sb.shadow_color = Color(0, 0, 0, 0.7)
         sb.shadow_size = 18
         ped_panel.add_theme_stylebox_override("panel", sb)
-        # عرض مرجع: 478 منطقی (اندازه‌گیری #peddlerPanel)
-        ped_panel.custom_minimum_size = Vector2(478, 0)
-        var cc := CenterContainer.new()
-        cc.set_anchors_preset(Control.PRESET_FULL_RECT)
-        cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        ped_dialog.add_child(cc)
-        cc.add_child(ped_panel)
+        # v0.2.3 بخش ۲ — پنجرهٔ جمع‌وجور در سمت راست: فروشنده و محیط بازی دیده می‌شوند
+        ped_panel.custom_minimum_size = Vector2(330, 0)
+        ped_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+        ped_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+        ped_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+        ped_panel.offset_right = -16
+        ped_dialog.add_child(ped_panel)
 
         var v := VBoxContainer.new()
         v.add_theme_constant_override("separation", 4)
@@ -738,14 +744,16 @@ class VecIcon extends Control:
                         c.draw_circle(Vector2(0, -8), 2.4, Color("#ffe9a8"))
                 draw_set_transform_matrix(Transform2D())
 
-# ================= کاشی فروشگاه (bp-tile مرجع — ۳ ستونه) =================
+# ================= کاشی فروشگاه — v0.2.3 بخش ۲: کارتِ هم‌اندازه، آیکون مرکز،
+# نام و قیمت زیر آیکون با فاصلهٔ مشخص (۳ ستون در عرض ۳۸۴)
 func _make_tile(kind: String, tex_path: String, vec_kind: String) -> Button:
         var b := Button.new()
         b.name = "tile_" + kind
         b.text = ""
         b.focus_mode = Control.FOCUS_NONE
         b.text_direction = Control.TEXT_DIRECTION_RTL
-        b.custom_minimum_size = Vector2(88, 119)
+        b.custom_minimum_size = Vector2(116, 134)
+        b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         var sb := StyleBoxFlat.new()
         sb.bg_color = UiKit.TILE_A.lerp(UiKit.TILE_B, 0.42)
         sb.set_corner_radius_all(13)
@@ -760,16 +768,16 @@ func _make_tile(kind: String, tex_path: String, vec_kind: String) -> Button:
         b.add_theme_stylebox_override("disabled", sb.duplicate())
         var v := VBoxContainer.new()
         v.set_anchors_preset(Control.PRESET_FULL_RECT)
-        v.offset_left = 3
-        v.offset_top = 5
-        v.offset_right = -3
-        v.offset_bottom = -3
-        v.alignment = BoxContainer.ALIGNMENT_BEGIN
-        v.add_theme_constant_override("separation", 2)
+        v.offset_left = 5
+        v.offset_top = 6
+        v.offset_right = -5
+        v.offset_bottom = -5
+        v.alignment = BoxContainer.ALIGNMENT_CENTER
+        v.add_theme_constant_override("separation", 4)
         v.mouse_filter = Control.MOUSE_FILTER_IGNORE
         b.add_child(v)
         var ic_holder := CenterContainer.new()
-        ic_holder.custom_minimum_size = Vector2(0, 50)
+        ic_holder.custom_minimum_size = Vector2(0, 52)
         ic_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
         v.add_child(ic_holder)
         if tex_path != "":
@@ -777,20 +785,21 @@ func _make_tile(kind: String, tex_path: String, vec_kind: String) -> Button:
                 ic.texture = _tex(tex_path)
                 ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
                 ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-                ic.custom_minimum_size = Vector2(46, 46)
+                ic.custom_minimum_size = Vector2(48, 48)
                 ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
                 ic_holder.add_child(ic)
         else:
                 var vi := VecIcon.new()
                 vi.kind = vec_kind
-                vi.custom_minimum_size = Vector2(44, 44)
+                vi.custom_minimum_size = Vector2(48, 48)
                 vi.mouse_filter = Control.MOUSE_FILTER_IGNORE
                 ic_holder.add_child(vi)
-        var nm := _rtl(_label("", 11, Color("#eef1fa"), font_semi))
+        var nm := _rtl(_label("", 12, Color("#eef1fa"), font_semi))
         nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
         nm.autowrap_mode = TextServer.AUTOWRAP_OFF
         nm.clip_text = true
-        nm.custom_minimum_size = Vector2(0, 18)
+        nm.custom_minimum_size = Vector2(0, 19)
         v.add_child(nm)
         # قرص قیمت با نقطهٔ سکه (bp-price مرجع)
         var pill := UiKit.cap_pill()
@@ -913,10 +922,11 @@ func refresh() -> void:
         _refresh_tile_texts()
         _fit_scroll()
 
-## ارتفاع ناحیهٔ کاشی‌ها متناسب محتوا — مثل مرجع (پنل بدون فضای خالی)
+## ارتفاع ناحیهٔ کاشی‌ها متناسب محتوا — v0.2.3: ۳ ستون؛ سقف = دو ردیف کارت،
+## بقیه با اسکرول (نه بزرگ‌شدن پنل) تا برج و شخصیت‌ها دیده شوند
 func _fit_scroll() -> void:
-        var rows := int(ceil(grid.get_child_count() / 5.0))
-        scroll.custom_minimum_size.y = clampf(rows * 119.0 + maxf(0, rows - 1) * 6.0 + 8.0, 0.0, 330.0)
+        var rows := int(ceil(grid.get_child_count() / 3.0))
+        scroll.custom_minimum_size.y = clampf(rows * 134.0 + maxf(0, rows - 1) * 6.0 + 8.0, 0.0, 276.0)
 
 func _build_stock_tiles() -> void:
         var stock: Array = world.peddler_stock
@@ -941,6 +951,7 @@ func _build_stock_tiles() -> void:
                 stock_tiles.append({"btn": b, "def": def})
 
 ## متن نام/قیمت/وضعیت همهٔ کاشی‌های فروشگاه (هم‌ارز tileStatus مرجع — خط ۲۰۰۹۲)
+## v0.2.3 — توضیح اولین کالای زبانه به‌صورت پیش‌فرض در خط وضعیت می‌ماند (خوانا روی موبایل)
 func _refresh_tile_texts() -> void:
         var eco: Economy = world.economy
         if tab == "ped":
@@ -957,7 +968,8 @@ func _refresh_tile_texts() -> void:
                         var bought: bool = it.get("bought", false)
                         pr.text = "خریداری شد" if bought else Gfx.fa_num(int(def.price))
                         pr.add_theme_color_override("font_color", UiKit.GREEN_OK if bought else UiKit.GOLD)
-                        show_status(str(def.desc) if not bought else "این کالا خریداری شد — کالای بعدی را ببین")
+                        if i == 0:
+                                show_status(str(def.desc) if not bought else "این کالا خریداری شد — کالای بعدی را ببین")
                 return
         var touch: bool = world != null and world.hud != null and world.hud.touch_mode
         for d in TFTD.BUILD_DEFS:
@@ -993,6 +1005,14 @@ func _refresh_tile_texts() -> void:
                         b.add_theme_stylebox_override("normal", ssb)
                         b.modulate = Color(0.82, 0.85, 0.9) if locked else Color.WHITE
                 b.mouse_entered.connect(func() -> void: show_status(st.tip))
+        # پیش‌فرضِ خط وضعیت: توضیح اولین کالای زبانه (لمس/اشاره بعداً جایگزین می‌کند)
+        var first_kind := ""
+        for d2 in TFTD.BUILD_DEFS:
+                if str(d2.tab) == tab and tiles.has(str(d2.kind)):
+                        first_kind = str(d2.kind)
+                        break
+        if first_kind != "":
+                show_status(_tile_status(first_kind).tip)
         # بدون خط وضعیت پیش‌فرض — تولتیپ فقط هنگام اشاره (مرجع: #bpTip شناور)
 
 func _tile_status(kind: String) -> Dictionary:

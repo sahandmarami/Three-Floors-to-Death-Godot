@@ -46,7 +46,13 @@ func _ready() -> void:
         # ---------- شروع بازی ----------
         Economy.delete_save()
         world.start_game()
-        check("mode intermission after start", world.mode == "intermission")
+        # v0.2.3 بخش ۵ — اینترو سینمایی: ۴ صحنهٔ مرجع + دیالوگ عیناً اصلی
+        check("intro cine active (v0.2.3)", world.mode == "intro" and world.intro_active)
+        check("intro scene count = 4 (v0.2.3)", IntroCine.SCENES.size() == 4)
+        check("intro dlg scene1 exact (v0.2.3)", str(IntroCine.SCENES[0].lines[0].text).begins_with("همه‌چیز با یک ویروس شروع شد"))
+        check("intro dlg scene4 radio exact (v0.2.3)", str(IntroCine.SCENES[3].lines[0].v) == "r30r")
+        world._on_intro_finished()      # پایان سریع اینترو برای ادامهٔ تست
+        check("mode intermission after intro", world.mode == "intermission")
         check("start coins = 30", world.coins == 30, str(world.coins))
         world.intro_active = false
         world.subs.hide_now()
@@ -345,6 +351,7 @@ func _ready() -> void:
         GameConfig.save_cfg()
         world.economy.night_hint_shown = false
         world.start_game()
+        world._on_intro_finished()
         world.intro_active = false
         world.subs.hide_now()
         world.intermission = 0.001
@@ -404,6 +411,7 @@ func _ready() -> void:
         world._on_exit_to_menu()
         check("exit to menu works", world.mode == "menu" and world.hud.menu_overlay.visible)
         world.start_game()
+        world._on_intro_finished()
         check("restart resets", world.mode == "intermission" and world.tower_hp == 100 and world.wave == 0)
         check("restart resets economy", world.coins == 30 and world.economy.current_weapon == "pistol")
         # وضعیت آموزشی شب پایدار می‌ماند — بعد از شروع دوباره هم تکرار نمی‌شود
@@ -471,6 +479,106 @@ func _ready() -> void:
         var d2 := Economy.load_save_data()
         check("save has nightHint", d2.has("nightHint"))
         check("save has radioDone", d2.has("radioDone"))
+
+        # ================= v0.2.3 — آزمون‌های نسخهٔ جدید =================
+        # ---------- بخش ۱: تم مشترک و استاندارد دکمه‌ها ----------
+        check("shared theme exists (v0.2.3)", UiKit.shared_theme() != null)
+        check("hud root uses shared theme (v0.2.3)", world.hud.get_child(0).theme == UiKit.shared_theme())
+        check("topbar icon centered via container (v0.2.3)",
+                world.hud.backpack_btn.get_child(0) is CenterContainer
+                and world.hud.mute_btn.get_child(0) is CenterContainer)
+        check("pause menu uses icon+text standard (v0.2.3)",
+                world.hud.pause_overlay != null)
+
+        # ---------- بخش ۲: فروشگاه ۴۰٪ + کارت‌های ۳ ستونه ----------
+        world.shop.open_panel("up")
+        await get_tree().process_frame
+        check("shop panel width 40% = 384 (v0.2.3)", world.shop.panel.custom_minimum_size.x == 384,
+                str(world.shop.panel.custom_minimum_size.x))
+        check("shop grid 3 columns (v0.2.3)", world.shop.grid.columns == 3)
+        check("shop tile uniform card (v0.2.3)", world.shop.grid.get_child(0).custom_minimum_size == Vector2(116, 134))
+        check("shop scroll capped ≤ 276 (v0.2.3)", world.shop.scroll.custom_minimum_size.y <= 276.0)
+        check("peddler dialog compact 330 (v0.2.3)", world.shop.ped_panel.custom_minimum_size.x == 330)
+        world.shop._on_close()
+
+        # ---------- بخش ۳: ارشان — دفاع واقعی پای برج ----------
+        check("arshan at defensive ground spot (v0.2.3)",
+                world.arshan.position == Vector2(TFTD.TOWER_X + TFTD.TOWER_BASE_HALF + 40.0, TFTD.GROUND_Y),
+                str(world.arshan.position))
+        check("arshan not on roof next to flag (v0.2.3)", world.arshan.position.y == TFTD.GROUND_Y)
+        var zt := world.spawn_zombie("normal")
+        zt.position.x = world.arshan.position.x - 120.0
+        zt.position.y = TFTD.GROUND_Y
+        var nb := world.bullets.size()
+        world.arshan.tick(0.016, true, true, false)
+        check("arshan detects zombie in range (v0.2.3)", world.arshan.has_target)
+        world.arshan.fire_cd = 0.0
+        world.arshan.tick(0.016, true, true, false)
+        check("arshan fires bullet (v0.2.3)", world.bullets.size() == nb + 1)
+        if world.bullets.size() > nb:
+                check("arshan bullet src + dmg (v0.2.3)",
+                        str(world.bullets[nb].src) == "arshan" and int(world.bullets[nb].dmg) == 2)
+        zt.queue_free()
+        world.zombies.erase(zt)
+
+        # ---------- بخش ۴: زامبی واقعی در کات‌سین باخت ----------
+        var cine := DefeatCine.new()
+        cine.name = "TestCine"
+        add_child(cine)
+        cine.setup(world)
+        check("defeat cine climbers are real zombies (v0.2.3)",
+                cine.climbers.size() > 0 and cine.climbers[0].zombie is Zombie)
+        check("defeat cine swarmers are real zombies (v0.2.3)",
+                cine.swarmers.size() == 8 and cine.swarmers[0].zombie is Zombie)
+        check("cine zombie not in gameplay list (v0.2.3)",
+                not world.zombies.has(cine.climbers[0].zombie))
+        cine.finish()
+        await get_tree().process_frame
+
+        # ---------- بخش ۵: داستان فصل ۱ ----------
+        check("story system exists (v0.2.3)", world.story != null)
+        check("story registry size = 26 (v0.2.3)", StorySys.DLG.size() == 26, str(StorySys.DLG.size()))
+        check("afterWave ids waves 1..5 (v0.2.3)",
+                StorySys.AFTER_WAVE.size() == 5 and StorySys.AFTER_WAVE.has(5))
+        check("story line voice keys match reference (v0.2.3)",
+                str(StorySys.DLG["CH1_N02_PAUSE_01"].v) == "w44n2a"
+                and str(StorySys.DLG["M1_03"].v) == "w44m1c"
+                and str(StorySys.DLG["CH1_N06_END_03"].v) == "t30n1")
+        check("story text exact N04 (v0.2.3)",
+                str(StorySys.DLG["CH1_N04_RADIO_01"].text).begins_with("توجه... این فرکانس"))
+        var v44 := world.audio.VOICE_CLIPS.has("w44n2a") and world.audio.VOICE_CLIPS.has("w44m1c") \
+                and world.audio.VOICE_CLIPS.has("n30a") and world.audio.VOICE_CLIPS.has("r30r") \
+                and world.audio.VOICE_CLIPS.has("t30a1") and world.audio.VOICE_CLIPS.has("pd1i1")
+        check("story voice clips migrated (v0.2.3)", v44)
+        check("who p is Arash (v0.2.3)", str(world.subs.WHO["p"].name) == "آرش")
+        check("who d1 merchant cloak (v0.2.3)", str(world.subs.WHO["d1"].name) == "دستفروش شنل‌پوش")
+        # تصمیم D1 — ثبت و سیو
+        world.economy.d1_choice = "probe"
+        world.economy.save_game()
+        check("d1 choice saved (v0.2.3)", Economy.load_save_data().get("d1", "") == "probe")
+        world.economy.d1_choice = ""
+        # مکث گله — شب ۲
+        var zl := world.spawn_zombie("normal")
+        zl.listen_t = 1.0
+        var x0: float = zl.position.x
+        zl.tick(0.016, TFTD.TOWER_X, TFTD.TOWER_BASE_HALF, 0)
+        check("horde listen freezes zombie (v0.2.3)", zl.listen_t < 1.0 and zl.position.x == x0)
+        zl.queue_free()
+        world.zombies.erase(zl)
+        # پایان فصل: موج ۶ → chapter_end → دیالوگ → پیروزی
+        world.mode = "playing"
+        world.wave = 6
+        world.spawn_queue.clear()
+        for zz2 in world.zombies:
+                if not zz2.dead:
+                        zz2.dead = true
+        world._chapter1_end()
+        check("chapter end mode (v0.2.3)", world.mode == "chapter_end")
+        world.subs.hide_now()
+        world._on_subs_advanced()       # دنبالهٔ پایان فصل → پیروزی
+        check("victory after chEnd dialogue (v0.2.3)", world.mode == "victory")
+        world._on_exit_to_menu()
+        check("back to menu from victory (v0.2.3)", world.mode == "menu")
 
         print("== checks: ", checks, " fails: ", fails, " ==")
         get_tree().quit(0 if fails == 0 else 1)

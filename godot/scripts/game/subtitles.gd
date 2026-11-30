@@ -12,10 +12,11 @@ extends CanvasLayer
 const WHO := {
         "n": {"name": "راوی", "color": "#ffd9a0"},
         "a": {"name": "ارشان", "color": "#ffb03c"},
-        "p": {"name": "سهند", "color": "#8fd6ff"},
+        "p": {"name": "آرش", "color": "#8fd6ff"},
         "r": {"name": "بی‌سیم", "color": "#a8e4a0"},
         "b": {"name": "نگهبان", "color": "#c44dff"},
         "d": {"name": "دستفروش", "color": "#d8a3ff"},
+        "d1": {"name": "دستفروش شنل‌پوش", "color": "#d8a3ff"},
         "m": {"name": "دکتر مریم", "color": "#7be3c8"},
 }
 

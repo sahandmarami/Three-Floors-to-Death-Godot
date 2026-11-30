@@ -14,6 +14,7 @@ const STAND_OFF := 84.0            # فاصلهٔ ایستادن از مرکز �
 
 var active := false
 var phase := "idle"                # idle | enter | talk | stay | leave
+var meeting := ""                  # "" | "m1" — گفت‌وگوی داستانی ملاقات ۱ (بخش ۵ v0.2.3)
 var look := 0                      # ۰..۳ — ایندکس ظاهر (اسپرایت کاربر)
 var dir_from := 1                  # از کدام سمت آمد (۱=چپ، -۱=راست)
 var dir := 1

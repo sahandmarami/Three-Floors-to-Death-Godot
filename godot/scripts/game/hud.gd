@@ -127,21 +127,10 @@ func _glyph(kind: String, px: float, col: Color, weight := 1.0) -> UiKit.Glyph:
         g.mouse_filter = Control.MOUSE_FILTER_IGNORE
         return g
 
-## دکمهٔ فهرستی با آیکون (m27-btn) — ترتیب RTL مرجع: آیکون راست، متن چپ
+## دکمهٔ فهرستی با آیکون — v0.2.3: استاندارد مشترک UiKit (گروه آیکون+متن وسط کادر)
 func _icon_text_btn(kind: String, txt: String, size: int, col: Color,
-                base: Button, icon_px := 22.0) -> Button:
-        var b := base
-        b.text = ""
-        var h := HBoxContainer.new()
-        h.set_anchors_preset(Control.PRESET_FULL_RECT)
-        h.alignment = BoxContainer.ALIGNMENT_CENTER
-        h.add_theme_constant_override("separation", 10)
-        h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        var l := _rtl(_label(txt, size, col, font_semi))
-        h.add_child(l)
-        h.add_child(_glyph(kind, icon_px, col))
-        b.add_child(h)
-        return b
+                variation: String, icon_px := 20.0) -> Button:
+        return UiKit.icon_text_button(txt, kind, col, size, icon_px, variation, 54.0)
 
 func _card(radius: int, border: Color, width_max: float, pad := Vector2(20, 16)) -> PanelContainer:
         var p := PanelContainer.new()
@@ -190,6 +179,7 @@ func _build() -> void:
         root.set_anchors_preset(Control.PRESET_FULL_RECT)
         root.mouse_filter = Control.MOUSE_FILTER_IGNORE
         add_child(root)
+        UiKit.apply_theme(root)
 
         over_layer = CanvasLayer.new()
         over_layer.name = "OverLayer"
@@ -200,6 +190,7 @@ func _build() -> void:
         oroot.set_anchors_preset(Control.PRESET_FULL_RECT)
         oroot.mouse_filter = Control.MOUSE_FILTER_IGNORE
         over_layer.add_child(oroot)
+        UiKit.apply_theme(oroot)
         _over_root = oroot
 
         # ---------- نوار بالا (بلوک ۲۴٫۰ مرجع): راست سکه/جون/موج — چپ توقف/صدا ----------
@@ -300,20 +291,21 @@ func _build() -> void:
         topbar.add_child(left_group)
 
         # دکمهٔ آیکونی کوله‌پشتی در نوار بالا (بخش ۴ — پنجرهٔ موجودی)
+        # v0.2.3 — آیکون به‌صورت گروه مرکزی داخل دکمه (بدون چسبیدن به لبه)
         backpack_btn = UiKit.icon_button(46, 15, false)
-        backpack_btn.add_child(_glyph("backpack", 20, UiKit.GOLD))
+        backpack_btn.add_child(UiKit.centered(_glyph("backpack", 20, UiKit.GOLD)))
         backpack_btn.pressed.connect(func() -> void: backpack_pressed.emit())
         left_group.add_child(backpack_btn)
 
         mute_btn = UiKit.icon_button(40, 13, false)
         mute_glyph = _glyph("sound_on", 19, Color("#e8ecf5"))
-        mute_btn.add_child(mute_glyph)
+        mute_btn.add_child(UiKit.centered(mute_glyph))
         mute_btn.pressed.connect(_toggle_mute)
         left_group.add_child(mute_btn)
 
         var pause_btn := UiKit.icon_button(46, 15, true)
         pause_glyph = _glyph("pause", 21, Color("#e8ecf5"))
-        pause_btn.add_child(pause_glyph)
+        pause_btn.add_child(UiKit.centered(pause_glyph))
         pause_btn.pressed.connect(func() -> void: pause_pressed.emit())
         left_group.add_child(pause_btn)
 
@@ -333,7 +325,7 @@ func _build() -> void:
         var rh := rsb.duplicate()
         rh.border_color = UiKit.GOLD
         radio_btn.add_theme_stylebox_override("hover", rh)
-        radio_btn.add_child(_glyph("radio", 22, UiKit.GOLD))
+        radio_btn.add_child(UiKit.centered(_glyph("radio", 22, UiKit.GOLD)))
         radio_btn.custom_minimum_size = Vector2(50, 50)
         radio_btn.set_anchors_preset(Control.PRESET_TOP_LEFT)
         radio_btn.offset_left = 12
@@ -588,7 +580,7 @@ func _build_menu(root: Control) -> void:
         menu_overlay.add_child(dev)
 
         # پایین-راست: چیپ نسخه (#ver42 مرجع) — فقط در منو
-        var ver := _label("v0.2.2 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
+        var ver := _label("v0.2.3 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
         ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
         ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
         ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -597,7 +589,8 @@ func _build_menu(root: Control) -> void:
         ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
         menu_overlay.add_child(ver)
 
-## محتوای دکمه‌های بزرگ منو: قاب آیکون + دو خط متن
+## محتوای دکمه‌های بزرگ منو — v0.2.3: گروهِ آیکون+متن به‌صورت یک واحد وسط کادر؛
+## متن‌ها هم داخل گروه مرکزچین‌اند (هیچ لبه‌چسبی/کجی)، فاصلهٔ ثابت استاندارد
 func _add_menu_btn_content(b: Button, icon: String, txt: String, small: String,
                 txt_size: int, small_col: Color, txt_col: Color,
                 txt_font: FontFile, small_label: Label = null) -> void:
@@ -608,7 +601,7 @@ func _add_menu_btn_content(b: Button, icon: String, txt: String, small: String,
         h.offset_right = -14
         h.offset_top = 10
         h.offset_bottom = -10
-        h.add_theme_constant_override("separation", 14)
+        h.add_theme_constant_override("separation", UiKit.ICON_TEXT_SEP + 4)
         h.alignment = BoxContainer.ALIGNMENT_CENTER
         h.mouse_filter = Control.MOUSE_FILTER_IGNORE
         var frame := PanelContainer.new()
@@ -629,14 +622,14 @@ func _add_menu_btn_content(b: Button, icon: String, txt: String, small: String,
         var v := VBoxContainer.new()
         v.add_theme_constant_override("separation", 3)
         v.alignment = BoxContainer.ALIGNMENT_CENTER
-        v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        v.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
         v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         v.mouse_filter = Control.MOUSE_FILTER_IGNORE
         var main := _rtl(_label(txt, txt_size, txt_col, txt_font))
-        main.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        main.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         v.add_child(main)
         var sl := small_label if small_label != null else _rtl(_label(small, 12, small_col, font_semi))
-        sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+        sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         v.add_child(sl)
         h.add_child(v)
         b.add_child(h)
@@ -665,8 +658,8 @@ func _build_pause(root: Control) -> void:
         v.add_child(sub)
 
         # شبکهٔ ۲ ستونی مرجع (پچ v27): «ادامه بازی» تمام‌عرض + شبکهٔ ۲×۲ بقیه
-        var resume := UiKit.gold_button("", 15, 16, 54)
-        _icon_text_btn("play", "ادامه بازی", 15, UiKit.INK, resume)
+        # v0.2.3 — همه از استاندارد مشترک آیکون+متنِ وسط‌چین استفاده می‌کنند
+        var resume := _icon_text_btn("play", "ادامه بازی", 15, UiKit.INK, "BtnGold")
         resume.pressed.connect(func() -> void: pause_pressed.emit())
         v.add_child(resume)
 
@@ -677,28 +670,24 @@ func _build_pause(root: Control) -> void:
         list.custom_minimum_size.y = 12
         v.add_child(list)
 
-        var pset := UiKit.sec_button("", 15, 16, 54)
-        _icon_text_btn("gear", "تنظیمات", 15, UiKit.TXT_SOFT, pset)
+        var pset := _icon_text_btn("gear", "تنظیمات", 15, UiKit.TXT_SOFT, "Button")
         pset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         pset.pressed.connect(func() -> void: _open_settings("pause"))
         list.add_child(pset)
 
-        var pabout := UiKit.sec_button("", 15, 16, 54)
-        _icon_text_btn("info", "درباره‌ی بازی", 15, UiKit.TXT_SOFT, pabout)
+        var pabout := _icon_text_btn("info", "درباره‌ی بازی", 15, UiKit.TXT_SOFT, "Button")
         pabout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         pabout.pressed.connect(func() -> void: _open_about("pause"))
         list.add_child(pabout)
 
-        var save_exit := UiKit.sec_button("", 15, 16, 54)
-        _icon_text_btn("save", "ذخیره و خروج", 15, UiKit.TXT_SOFT, save_exit)
+        var save_exit := _icon_text_btn("save", "ذخیره و خروج", 15, UiKit.TXT_SOFT, "Button")
         save_exit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         save_exit.pressed.connect(func() -> void:
                 show_pause(false)
                 save_exit_pressed.emit())
         list.add_child(save_exit)
 
-        var restart := UiKit.danger_button("", 15, 16, 54)
-        _icon_text_btn("restart", "شروع دوباره", 15, UiKit.DANGER_TXT, restart)
+        var restart := _icon_text_btn("restart", "شروع دوباره", 15, UiKit.DANGER_TXT, "BtnDanger")
         restart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         restart.pressed.connect(func() -> void:
                 ask_confirm("شروع دوباره؟", "پیشرفتِ ذخیره‌نشدهٔ این شب از دست می‌رود.", true,
@@ -808,13 +797,18 @@ func _settings_row(icon: String, txt: String) -> PanelContainer:
         sb.content_margin_bottom = 9
         p.add_theme_stylebox_override("panel", sb)
         var h := HBoxContainer.new()
-        h.add_theme_constant_override("separation", 9)
-        h.add_child(_glyph(icon, 20, UiKit.GOLD))
+        h.layout_direction = Control.LAYOUT_DIRECTION_RTL   # آیکون راست، متن بعد از آن
+        h.add_theme_constant_override("separation", UiKit.ICON_TEXT_SEP)
+        var g := _glyph(icon, 20, UiKit.GOLD)
+        g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        h.add_child(g)
         var l := _rtl(_label(txt, 14, UiKit.TXT_SOFT, font_semi))
         l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
         h.add_child(l)
         var slot := Control.new()
         slot.custom_minimum_size = Vector2(160, 26)
+        slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         h.add_child(slot)
         p.set_meta("slot", slot)
         p.add_child(h)

@@ -80,8 +80,11 @@ var radio: RadioUi                 # معمای «کوک بی‌سیم»
 var bp_ui: BackpackUi              # پنجرهٔ کوله‌پشتی
 var menu_bg: MenuBackdrop          # پس‌زمینهٔ هنری متحرک منو
 var cine: DefeatCine = null        # کات‌سین مرگ و تخریب برج
-var intro_active := false          # در حال پخش دیالوگ افتتاحیه
+var intro_active := false          # در حال پخش کات‌سین افتتاحیه
 var heartbeat_cd := 0.0
+var story: StorySys = null         # موتور داستان فصل ۱ (بخش ۵ v0.2.3)
+var _story_on_done := Callable()   # ادامه پس از پایان گفت‌وگوی داستانی
+var _horde_listen_done := false    # رویداد «مکث گله» شب ۲ — یک‌بار در هر اجرا
 
 var placing: Dictionary = {}       # {"type": kind} حالت نصب برجک (خط ۱۲۶۱ مرجع)
 var peddler_stock: Array = []      # کالاهای کمیاب این بازدید
@@ -116,11 +119,12 @@ func _ready() -> void:
         tower_view.name = "TowerView"
         shake_root.add_child(tower_view)
 
-        # ارشان — روی بام، پشت کنگره‌ها (drawTowerArshan مرجع)
+        # ارشان — نقطهٔ دفاعی پای برج، سمت راست دروازه (بخش ۳ v0.2.3):
+        #   نه کنار پرچمِ بام، نه در مسیر/دیدِ آرش روی بام
         arshan = Arshan.new()
         arshan.name = "Arshan"
         arshan.world = self
-        arshan.position = Vector2(TFTD.TOWER_X + TFTD.ARSHAN_ROOF_DX, TFTD.TOWER_TOP_Y)
+        arshan.position = Vector2(TFTD.TOWER_X + TFTD.TOWER_BASE_HALF + 40.0, TFTD.GROUND_Y)
         shake_root.add_child(arshan)
 
         entities = Node2D.new()
@@ -163,6 +167,12 @@ func _ready() -> void:
         subs.audio = audio
         add_child(subs)
         subs.advanced.connect(_on_subs_advanced)
+
+        # موتور داستان — رویدادهای شب‌های ۱..۶ مرجع (بخش ۵ v0.2.3)
+        story = StorySys.new()
+        story.name = "Story"
+        story.world = self
+        add_child(story)
 
         hud = Hud.new()
         add_child(hud)
@@ -253,7 +263,7 @@ func _on_move_changed(dir: int) -> void:
         move_dir = dir
 
 func _on_pause_pressed() -> void:
-        if mode == "menu" or mode == "gameover" or mode == "victory" or mode == "defeatcine":
+        if mode == "menu" or mode == "gameover" or mode == "victory" or mode == "defeatcine" or mode == "chapter_end":
                 return
         audio.click()
         paused = not paused
@@ -332,7 +342,11 @@ func _to_menu_common() -> void:
         mouse_down = false
         move_dir = 0
         intro_active = false
+        _story_on_done = Callable()
         subs.hide_now()
+        for c in get_children():
+                if c is IntroCine:
+                        c.queue_free()
         if cine != null and is_instance_valid(cine):
                 cine.finish()
         cine = null
@@ -438,6 +452,7 @@ func start_game() -> void:
         player.weapon_id = economy.current_weapon
         player.gold_ammo = false
         peddler.reset()
+        peddler.meeting = ""
         shop.hide_bubble()
         shop.hide_overlays_close()
         hud.hide_overlays()
@@ -451,48 +466,39 @@ func start_game() -> void:
         radio.close_panel()
         subs.hide_now()
         cine = null
+        _horde_listen_done = false
+        _story_on_done = Callable()
         _update_hud()
-        # دیالوگ داستانی افتتاحیه — کلیپ‌های اصلی in1p..in18p (فقط شروع تازه)
+        # کات‌سین سینمایی افتتاحیه — ۴ صحنهٔ مرجع با دیالوگ/صدای عیناً اصلی (بخش ۵ v0.2.3)
         intro_active = true
+        mode = "intro"
+        hud.set_menu_mode(true)
+        var intro := IntroCine.new()
+        intro.name = "IntroCine"
+        intro.world = self
+        add_child(intro)
+        intro.finished.connect(_on_intro_finished, CONNECT_ONE_SHOT)
+
+## پایان کات‌سین افتتاحیه — هم‌ارز endIntro مرجع: fade → شروع موج اول + پیام
+func _on_intro_finished() -> void:
+        intro_active = false
+        mode = "intermission"
+        intermission = TFTD.INTERMISSION_FIRST
         dayness = 0.14
-        day_target = 0.14
-        _play_intro_dialogue()
+        day_target = 0.0
+        hud.set_menu_mode(false)
+        # پاکسازی امن کات‌سین (مسیر سیگنال خودش را آزاد می‌کند؛ مسیر مستقل هم پوشش داده می‌شود)
+        for c in get_children():
+                if c is IntroCine:
+                        c.queue_free()
+        _announce("شب اول شد!", "برای شلیک کلیک/لمس کن — دفاع از برج را شروع کن")
 
-## دیالوگ افتتاحیه — هم‌ارز صحنهٔ «شهر متروکه → برج» مرجع (خط ۲۴۹۸۵ و صحنهٔ ۱..۴)
-## متن‌ها عیناً از فایل مرجع؛ صداهای کلیپ اصلی از assets/audio (بدون تولید صدا)
-const INTRO_LINES := [
-        {"who": "p", "v": "in1p", "text": "وای... شهر چی شده... دیروز اینجا همه‌چی عادی بود."},
-        {"who": "a", "v": "in2a", "text": "دیگه عادی نیست. ببین... اونا دیگه آدم نیستن."},
-        {"who": "p", "v": "in3p", "text": "این مرض چیکار کرده با مردم..."},
-        {"who": "a", "v": "in4a", "text": "غصه خوردن فایده نداره. باید قبل از تاریکی یه جای امن پیدا کنیم."},
-        {"who": "p", "v": "in7p", "text": "کجا؟ همه‌جا همینه!"},
-        {"who": "a", "v": "in8a", "text": "اونجا رو ببین... یه برج... چراغاش هنوز روشنه!"},
-        {"who": "p", "v": "in9p", "text": "اون برج اصلیه؟ یعنی کسی هنوز اون توئه؟"},
-        {"who": "a", "v": "in10a", "text": "اگه بریم اون تو، درش رو ببندیم و تعمیرش کنیم، چند شب می‌تونیم دووم بیاریم."},
-        {"who": "p", "v": "in13p", "text": "تعمیر؟ با چی؟"},
-        {"who": "a", "v": "in14a", "text": "با هر چی پیدا می‌کنیم — چوب، آهن، سیم..."},
-        {"who": "a", "v": "in17a", "text": "شب اول فقط باید زنده بمونیم؛ بعد کم‌کم قویش می‌کنیم."},
-        {"who": "p", "v": "in18p", "text": "باشه... راه بیفت. داره تاریک می‌شه."},
-]
-
-func _play_intro_dialogue() -> void:
-        var first := true
-        for ln in INTRO_LINES:
-                if first:
-                        subs.say(str(ln.text), str(ln.who), str(ln.v), true)
-                        first = false
-                else:
-                        subs.enqueue(str(ln.text), str(ln.who), str(ln.v), true)
-
-## پایان دیالوگ‌ها — افتتاحیه یا گفتگوی فروشنده (زیرنویس یکپارچه)
+## پایان دیالوگ‌ها — گفتگوی فروشنده یا دنبالهٔ داستانی (زیرنویس یکپارچه)
 func _on_subs_advanced() -> void:
-        if intro_active:
-                if not subs.visible_line():
-                        intro_active = false
-                        intermission = TFTD.INTERMISSION_FIRST
-                        day_target = 0.0
-                        _announce("مرحله ۱", "دفاع کن!")
-                return
+        if _story_on_done.is_valid():
+                var cb := _story_on_done
+                _story_on_done = Callable()
+                cb.call()
         if peddler.phase == "talk":
                 peddler.open_shop()
 
@@ -579,7 +585,7 @@ func start_wave(n: int) -> void:
 
 func wave_complete() -> void:
         if wave >= WAVES_IN_CH1:
-                _victory_phase1()
+                _chapter1_end()
                 return
         audio.clear_wave()
         audio.morning()
@@ -595,11 +601,42 @@ func wave_complete() -> void:
         going_night = false
         slowmo = maxf(slowmo, 0.45)
         _announce("روز شد!", "موج " + Gfx.fa_num(wave) + " پاک شد — شب را شروع کن")
-        peddler_roll()
+        # ملاقات ۱ فروشنده — بعد از موج ۲ (NIGHTS[2].merchant مرجع): ظاهر شنل‌پوش + گفت‌وگوی M1
+        if wave == 2:
+                peddler.meeting = "m1"
+                peddler_roll(true)
+        else:
+                peddler_roll()
+        # رویدادهای داستانی صبح — عیناً مرجع (afterWave، تأخیر ۱٫۲ ثانیه) — بخش ۵
+        story.after_wave(wave)
         # پیام آموزشی تغییر روز به شب — فقط در پایان روز اول، یک‌بار برای همیشه
         if wave == 1 and not economy.night_hint_shown and not GameConfig.night_hint_shown:
                 hud.show_night_hint()
         economy.save_game()
+        _update_hud()
+
+## پایان فصل ۱ — سینماییِ پایان مرجع: چنEND (برج‌سوزی/فرار/راوی) سپس پیروزی
+## (chEnd مرجع — هیچ سکانس تازه‌ای ساخته نمی‌شود؛ سوارشدن ماشین فاز بعدی است)
+func _chapter1_end() -> void:
+        if mode == "chapter_end":
+                return
+        mode = "chapter_end"
+        mouse_down = false
+        combo = 0
+        _clear_zombies()
+        bullets = []
+        spawn_queue = []
+        if shop.panel_open():
+                shop._on_close()
+        peddler.reset()
+        shop.hide_bubble()
+        audio.clear_wave()
+        audio.morning()
+        # خطوط پایان فصل — عیناً مرجع (t30a1/t30a2/t30n1) سپس پیام + صفحهٔ پیروزی
+        story.play(StorySys.CH_END, func() -> void:
+                hud.announce(StorySys.CH_END_MSG, "آماده‌ی حرکت شو...")
+                announce_t = 5.0
+                _victory_phase1())
         _update_hud()
 
 func _victory_phase1() -> void:
@@ -635,6 +672,9 @@ func start_night() -> void:
         economy.save_game()
         day_target = 0.0
         _announce("شب می‌شود...", "موج " + Gfx.fa_num(wave + 1) + " در راه است — آماده باش!")
+        # پیش از موج آخر فصل — خطوط مرجع preFinalWave[6] (بخش ۵)
+        if wave + 1 == WAVES_IN_CH1:
+                story.play(["CH1_N06_PRE_01", "CH1_N06_PRE_02"])
 
 func spawn_zombie(ztype: String) -> Zombie:
         var z := Zombie.make(ztype, wave, TFTD.CHAPTER_1, self)
@@ -644,6 +684,16 @@ func spawn_zombie(ztype: String) -> Zombie:
                 {"speed": 55, "life": 0.4, "size": 2.2, "grav": 180, "up": true})
         _update_hud()
         return z
+
+## رویداد «مکثِ گله» — شب ۲ مرجع: زامبی‌ها وسطِ راه مکث می‌کنند و گوش می‌سپارند
+func _horde_listen() -> void:
+        var n := 0
+        for z in zombies:
+                if not z.dead:
+                        z.listen_t = 2.4 + randf_range(0.0, 0.6)
+                        n += 1
+        if n > 0:
+                shake = maxf(shake, 2.0)
 
 # ---------------- فروشندهٔ دوره‌گرد (خط ۱۲۶۳۶ مرجع) ----------------
 ## هر روز (فقط در حالت day): بعد از ۱ روزِ خالی، شانس ۵۵٪ — با ۴ ظاهر اسپرایتی
@@ -671,6 +721,10 @@ func _ped_enter() -> void:
         var v0 := maxi(0, int(economy.peddler.visits) - 1)
         var look := v0 % TFTD.PED_LOOKS.size()
         var dir_from := 1 if v0 % 2 == 0 else -1
+        # ملاقات ۱ داستانی — عیناً MEET[1].look مرجع: شنل‌پوش از سمت چپ
+        if peddler.meeting == "m1":
+                look = 0
+                dir_from = 1
         peddler.enter(look, dir_from)
         audio.peddler()
         _announce("فروشنده‌ای از راه می‌رسد...", "پای برج منتظر است — لمسش کن و کالای کمیاب ببین")
@@ -701,8 +755,16 @@ func _pick_rare_stock() -> Array:
         return stock
 
 ## گفتگوی فروشنده از طریق زیرنویس یکپارچهٔ پایین صفحه (بخش ۳)
+## گفتگوی فروشنده — عادی یا ملاقات ۱ داستانی (بخش ۵ v0.2.3)
 func _on_ped_talk_line(idx: int) -> void:
         ped_line_idx = idx
+        if peddler.meeting == "m1":
+                var m1 := ["M1_01", "M1_02", "M1_03"]
+                if idx < m1.size():
+                        var id: String = m1[idx]
+                        var L: Dictionary = StorySys.DLG[id]
+                        subs.say(str(L.text), str(L.who), str(L.v), true)
+                return
         var voice := "pd1a1" if idx == 0 else ""
         subs.say(str(TFTD.PED_LINES[idx]), "d", voice, true)
 
@@ -711,6 +773,14 @@ func _on_ped_shop_ready() -> void:
         shop.panel.visible = false
         shop.collapsed = true
         shop._apply_collapsed()
+        # خداحافظی ملاقات ۱ — عیناً MEET[1].farewell مرجع
+        if peddler.meeting == "m1":
+                var F: Dictionary = StorySys.DLG["M1_FAREWELL"]
+                subs.say(str(F.text), str(F.who), str(F.v), false)
+                peddler.meeting = ""
+                # کالای ویژهٔ ملاقات ۱: نقشهٔ ساخت تسلا تضمین می‌شود (STORY_BIBLE ملاقات ۱)
+                if not bool(economy.bps.tesla):
+                        peddler_stock = [{"id": "tesla", "bp": true, "bought": false}]
         shop.open_ped_dialog()
 
 func _on_ped_left() -> void:
@@ -1526,6 +1596,10 @@ func _process(delta: float) -> void:
                                 spawn_timer = spawn_interval * randf_range(0.7, 1.3) * burst
                 elif zombies.all(func(z: Zombie) -> bool: return z.dead):
                         wave_complete()
+                # مکث گله — فقط شب ۲، وقتی نیمی از گروه راه افتاده (بخش ۵ v0.2.3)
+                if wave == 2 and not _horde_listen_done and spawn_queue.is_empty() and zombies.size() >= 5:
+                        _horde_listen_done = true
+                        _horde_listen()
                 var ratio := tower_hp / tower_max
                 if ratio < 0.4 and randf() < dt * (15.0 if ratio < 0.2 else 7.0):
                         var spots := [

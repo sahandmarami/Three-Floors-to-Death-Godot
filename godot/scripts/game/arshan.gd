@@ -1,29 +1,41 @@
 class_name Arshan
 extends Node2D
-## ارشان — همراه و دیده‌بان اصلی آرش (بخش ۸ درخواست v0.2.۲).
-## بازسازی وفادار رفتار نسخهٔ HTML (خطوط ۱۲۴۳۰..۱۲۵۶۰):
-##  · روی بامِ برج، سمت راست پرچم (TOWER.x + 38) با تابِ ملایم
-##  · شب‌ها هالهٔ فانوس (glow پیش‌ساختهٔ مرجع) + سایه
-##  · «رصد» واقعی: هر فریم وضعیت بازی را می‌سنجد و بارک‌های همان شرایط مرجع
-##    را می‌فرستد (aw1 شروع موج / aw2 گروه بزرگ / aw5 برج ترک‌خورده /
-##    aw4 باتری چراغ‌قوه / aw6 صبح بعد از موج) — متن و صدای همان کلیپ‌ها
-##  · ارتباط با رادیو: هنگام باز شدن معمای «کوک بی‌سیم» راهنمای همان متن مرجع
-##  · فریم‌های آمادهٔ کاربر (۸ فریم Walk) — بدون فریم جدید؛ ایستادن = فریم ۱
+## ارشان — همراهِ رادیویی و مدافعِ برج (v0.2.3 بخش ۳).
+## جایگاه: نقطهٔ دفاعی مناسب و قابل‌مشاهده — پای برج، سمت راست دروازه؛
+##   نه کنار پرچم، نه در مسیر حرکت/دیدِ آرش روی بام.
+## وظیفهٔ رادیویی حفظ شده (بخش ۸ v0.2.2): بارک‌های aw1..aw6 همان کلیپ‌های مرجع،
+##   رصدِ واقعی وضعیت بازی، راهنمای رادیو — متن و صدای عیناً همان کلیپ‌ها.
+## وظیفهٔ دفاعی تازه (همان بخش ۳ v0.2.3):
+##   · نزدیک‌ترین زامبی در برد را تشخیص می‌دهد و به سمتش می‌چرخد
+##   · با فاصلهٔ زمانی ثابت شلیک می‌کند؛ گلولهٔ قابل‌مشاهده (رگبارِ world.bullets)
+##   · برخورد گلوله = hit_zombie استاندارد → سلامتی زامبی کم می‌شود و کشتار ثبت
+##   · شدت متعادل: دمیج ۲ هر ۱٫۴ ثانیه در برد ۲۸۰ — جای نبرد اصلی آراش را نمی‌گیرد
+## فریم‌های آمادهٔ کاربر (۸ فریم Walk) — بدون فریم جدید؛ ایستادن = فریم ۱
 
 signal bark_requested(key: String, text: String, voice: String)
+
+const DEF_RANGE := 280.0          # برد شلیک دفاعی
+const DEF_INTERVAL := 1.4         # فاصلهٔ شلیک (ثانیه)
+const DEF_DMG := 2                # دمیج هر گلوله — متعادل، مکمل آرش
+const BULLET_SPD := 640.0
+const MUZZLE_H := -17.0           # ارتفاع لوله از پای پا (هم‌ارز آرش)
 
 var world: Node = null
 var frames: Array[Texture2D] = []
 var sprite: Sprite2D
 var anim_time := 0.0
 var dayness := 1.0
-var vis := 0.0                     # fade حضور روی بام (مرجع ARSHAN.vis)
+var vis := 0.0                     # fade حضور (مرجع ARSHAN.vis)
 var last_bark := -99.0
 var play_t := 0.0                  # زمان از شروع موج فعلی
 var day_t := 0.0                   # زمان از شروع روز فعلی
 var day_done := false
 var flags := {"tower": false, "batt": false, "group": false, "start": false}
-var look := 1                      # جهت نگاه دیده‌بان (سمت خطر) — ۱=راست
+var look := 1                      # جهت نگاه — از نزدیک‌ترین تهدید
+var fire_cd := 0.0                 # شمارش معکوس شلیک دفاعی
+var fire_flash := 0.0              # شعلهٔ دهانه
+var aim_angle := 0.0               # زاویهٔ سلاح به سمت هدف
+var has_target := false
 var _glow_cache: ImageTexture = null
 
 func _ready() -> void:
@@ -67,30 +79,50 @@ func _glow() -> ImageTexture:
         _glow_cache = ImageTexture.create_from_image(img)
         return _glow_cache
 
+## نزدیک‌ترین زامبی زندهٔ داخل برد — هدف دفاعی
+func _find_target() -> Node2D:
+        if world == null:
+                return null
+        var best: Node2D = null
+        var best_d := DEF_RANGE
+        for z in world.zombies:
+                if z.dead:
+                        continue
+                var d: float = absf(z.position.x - position.x)
+                if d < best_d:
+                        best_d = d
+                        best = z
+        return best
+
+## حلقهٔ شب/روز — رصد + بارک + دفاع
 func tick(dt: float, night: bool, playing: bool, day_mode: bool) -> void:
         anim_time += dt
         vis = move_toward(vis, 1.0 if (playing or day_mode) else 0.0, dt * 2.0)
+        fire_flash = maxf(0.0, fire_flash - dt)
         if world == null:
                 return
         var w := world
-        # تاب ایستادن + نگاه به سمتِ بیشترِ زامبی‌ها (رصد واقعی)
-        if night and playing:
-                var alive := 0
-                var l := 0
-                var r := 0
-                for z in w.zombies:
-                        if not z.dead:
-                                alive += 1
-                                if z.position.x < TFTD.TOWER_X:
-                                        l += 1
-                                else:
-                                        r += 1
-                if alive > 0:
-                        look = 1 if r >= l else -1
+        # ---------- دفاع واقعی (فقط در جریان موج) ----------
+        if playing and not w.paused:
+                var target := _find_target()
+                has_target = target != null
+                if has_target:
+                        var tx: float = target.position.x - position.x
+                        var ty: float = (target.position.y - 22.0) - (position.y + MUZZLE_H)
+                        aim_angle = atan2(ty, tx)
+                        look = 1 if tx >= 0.0 else -1
+                else:
+                        look = _watch_side()
                 sprite.flip_h = look < 0
-        elif not night:
-                sprite.flip_h = false
-        # بارک‌های مرجع — فقط در گیم‌پلی، فاصلهٔ حداقلی، بدون هم‌پوشانی زیرنویس
+                fire_cd -= dt
+                if has_target and fire_cd <= 0.0:
+                        fire_cd = DEF_INTERVAL
+                        _fire()
+        else:
+                has_target = false
+                if not night:
+                        sprite.flip_h = false
+        # ---------- بارک‌های مرجع — فقط در گیم‌پلی، فاصلهٔ حداقلی ----------
         var subs: SubtitleLayer = w.subs
         if subs == null or subs.visible_line():
                 return
@@ -135,6 +167,36 @@ func tick(dt: float, night: bool, playing: bool, day_mode: bool) -> void:
                         last_bark = w.anim_time
                         _emit_bark("aw6")
 
+## سمت بیشترِ زامبی‌ها (رصد — وقتی هدف مستقیم در برد نیست)
+func _watch_side() -> int:
+        if world == null:
+                return 1
+        var l := 0
+        var r := 0
+        for z in world.zombies:
+                if not z.dead:
+                        if z.position.x < position.x:
+                                l += 1
+                        else:
+                                r += 1
+        return 1 if r >= l else -1
+
+## شلیک دفاعی — گلولهٔ واقعی در سیستمِ bullets (قابل‌مشاهده + برخورد استاندارد)
+func _fire() -> void:
+        fire_flash = 0.07
+        var m := position + Vector2(cos(aim_angle), sin(aim_angle)) * 20.0 + Vector2(0, MUZZLE_H)
+        world.bullets.append({
+                "x": m.x, "y": m.y,
+                "vx": cos(aim_angle) * BULLET_SPD, "vy": sin(aim_angle) * BULLET_SPD,
+                "dmg": DEF_DMG, "r": 4.0, "life": 0.8,
+                "knock": 1.0, "dead": false, "pellet": false,
+                "gold": false, "src": "arshan",
+        })
+        world.spawn_particles(m.x, m.y, 3, Color("#ffe9a8"),
+                {"speed": 90, "life": 0.16, "size": 2, "grav": 0, "dir": aim_angle, "spread": PI / 3.0})
+        if world.audio != null:
+                world.audio.shoot_pistol()
+
 func _emit_bark(key: String) -> void:
         var b: Dictionary = TFTD.ARSHAN_BARKS[key]
         bark_requested.emit(key, str(b.text), str(b.voice))
@@ -157,14 +219,29 @@ func reset_run() -> void:
         day_done = false
         flags = {"tower": false, "batt": false, "group": false, "start": false}
         last_bark = -99.0
+        fire_cd = 0.6
+        has_target = false
 
 func _draw() -> void:
         if vis <= 0.01:
                 return
-        # سایهٔ ایستادن روی بام (خط مرجع drawTowerArshan)
+        # فانوس شب (مرجع drawTowerArshan) — حالا پای برج
         var night := dayness < 0.45
         if night:
                 var fl := 0.5 + 0.16 * sin(anim_time * 3.0)
                 draw_texture_rect(_glow(), Rect2(-48 * 1.06, -70.0, 96 * 1.06, 96 * 1.06),
                         false, Color(1, 1, 1, clampf(vis * fl, 0.0, 1.0)))
         Gfx.ellipse_fill(self, 0, 1, 10, 2.8, Color(0, 0, 0, 0.3 * vis))
+        # سلاحِ دفاعی — بر اساس جهت/زاویهٔ هدف واقعی (فقط وقتی هدف هست)
+        if has_target:
+                var OUT := Color(0.031, 0.047, 0.078, 0.55)
+                var M := Gfx.mtx(Vector2(0, MUZZLE_H), 0) * Gfx.mtx(Vector2.ZERO, aim_angle)
+                draw_set_transform_matrix(M)
+                draw_line(Vector2(-1, -4.6), Vector2(4.5, 1.2), OUT, 5.2, true)
+                draw_line(Vector2(-1, -4.6), Vector2(4.5, 1.2), Color(0.239, 0.427, 0.71), 3.8, true)
+                draw_rect(Rect2(-4, -2.5, 9, 5), Color("#2b2f38"))
+                draw_rect(Rect2(5, -2, 13, 4), Color("#454b57"))
+                if fire_flash > 0:
+                        var a := fire_flash / 0.07
+                        draw_circle(Vector2(19, 0), 5.0 * (0.6 + 0.4 * a), Color(1, 0.941, 0.667, a))
+                draw_set_transform_matrix(Transform2D())

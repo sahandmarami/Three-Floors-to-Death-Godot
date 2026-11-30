@@ -65,6 +65,131 @@ const HEART_RED := Color("#ff6d61")
 
 static var _grad_cache := {}
 
+# ============================================================
+# تم مشترک رابط — بخش ۱ درخواست v0.2.3
+# یک Theme واحد برای همهٔ دکمه‌ها/برچسب‌ها؛ هر CanvasLayer ریشهٔ خودش را
+# با apply_theme() ست می‌کند و دکمه‌ها فقط «variation» می‌گیرند.
+# هیچ موقعیتِ دستیِ متن/آیکون در دکمه‌ها وجود ندارد؛ ترکیب آیکون+متن همیشه
+# با HBoxContainer استانداردِ full-rect و چینش مرکزی ساخته می‌شود.
+# ============================================================
+static var _shared_theme: Theme = null
+const ICON_TEXT_SEP := 10               # فاصلهٔ استاندارد آیکون از نوشته (دکمه‌های هم‌نوع)
+
+static func shared_theme() -> Theme:
+        if _shared_theme != null:
+                return _shared_theme
+        var th := Theme.new()
+        var f_semi: FontFile = load("res://assets/fonts/ttf/Vazirmatn-SemiBold.ttf")
+        var f_bold: FontFile = load("res://assets/fonts/ttf/Vazirmatn-Bold.ttf")
+        th.default_font = f_semi
+        th.default_font_size = 14
+        # ---------- دکمهٔ پایه (ثانویهٔ تیره) ----------
+        _style_button(th, "Button", BTN_A, BTN_B, BTN_BORDER, 11, TXT_SOFT, Color.WHITE, 0.10, 0.16)
+        # ---------- واریشن‌ها ----------
+        _style_button(th, "BtnGold", CTA_A, CTA_B, Color(0, 0, 0, 0), 12, INK, INK, 0.10, 0.14)
+        _style_button(th, "BtnDanger", DANGER_A, DANGER_B, DANGER_BORDER, 11, DANGER_TXT, Color("#ffb3ab"), 0.10, 0.16)
+        _style_button(th, "BtnBlue", BLUE_A, BLUE_B, Color("#3f7a4c"), 18, Color("#eaf0ff"), Color("#eaf0ff"), 0.08, 0.12)
+        _style_button(th, "BtnGhost", Color(0.086, 0.129, 0.243, 0.97), Color(0.086, 0.129, 0.243, 0.97),
+                Color(0.47, 0.627, 1.0, 0.5), 15, Color("#e8ecf5"), Color("#e8ecf5"), 0.10, 0.16, true)
+        _style_button(th, "BtnIconGold", Color(0.204, 0.235, 0.337, 0.97), Color(0.204, 0.235, 0.337, 0.97),
+                Color("#e8b54a"), 15, Color("#e8ecf5"), Color("#e8ecf5"), 0.10, 0.15, true, 4)
+        # برچسب پایه
+        th.set_color("font_color", "Label", TXT)
+        _shared_theme = th
+        return th
+
+## استایل کامل یک دکمه در تم — بدون سایهٔ سنگین؛ حاشیهٔ هم‌نوع یکسان
+static func _style_button(th: Theme, variation: String, a: Color, b: Color, border: Color,
+                radius: int, col: Color, hover_col: Color, lighten := 0.10, darken := 0.14,
+                flat_border_on_hover := false, margin := 0) -> void:
+        var mid := a.lerp(b, 0.5)
+        var sb := StyleBoxFlat.new()
+        sb.bg_color = mid
+        sb.set_corner_radius_all(radius)
+        if border.a > 0.01:
+                sb.border_color = border
+                sb.set_border_width_all(1 if variation == "BtnGhost" or variation == "BtnIconGold" else 2)
+        sb.content_margin_left = 18 if margin == 0 else float(margin)
+        sb.content_margin_right = 18 if margin == 0 else float(margin)
+        sb.content_margin_top = 10 if margin == 0 else float(margin)
+        sb.content_margin_bottom = 10 if margin == 0 else float(margin)
+        var key := "Button" if variation == "Button" else variation
+        th.set_stylebox("normal", key, sb)
+        var h := sb.duplicate()
+        h.bg_color = mid.lightened(lighten)
+        if flat_border_on_hover:
+                h.border_color = GOLD_BORDER
+        elif border.a > 0.01:
+                h.border_color = border.lightened(0.25)
+        th.set_stylebox("hover", key, h)
+        var p := sb.duplicate()
+        p.bg_color = mid.darkened(darken)
+        th.set_stylebox("pressed", key, p)
+        var d := sb.duplicate()
+        d.bg_color = Color(mid.r, mid.g, mid.b, 0.55)
+        th.set_stylebox("disabled", key, d)
+        th.set_color("font_color", key, col)
+        th.set_color("font_hover_color", key, hover_col)
+        th.set_color("font_pressed_color", key, col)
+        th.set_color("font_disabled_color", key, Color(col.r, col.g, col.b, 0.45))
+        th.set_font("font", key, load("res://assets/fonts/ttf/Vazirmatn-SemiBold.ttf"))
+
+## اعمال تم مشترک روی ریشهٔ یک CanvasLayer/Control
+static func apply_theme(root: Control) -> void:
+        root.theme = shared_theme()
+
+## دکمهٔ استاندارد با واریشن تم — متن مرکزی، RTL
+static func themed_button(txt: String, variation := "Button", size := 15, min_h := 0.0) -> Button:
+        var b := Button.new()
+        b.text = txt
+        b.theme_type_variation = variation
+        b.text_direction = Control.TEXT_DIRECTION_RTL
+        b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+        b.focus_mode = Control.FOCUS_NONE
+        b.add_theme_font_size_override("font_size", size)
+        if min_h > 0:
+                b.custom_minimum_size.y = min_h
+        return b
+
+## دکمهٔ ترکیبی آیکون+نوشته — بخش ۱ درخواست v0.2.3:
+##   · آیکون و نوشته یک گروه واحد داخل HBoxContainer استاندارد
+##   · گروه دقیقاً وسط کادر؛ تراز عمودی یکسان (SHRINK_CENTER)
+##   · فاصلهٔ آیکون-متن ثابت ICON_TEXT_SEP؛ چیدمان RTL (آیکون راستِ متن)
+##   · هیچ موقعیت دستی‌ای تنظیم نمی‌شود
+static func icon_text_button(txt: String, icon_kind: String, col: Color,
+                size := 15, icon_px := 20.0, variation := "Button", min_h := 54.0) -> Button:
+        var b := themed_button("", variation, size, min_h)
+        var h := HBoxContainer.new()
+        h.name = "Content"
+        h.set_anchors_preset(Control.PRESET_FULL_RECT)
+        h.offset_left = 12
+        h.offset_right = -12
+        h.offset_top = 8
+        h.offset_bottom = -8
+        h.alignment = BoxContainer.ALIGNMENT_CENTER
+        h.add_theme_constant_override("separation", ICON_TEXT_SEP)
+        h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        # RTL — آیکون در سمت راستِ متن، مثل بقیهٔ دکمه‌های فارسی بازی
+        h.layout_direction = Control.LAYOUT_DIRECTION_RTL
+        var g := new_glyph(icon_kind, icon_px, col)
+        g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        h.add_child(g)
+        var l := label(txt, size, col)
+        l.text_direction = Control.TEXT_DIRECTION_RTL
+        l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+        l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        h.add_child(l)
+        b.add_child(h)
+        return b
+
+## محتوا را داخل یک دکمه وسط‌چین می‌کند (برای آیکون‌های تنها)
+static func centered(child: Control) -> CenterContainer:
+        var c := CenterContainer.new()
+        c.set_anchors_preset(Control.PRESET_FULL_RECT)
+        c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        c.add_child(child)
+        return c
+
 # ---------- گرادیان عمودی به‌صورت تکسچر (بدون فایل جدید) ----------
 static func grad_tex(a: Color, b: Color) -> GradientTexture2D:
         var key := a.to_html() + ">" + b.to_html()
@@ -113,67 +238,35 @@ static func _btn() -> Button:
         b.focus_mode = Control.FOCUS_NONE
         return b
 
-## دکمهٔ طلایی اصلی (btn-main / m23-primary)
+## دکمهٔ طلایی اصلی (btn-main / m23-primary) — v0.2.3: از واریشن تم مشترک
 static func gold_button(txt: String, size: int, radius := 12, min_h := 0.0) -> Button:
-        var b := _btn()
-        b.text = txt
-        b.add_theme_color_override("font_color", INK)
-        b.add_theme_color_override("font_hover_color", INK)
-        b.add_theme_color_override("font_pressed_color", INK)
-        b.add_theme_color_override("font_disabled_color", Color(INK.r, INK.g, INK.b, 0.4))
-        b.add_theme_font_size_override("font_size", size)
-        _apply_grad_states(b, CTA_A, CTA_B, radius, Color(0, 0, 0, 0), 0, 0.10, 0.14)
-        if min_h > 0:
-                b.custom_minimum_size.y = min_h
+        var b := themed_button(txt, "BtnGold", size, min_h)
         return b
 
-## دکمهٔ ثانویهٔ تیره (btn-sec / m27-btn)
+## دکمهٔ ثانویهٔ تیره (btn-sec / m27-btn) — v0.2.3: از واریشن تم مشترک
 static func sec_button(txt: String, size: int, radius := 11, min_h := 0.0) -> Button:
-        var b := _btn()
-        b.text = txt
-        b.add_theme_color_override("font_color", TXT_SOFT)
-        b.add_theme_color_override("font_hover_color", Color.WHITE)
-        b.add_theme_color_override("font_pressed_color", TXT_SOFT)
-        b.add_theme_color_override("font_disabled_color", Color(TXT_SOFT.r, TXT_SOFT.g, TXT_SOFT.b, 0.45))
-        b.add_theme_font_size_override("font_size", size)
-        _apply_grad_states(b, BTN_A, BTN_B, radius, BTN_BORDER, 1, 0.10, 0.16)
-        if min_h > 0:
-                b.custom_minimum_size.y = min_h
+        var b := themed_button(txt, "Button", size, min_h)
         return b
 
-## دکمهٔ خطرناک (m27-danger)
+## دکمهٔ خطرناک (m27-danger) — v0.2.3: از واریشن تم مشترک
 static func danger_button(txt: String, size: int, radius := 11, min_h := 0.0) -> Button:
-        var b := _btn()
-        b.text = txt
-        b.add_theme_color_override("font_color", DANGER_TXT)
-        b.add_theme_color_override("font_hover_color", Color("#ffb3ab"))
-        b.add_theme_color_override("font_pressed_color", DANGER_TXT)
-        b.add_theme_font_size_override("font_size", size)
-        _apply_grad_states(b, DANGER_A, DANGER_B, radius, DANGER_BORDER, 1, 0.10, 0.16)
-        if min_h > 0:
-                b.custom_minimum_size.y = min_h
+        var b := themed_button(txt, "BtnDanger", size, min_h)
         return b
 
-## دکمهٔ آیکونی HUD (ctl-btn) — آبی گرادیانی مثل مرجع نهایی v43
+## دکمهٔ آیکونی HUD (ctl-btn) — v0.2.3: از واریشن تم؛ محتوا باید با UiKit.centered وسط باشد
 static func icon_button(side: float, radius: float, gold_border := false) -> Button:
         var b := _btn()
         b.custom_minimum_size = Vector2(side, side)
-        var sb := StyleBoxFlat.new()
-        # .hud-pause مرجع: پس‌زمینهٔ خاکستری-آبی تیره + قاب طلایی؛ .hud-mini قاب آبی
-        sb.bg_color = Color(0.204, 0.235, 0.337, 0.97) if gold_border else Color(0.086, 0.129, 0.243, 0.97)
+        var sb: StyleBoxFlat = shared_theme().get_stylebox("normal", "BtnIconGold" if gold_border else "BtnGhost").duplicate()
         sb.set_corner_radius_all(int(radius))
-        sb.border_color = Color("#e8b54a") if gold_border else Color(0.47, 0.627, 1.0, 0.5)
-        sb.set_border_width_all(2 if gold_border else 1)
-        sb.content_margin_left = 4
-        sb.content_margin_right = 4
-        sb.content_margin_top = 4
-        sb.content_margin_bottom = 4
+        if gold_border:
+                sb.set_border_width_all(2)
         b.add_theme_stylebox_override("normal", sb)
-        var h := sb.duplicate()
-        h.bg_color = sb.bg_color.lightened(0.10)
+        var h: StyleBoxFlat = shared_theme().get_stylebox("hover", "BtnIconGold" if gold_border else "BtnGhost").duplicate()
+        h.set_corner_radius_all(int(radius))
         b.add_theme_stylebox_override("hover", h)
-        var p := sb.duplicate()
-        p.bg_color = sb.bg_color.darkened(0.15)
+        var p: StyleBoxFlat = shared_theme().get_stylebox("pressed", "BtnIconGold" if gold_border else "BtnGhost").duplicate()
+        p.set_corner_radius_all(int(radius))
         b.add_theme_stylebox_override("pressed", p)
         return b
 

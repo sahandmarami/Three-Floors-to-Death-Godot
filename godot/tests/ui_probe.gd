@@ -33,10 +33,14 @@ func _ready() -> void:
         # ۱) منو
         await _shot(out + "/01_menu.png")
 
-        # ۲) شروع بازی + شمارش معکوس
+        # ۲) کات‌سین افتتاحیه — یک اسکرین‌شات از صحنهٔ سینمایی
         Economy.delete_save()
         world.start_game()
-        await _wait(1.2)
+        await _wait(2.6)
+        await _shot(out + "/02_intro_cine.png")
+        # پایان سریع اینترو برای ادامهٔ پروب
+        world._on_intro_finished()
+        await _wait(1.0)
         await _shot(out + "/02_countdown.png")
 
         # ۳) موج واقعی با زامبی + HUD
@@ -103,7 +107,7 @@ func _ready() -> void:
         await _wait(0.4)
         await _shot(out + "/10_day_peddler_bubble.png")
 
-        # ۱۰) فروشگاه دستفروش
+        # ۱۰) فروشگاه دستفروش — پنجرهٔ جمع‌وجور سمت راست (v0.2.3)
         world.peddler.open_shop()
         await _wait(0.3)
         await _shot(out + "/10_peddler_shop.png")
@@ -111,15 +115,14 @@ func _ready() -> void:
         world.peddler.reset()
         world.economy.peddler.here = false
 
-        # ۱۱) شب + موج
+        # ۱۰-ب) شب + شلیک دفاعی ارشان پای برج (v0.2.3 بخش ۳)
         world.start_night()
         world.dayness = 0.0
-        var zn := world.spawn_zombie("normal")
-        zn.position = Vector2(840, TFTD.GROUND_Y)
-        world.mouse = Vector2(840, 430)
-        world.update_aim()
+        var za := world.spawn_zombie("normal")
+        za.position = Vector2(TFTD.TOWER_X + 240.0, TFTD.GROUND_Y)
+        world.arshan.fire_cd = 0.0
         await _wait(0.5)
-        await _shot(out + "/12_night_wave.png")
+        await _shot(out + "/11_arshan_defense.png")
 
         # ۱۲) توقف
         world._on_pause_pressed()

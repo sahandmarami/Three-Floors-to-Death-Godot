@@ -28,6 +28,7 @@ var dead := false
 var death_t := 0.0
 var killed_by := ""
 var y_jit := 0.0
+var listen_t := 0.0                # مکثِ گله (شب ۲ مرجع) — ایستادن و گوش‌سپردن
 
 var world: Node = null          # صاحب بازی — برای آسیب برج/ذرات
 var dayness := 0.0              # برای برق مهتاب
@@ -89,6 +90,14 @@ func tick(dt: float, tower_x: float, base_half: float, rank_side: int) -> void:
         hit_flash = maxf(0.0, hit_flash - dt)
         stagger = maxf(0.0, stagger - dt)
         chill = maxf(0.0, chill - dt)
+
+        # مکثِ گله (شب ۲ مرجع) — می‌ایستد، سر می‌چرخد؛ نه راه می‌رود نه گاز می‌گیرد
+        if listen_t > 0.0:
+                listen_t -= dt
+                walk_phase += dt * 0.55                      # تکانِ خیلی ملایم در جا
+                var y_t0 := TFTD.GROUND_Y - lane * 9 + y_jit
+                position.y += (y_t0 - position.y) * minf(1.0, dt * 6)
+                return
 
         # آتش‌گیرندگی برجک شعله‌افکن: دمیج پیوسته + شعله روی بدن (خط ۱۰۶۶)
         if burn > 0.0:
