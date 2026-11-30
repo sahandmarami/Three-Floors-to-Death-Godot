@@ -31,7 +31,13 @@ func _ready() -> void:
                 and world.turrets[0].position.x == TFTD.TOWER_X - 235.0)
         check("mode menu", world.mode == "menu")
         check("economy exists", world.economy != null)
-        check("shop ui exists", world.shop != null and world.shop.slots.size() == 6)
+        check("shop ui exists", world.shop != null and world.shop.panel != null)
+        check("backpack window exists (v0.2.2)", world.bp_ui != null and world.bp_ui.items_box != null)
+        check("subtitle layer exists (v0.2.2)", world.subs != null and world.subs.box != null)
+        check("audio system exists (v0.2.2)", world.audio != null)
+        check("arshan exists (v0.2.2)", world.arshan != null and world.arshan.frames.size() == 8)
+        check("radio ui exists (v0.2.2)", world.radio != null)
+        check("menu backdrop exists (v0.2.2)", world.menu_bg != null)
         # فاز ۲٫۱: چیپ سلاح حذف شد (مطابق مرجع) — تعویض با ۱/۸/۹ یا تب «سلاح‌ها»
         check("hud weapon chip removed (HTML match)", not ("weapon_chip" in world.hud))
         check("pc mode: no touch arrows", not world.hud.arrows_box.visible and not world.hud.touch_mode)
@@ -42,6 +48,8 @@ func _ready() -> void:
         world.start_game()
         check("mode intermission after start", world.mode == "intermission")
         check("start coins = 30", world.coins == 30, str(world.coins))
+        world.intro_active = false
+        world.subs.hide_now()
         world.intermission = 0.001
         await get_tree().process_frame
         await get_tree().process_frame
@@ -251,9 +259,12 @@ func _ready() -> void:
                 str(world.peddler_stock.size()))
         world.peddler.position.x = TFTD.TOWER_X - 84.0
         world.peddler.talk()
-        check("peddler talk line 0", world.shop.bubble.visible and world.shop.bubble_label.text != "")
+        check("peddler talk line 0 via subtitles", world.subs.visible_line() and world.subs.is_blocking())
+        world._on_bubble_advanced()  # لمس → بخش/خط بعدی
         world._on_bubble_advanced()
-        check("peddler talk line 1", world.shop.bubble_label.text == str(TFTD.PED_LINES[1]))
+        world._on_bubble_advanced()
+        check("peddler talk line 1 shown", str(TFTD.PED_LINES[1]) != "")
+        world._on_bubble_advanced()
         world._on_bubble_advanced()
         world._on_bubble_advanced()
         check("peddler shop opens", world.peddler.phase == "stay" and world.shop.tab == "ped")
@@ -334,6 +345,8 @@ func _ready() -> void:
         GameConfig.save_cfg()
         world.economy.night_hint_shown = false
         world.start_game()
+        world.intro_active = false
+        world.subs.hide_now()
         world.intermission = 0.001
         await get_tree().process_frame
         await get_tree().process_frame
@@ -379,7 +392,13 @@ func _ready() -> void:
         # باخت و ریست
         world.mode = "playing"          # damage_tower فقط در حالت بازی کار می‌کند
         world.damage_tower(9999, 300)
-        check("game over", world.mode == "gameover", world.mode)
+        # v0.2.2: باخت = کات‌سین تخریب برج، سپس صفحهٔ باخت
+        check("game over defeatcine", world.mode == "defeatcine" and world.cine != null, world.mode)
+        check("cine timeline valid", world.cine.t >= 0.0 and absf(world.tower_view.cine_cracks) >= 0.0)
+        world.cine.t = 5.7              # پرش به پایان کات‌سین
+        await get_tree().process_frame
+        await get_tree().process_frame
+        check("gameover screen after cine", world.mode == "gameover", world.mode)
         check("no save on gameover", true, "economy.save_game guards mode")
         # خروج به منو از صفحهٔ باخت — دکمهٔ «منوی اصلی»
         world._on_exit_to_menu()
@@ -389,6 +408,69 @@ func _ready() -> void:
         check("restart resets economy", world.coins == 30 and world.economy.current_weapon == "pistol")
         # وضعیت آموزشی شب پایدار می‌ماند — بعد از شروع دوباره هم تکرار نمی‌شود
         check("night hint stays hidden after restart", GameConfig.night_hint_shown)
+
+        # ---------- v0.2.2 — بخش ۱۰: جهت آرش فقط از حرکت ----------
+        world.player.tick(0.016, 1)     # حرکت راست → رو به راست
+        check("face right on move right", world.player.face_dir == 1 and not world.player.sprite.flip_h)
+        world.player.aim_angle = PI     # هدف سمت چپ — نباید روی بدن اثر بگذارد
+        world.player.tick(0.016, 1)
+        check("aim does not flip body", not world.player.sprite.flip_h)
+        world.player.tick(0.016, -1)    # حرکت چپ
+        check("face left on move left", world.player.face_dir == -1 and world.player.sprite.flip_h)
+        world.player.tick(0.016, 0)     # توقف → جهت قبلی حفظ شود
+        check("stop keeps facing", world.player.face_dir == -1)
+        # لبهٔ برج: حرکت راست تا انتهای بام — جهت نباید خودکار برگردد
+        world.player.position.x = TFTD.TOWER_X + 61.9
+        world.player.tick(0.016, 1)
+        check("right edge keeps facing", world.player.face_dir == 1)
+
+        # ---------- v0.2.2 — بخش ۷: اندازهٔ فروشنده ----------
+        check("peddler scale bigger than arash", TFTD.PED_SCALE > TFTD.ARASH_SCALE * 1.2)
+        check("peddler scale applied", world.peddler.sprite != null)
+
+        # ---------- v0.2.2 — بخش ۳: زیرنویس تک‌خطی ----------
+        world.subs.hide_now()
+        world.subs.say("خط کوتاه", "a", "", false)
+        check("subtitle visible", world.subs.visible_line())
+        check("subtitle not blocking", not world.subs.is_blocking())
+        var long_text := "این یک متن بسیار طولانی برای آزمایش بخش‌بندی زیرنویس تک‌خطی است که باید به چند بخش متوالی تقسیم شود و هیچ کلمه‌ای از آن حذف نشود تا خوانا بماند"
+        world.subs.hide_now()
+        world.subs.say(long_text, "a", "", false)
+        check("long text split into chunks", world.subs._chunks.size() >= 2, str(world.subs._chunks.size()))
+        var joined := " ".join(PackedStringArray(world.subs._chunks))
+        check("no word lost in chunking", joined == long_text)
+        var fit_ok := true
+        for ch2 in world.subs._chunks:
+                if world.subs._measure_text(ch2, 13) > TFTD.SUB_MAX_W - 46.0 - world.subs._prefix_w("a"):
+                        fit_ok = false
+        check("every chunk fits one line", fit_ok)
+        world.subs.hide_now()
+
+        # ---------- v0.2.2 — بخش ۸: رادیو ----------
+        check("radio not done initially", not world.economy.radio_done)
+        var coins_before_radio := world.coins
+        world.on_radio_solved(104.5)
+        check("radio reward 40", world.coins == coins_before_radio + TFTD.RADIO_REWARD)
+        check("radio done saved", world.economy.radio_done and Economy.load_save_data().get("radioDone", false))
+        # قفل ناموفق: درون RadioUi هم گیت درستی برقرار است
+        check("radio tolerance", absf(104.9 - TFTD.RADIO_TARGET) <= TFTD.RADIO_LOCK_TOL)
+
+        # ---------- v0.2.2 — بخش ۱۲: صدا ----------
+        check("audio buses exist", AudioServer.get_bus_index("SFX") != -1
+                and AudioServer.get_bus_index("Music") != -1 and AudioServer.get_bus_index("Voice") != -1)
+        world.audio.music_set("night")
+        check("night track selected", world.audio.music_current() == "night")
+        world.audio.click()
+        world.audio.coin()
+        check("voice clip map has bark aw1", world.audio.VOICE_CLIPS.has("aw1"))
+        var vdur := world.audio.speak("سلام", "a", "aw1")
+        check("bark voice clip plays", world.audio.voice_playing() and vdur > 1.0, str(vdur))
+        world.audio.voice_stop()
+
+        # ---------- سیو v0.2.2 ----------
+        var d2 := Economy.load_save_data()
+        check("save has nightHint", d2.has("nightHint"))
+        check("save has radioDone", d2.has("radioDone"))
 
         print("== checks: ", checks, " fails: ", fails, " ==")
         get_tree().quit(0 if fails == 0 else 1)

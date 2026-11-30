@@ -73,6 +73,8 @@ func _fire(z: Zombie) -> void:
         var my := position.y - float(d.h) + sin(aim) * (float(d.len) + 4)
         if type == "flame":
                 # رگبار شعله: دو گلولهٔ آتشین با پراکندگی زیاد (خط ۱۳۲۸)
+                if world.audio != null:
+                        world.audio.flame_shot()
                 for k in range(2):
                         var a := aim + randf_range(-0.16, 0.16)
                         world.bullets.append({
@@ -87,6 +89,15 @@ func _fire(z: Zombie) -> void:
                 recoil = 0.5
                 return
         var a2 := aim + randf_range(-0.03, 0.03)
+        if world.audio != null:
+                if type == "gatling":
+                        world.audio.tur_shot()
+                elif type == "sniper":
+                        world.audio.sniper_shot()
+                elif type == "missile":
+                        world.audio.missile_shot()
+                elif type == "frost":
+                        world.audio.frost_shot()
         world.bullets.append({
                 "x": mx, "y": my,
                 "vx": cos(a2) * float(d.spd), "vy": sin(a2) * float(d.spd),
@@ -149,6 +160,8 @@ func _tesla_discharge(zombies: Array) -> void:
                 flash = 0.12
                 recoil = 1.0
                 world.shake = maxf(world.shake, 2.0)
+                if world.audio != null:
+                        world.audio.zap()
 
 # ---------- رسم (پورت خطوط ۳۰۵۷..۳۲۲۸) ----------
 func _draw() -> void:

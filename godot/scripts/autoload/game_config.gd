@@ -34,9 +34,9 @@ func _ready() -> void:
         load_cfg()
         apply_audio()
 
-## ساخت باس‌های SFX/Music برای فازهای صوتی بعدی — بی‌ضرر اگر وجود داشته باشند
+## ساخت باس‌های SFX/Music/Voice — همه به Master (دکمهٔ قطع صدا همه را قطع می‌کند)
 func _ensure_audio_buses() -> void:
-        for bus_name in ["SFX", "Music"]:
+        for bus_name in ["SFX", "Music", "Voice"]:
                 if AudioServer.get_bus_index(bus_name) == -1:
                         var idx := AudioServer.bus_count
                         AudioServer.add_bus(idx)
@@ -51,6 +51,9 @@ func apply_audio() -> void:
         var sfx := AudioServer.get_bus_index("SFX")
         if sfx != -1:
                 AudioServer.set_bus_mute(sfx, not sfx_on)
+        var voc := AudioServer.get_bus_index("Voice")
+        if voc != -1:
+                AudioServer.set_bus_mute(voc, not sfx_on)   # گفتار با جلوه‌های صوتی خاموش می‌شود
         var mus := AudioServer.get_bus_index("Music")
         if mus != -1:
                 AudioServer.set_bus_mute(mus, not music_on)

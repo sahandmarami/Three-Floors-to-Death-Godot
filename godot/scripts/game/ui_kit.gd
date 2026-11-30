@@ -388,9 +388,17 @@ class Glyph extends Control:
                                 c.draw_arc(Vector2(2 * s, 0), 5 * s, -PI * 0.42, PI * 0.42, 8, col, 2.2 * s, true)
                                 c.draw_arc(Vector2(2 * s, 0), 9 * s, -PI * 0.42, PI * 0.42, 10, col, 2 * s, true)
                         "backpack":
-                                c.draw_rect(Rect2(-7 * s, -6 * s, 14 * s, 15 * s), col)
-                                c.draw_arc(Vector2(0, -6 * s), 5 * s, PI, TAU, 10, col, 2.6 * s, true)
-                                c.draw_rect(Rect2(-4 * s, -1 * s, 8 * s, 5 * s), Color(0.1, 0.14, 0.1, 0.6))
+                                # کوله‌پشتی واقعی: بدنهٔ گرد + درِ بالا + جیب جلو + بندها
+                                c.draw_rect(Rect2(-8 * s, -5 * s, 16 * s, 14 * s), col)
+                                c.draw_arc(Vector2(0, -5 * s), 5.5 * s, PI, TAU, 10, col, 2.8 * s, true)
+                                c.draw_rect(Rect2(-8 * s, -5 * s, 16 * s, 2.4 * s), Color(1, 1, 1, 0.28))
+                                # جیب جلو
+                                c.draw_rect(Rect2(-4.5 * s, 1.5 * s, 9 * s, 6.5 * s), Color(0.07, 0.1, 0.18, 0.65))
+                                c.draw_line(Vector2(-4.5 * s, 1.5 * s), Vector2(4.5 * s, 1.5 * s), Color(0.07, 0.1, 0.18, 0.8), 1.4 * s, true)
+                                c.draw_circle(Vector2(0, 4.4 * s), 1.3 * s, Color("#ffe9a8"))
+                                # بندهای عمودی
+                                c.draw_line(Vector2(-4 * s, -5 * s), Vector2(-4 * s, 1.2 * s), Color(0.07, 0.1, 0.18, 0.55), 1.6 * s, true)
+                                c.draw_line(Vector2(4 * s, -5 * s), Vector2(4 * s, 1.2 * s), Color(0.07, 0.1, 0.18, 0.55), 1.6 * s, true)
                         "lock":
                                 c.draw_rect(Rect2(-6 * s, -1 * s, 12 * s, 9 * s), col)
                                 c.draw_arc(Vector2(0, -1 * s), 4.5 * s, PI, TAU, 10, col, 2.4 * s, true)
@@ -409,5 +417,38 @@ class Glyph extends Control:
                                 var hp := PackedVector2Array([Vector2(-9 * s, 0), Vector2(0, -9 * s), Vector2(9 * s, 0)])
                                 c.draw_colored_polygon(hp, col)
                                 c.draw_rect(Rect2(-6 * s, 0, 12 * s, 8 * s), col)
+                        "radio":
+                                # بی‌سیم قدیمی — بدنه + بلندگو + صفحهٔ فرکانس + آنتن
+                                c.draw_rect(Rect2(-11 * s, -6 * s, 22 * s, 14 * s), col)
+                                c.draw_rect(Rect2(-8.5 * s, -3.5 * s, 11 * s, 9 * s), Color(0.08, 0.1, 0.18, 0.85))
+                                for i in range(4):
+                                        c.draw_line(Vector2(-6 * s, (-2 + i * 2.4) * s), Vector2(1.5 * s, (-2 + i * 2.4) * s), Color(0.55, 0.62, 0.8, 0.9), 1.0 * s, true)
+                                c.draw_circle(Vector2(7 * s, 1 * s), 3.4 * s, Color("#2a2f3a"))
+                                c.draw_circle(Vector2(7 * s, 1 * s), 1.4 * s, Color("#ffb03c"))
+                                c.draw_line(Vector2(9 * s, -6 * s), Vector2(14 * s, -13 * s), col, 1.6 * s, true)
+                        "check":
+                                c.draw_polyline(PackedVector2Array([Vector2(-7 * s, 0), Vector2(-2 * s, 6 * s), Vector2(8 * s, -7 * s)]), col, 3.0 * s, true)
                         _:
                                 pass
+
+## سازندهٔ ثابت گلیف — برای جاهایی که یک آیکون مستقل لازم است
+static func new_glyph(kind: String, px: float, col: Color, weight := 1.0) -> Glyph:
+        var g := Glyph.new()
+        g.kind = kind
+        g.col = col
+        g.weight = weight
+        g.custom_minimum_size = Vector2(px, px)
+        g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        return g
+
+static func new_backpack(px: float, col: Color) -> Glyph:
+        return new_glyph("backpack", px, col)
+
+static func new_close(px: float, col: Color) -> Glyph:
+        return new_glyph("close", px, col)
+
+static func new_check(px: float, col: Color) -> Glyph:
+        return new_glyph("check", px, col)
+
+static func new_radio(px: float, col: Color) -> Glyph:
+        return new_glyph("radio", px, col)

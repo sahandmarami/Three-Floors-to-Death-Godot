@@ -20,6 +20,9 @@ signal menu_requested
 signal wipe_save_requested
 signal weapon_cycle_requested
 signal night_hint_ack
+signal backpack_pressed
+signal radio_pressed
+signal exit_requested
 
 var font_black: FontFile = null
 var font_semi: FontFile = null
@@ -45,7 +48,6 @@ var pause_glyph: UiKit.Glyph
 var arrows_box: HBoxContainer
 var btn_left: Button
 var btn_right: Button
-var hint_label: Label
 
 var menu_overlay: Control
 var pause_overlay: Control
@@ -60,6 +62,8 @@ var over_subtitle: Label
 var win_stats: Label
 var win_stat_nums: Array = []
 var win_stat_lbls: Array = []
+var backpack_btn: Button
+var radio_btn: Button
 
 var _ann_card: PanelContainer
 var over_layer: CanvasLayer            # اورلی‌های تمام‌صفحه — بالای فروشگاه (z-10..30 مرجع)
@@ -285,7 +289,7 @@ func _build() -> void:
         right_group.add_child(coin_pill)
 
         # گروه چپ (لبهٔ چپ فیزیکی، LTR تا لنگر قرینه نشود):
-        # از لبهٔ چپ [صدا ۴۰×۴۰] سپس [توقف ۴۶×۴۶] — مثل اندازه‌گیری مرجع
+        # از لبهٔ چپ [کوله‌پشتی] سپس [صدا ۴۰×۴۰] سپس [توقف ۴۶×۴۶] — بخش ۴ v0.2.2
         var left_group := HBoxContainer.new()
         left_group.name = "HudLeft"
         left_group.add_theme_constant_override("separation", 8)
@@ -294,6 +298,12 @@ func _build() -> void:
         left_group.offset_top = 0
         left_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
         topbar.add_child(left_group)
+
+        # دکمهٔ آیکونی کوله‌پشتی در نوار بالا (بخش ۴ — پنجرهٔ موجودی)
+        backpack_btn = UiKit.icon_button(46, 15, false)
+        backpack_btn.add_child(_glyph("backpack", 20, UiKit.GOLD))
+        backpack_btn.pressed.connect(func() -> void: backpack_pressed.emit())
+        left_group.add_child(backpack_btn)
 
         mute_btn = UiKit.icon_button(40, 13, false)
         mute_glyph = _glyph("sound_on", 19, Color("#e8ecf5"))
@@ -306,6 +316,32 @@ func _build() -> void:
         pause_btn.add_child(pause_glyph)
         pause_btn.pressed.connect(func() -> void: pause_pressed.emit())
         left_group.add_child(pause_btn)
+
+        # ---------- دکمهٔ دایره‌ای رادیو — ستون چپ، شیار ۱ (mystBtn مرجع) ----------
+        radio_btn = Button.new()
+        radio_btn.name = "RadioBtn"
+        radio_btn.text = ""
+        radio_btn.focus_mode = Control.FOCUS_NONE
+        var rsb := StyleBoxFlat.new()
+        rsb.bg_color = Color(0.086, 0.129, 0.243, 0.97)
+        rsb.set_corner_radius_all(25)
+        rsb.border_color = Color(0.47, 0.627, 1.0, 0.5)
+        rsb.set_border_width_all(1)
+        rsb.shadow_color = Color(0, 0, 0, 0.5)
+        rsb.shadow_size = 6
+        radio_btn.add_theme_stylebox_override("normal", rsb)
+        var rh := rsb.duplicate()
+        rh.border_color = UiKit.GOLD
+        radio_btn.add_theme_stylebox_override("hover", rh)
+        radio_btn.add_child(_glyph("radio", 22, UiKit.GOLD))
+        radio_btn.custom_minimum_size = Vector2(50, 50)
+        radio_btn.set_anchors_preset(Control.PRESET_TOP_LEFT)
+        radio_btn.offset_left = 12
+        radio_btn.offset_top = 78
+        radio_btn.visible = false
+        radio_btn.pressed.connect(func() -> void: radio_pressed.emit())
+        _topbar_nodes.append(radio_btn)
+        root.add_child(radio_btn)
 
         # ---------- اعلان — کارت تیرهٔ مرکزی پایین‌صفحه (نسخهٔ نهایی v43) ----------
         var ann_card := PanelContainer.new()
@@ -363,35 +399,24 @@ func _build() -> void:
         toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
         root.add_child(toast_panel)
 
-        # ---------- راهنمای کوچک کلیدها — فقط PC، یک خط کم‌رنگ ----------
-        hint_label = _rtl(_label("B فروشگاه  •  P توقف  •  ۱/۸/۹ سلاح  •  Q..U کوله  •  F11 تمام‌صفحه",
-                10, UiKit.TXT_FAINT, font_med))
-        hint_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-        hint_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-        hint_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-        hint_label.offset_right = -14
-        hint_label.offset_bottom = -40
-        hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        root.add_child(hint_label)
-
-        # ---------- فلش‌های حرکت — فقط دستگاه لمسی، کوچک‌تر از قبل ----------
+        # ---------- فلش‌های حرکت — فقط دستگاه لمسی؛ گوشهٔ پایین-چپ، بالای ناحیهٔ زیرنویس ----------
         arrows_box = HBoxContainer.new()
         arrows_box.name = "Arrows"
-        arrows_box.add_theme_constant_override("separation", 12)
-        arrows_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-        arrows_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+        arrows_box.add_theme_constant_override("separation", 8)
+        arrows_box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
         arrows_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-        arrows_box.offset_bottom = -14
-        arrows_box.offset_top = -64
+        arrows_box.grow_horizontal = Control.GROW_DIRECTION_END
+        arrows_box.offset_left = 12
+        arrows_box.offset_bottom = -78
         arrows_box.visible = false
         root.add_child(arrows_box)
-        btn_left = UiKit.sec_button("‹", 24, 12)
-        btn_right = UiKit.sec_button("›", 24, 12)
+        btn_left = UiKit.sec_button("‹", 24, 14)
+        btn_right = UiKit.sec_button("›", 24, 14)
         for pair in [[btn_left, -1], [btn_right, 1]]:
                 var b: Button = pair[0]
                 var dir: int = pair[1]
-                b.custom_minimum_size = Vector2(64, 46)
-                b.modulate.a = 0.82
+                b.custom_minimum_size = Vector2(56, 46)
+                b.modulate.a = 0.85
                 b.button_down.connect(func() -> void: move_changed.emit(dir))
                 b.button_up.connect(func() -> void: move_changed.emit(0))
         arrows_box.add_child(btn_left)
@@ -511,22 +536,30 @@ func _build_menu(root: Control) -> void:
         continue_btn.pressed.connect(func() -> void: continue_pressed.emit())
         btns.add_child(continue_btn)
 
-        # ردیف کوچک: تنظیمات + درباره
+        # ردیف کوچک: تنظیمات + درباره + خروج
         var row := HBoxContainer.new()
         row.add_theme_constant_override("separation", 13)
         btns.add_child(row)
         var set_btn := UiKit.sec_button("", 17, 16, 60)
-        set_btn.custom_minimum_size.x = 186
+        set_btn.custom_minimum_size.x = 132
         _add_menu_btn_content(set_btn, "gear", "تنظیمات", "", 17, Color.WHITE, Color("#e6ecfb"), font_black)
         set_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         set_btn.pressed.connect(func() -> void: _open_settings("menu"))
         row.add_child(set_btn)
         var about_btn := UiKit.sec_button("", 17, 16, 60)
-        about_btn.custom_minimum_size.x = 186
+        about_btn.custom_minimum_size.x = 132
         _add_menu_btn_content(about_btn, "info", "درباره", "", 17, Color.WHITE, Color("#e6ecfb"), font_black)
         about_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         about_btn.pressed.connect(func() -> void: _open_about("menu"))
         row.add_child(about_btn)
+        var exit_btn := UiKit.danger_button("", 17, 16, 60)
+        exit_btn.custom_minimum_size.x = 132
+        _add_menu_btn_content(exit_btn, "close", "خروج", "", 17, UiKit.DANGER_TXT, UiKit.DANGER_TXT, font_black)
+        exit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        exit_btn.pressed.connect(func() -> void:
+                ask_confirm("خروج از بازی؟", "پیشرفتِ ذخیره‌شده حفظ می‌شود و دفعهٔ بعد می‌توانی ادامه بدهی.", false,
+                        func() -> void: exit_requested.emit()))
+        row.add_child(exit_btn)
 
         root.add_child(menu_overlay)
 
@@ -555,7 +588,7 @@ func _build_menu(root: Control) -> void:
         menu_overlay.add_child(dev)
 
         # پایین-راست: چیپ نسخه (#ver42 مرجع) — فقط در منو
-        var ver := _label("v0.2.1 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
+        var ver := _label("v0.2.2 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
         ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
         ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
         ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -1020,7 +1053,7 @@ func _build_night_hint(root: Control) -> void:
         var title := _rtl(_label("اولین شب در راه است", 19, UiKit.GOLD, font_black))
         title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         v.add_child(title)
-        var msg := _rtl(_label("روزها برای خرید و ساختن‌اند. پنل «ساخت‌وساز» در بالا-راست صفحه است —\nبا زدن دکمهٔ طلایی «شب شود» (یا کلید B) موج بعد شروع می‌شود.\nدر شب هم همان دکمه فعال است؛ این پیام دیگر تکرار نمی‌شود.",
+        var msg := _rtl(_label("روزها برای خرید و ساختن‌اند. پنل «ساخت‌وساز» در بالا-راست صفحه است —\nبا لمس دکمهٔ ماهِ طلایی (پایین-راست) یا کلید B موج بعد شروع می‌شود.\nدر شب‌های بعد هم همان دکمه فعال است؛ این پیام دیگر تکرار نمی‌شود.",
                 15, UiKit.TXT_SOFT, font_med))
         msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1244,7 +1277,6 @@ func hide_menu() -> void:
 func set_menu_mode(v: bool) -> void:
         for n in _topbar_nodes:
                 n.visible = not v
-        hint_label.visible = not v and not touch_mode
         if v:
                 arrows_box.visible = false
 
@@ -1287,9 +1319,8 @@ func _toggle_mute() -> void:
 # ================= تفکیک PC/لمسی =================
 func _apply_input_mode() -> void:
         arrows_box.visible = false          # فقط در _process همگام می‌شود
-        hint_label.visible = not touch_mode
 
-## همگام‌سازی هر فریم: فلش‌ها فقط روی لمس، در گیم‌پلی، بدون رابط باز
+## همگام‌سازی هر فریم: فلش‌ها فقط روی لمس، در گیم‌پلی، بدون رابط باز؛ رادیو فقط روز موج≥۴
 func _process(_delta: float) -> void:
         if menu_overlay.visible:
                 return
@@ -1299,8 +1330,16 @@ func _process(_delta: float) -> void:
                 or pause_overlay.visible or confirm_overlay.visible \
                 or night_hint_overlay.visible or settings_overlay.visible \
                 or about_overlay.visible
+        if world != null and world.bp_ui != null and world.bp_ui.panel_open():
+                ui_blocked = true
+        if world != null and world.radio != null and world.radio.panel_open():
+                ui_blocked = true
         arrows_box.visible = touch_mode and gameplay and not ui_blocked
-        hint_label.visible = not touch_mode and gameplay and not ui_blocked
+        # رادیو: روز، موج ≥۴، حل‌نشده (avail مرجع)
+        var radio_avail: bool = gameplay and world.mode == "day" \
+                and (world.wave >= 4 or int(world.economy.saved_wave) >= 4) \
+                and not bool(world.economy.radio_done)
+        radio_btn.visible = radio_avail and not ui_blocked
 
 func shop_panel_open() -> bool:
         return world != null and world.shop != null and world.shop.panel_open()

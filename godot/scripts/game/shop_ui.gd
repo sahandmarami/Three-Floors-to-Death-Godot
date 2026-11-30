@@ -70,7 +70,6 @@ func _ready() -> void:
         _build_root()
         _build_panel()
         _build_bubble()
-        _build_backpack()
         _build_ped_dialog()
         _build_ped_reopen()
 
@@ -204,21 +203,18 @@ func _build_panel() -> void:
         head_btn.pressed.connect(toggle_panel)
         v.add_child(head_btn)
 
-        # دکمهٔ طلایی «شب شود» — دکمهٔ شناور پایین-راست مثل نسخهٔ نهایی مرجع (v43);
-        # فقط وقتی پنل جمع است دیده می‌شود (پنل باز → مخفی)، شب/گذار شب → مخفی
+        # دکمهٔ آیکونی «ماه» — دکمهٔ شناور پایین-راست (بخش ۵ v0.2.2):
+        # نوشتهٔ بزرگ «شب شود» حذف شد؛ آیکون واضح ماه + ابزارک قابل‌لمس، بدون متن دائمی
         night_btn = Button.new()
         night_btn.name = "BpNight"
         night_btn.text = ""
         night_btn.focus_mode = Control.FOCUS_NONE
+        night_btn.custom_minimum_size = Vector2(54, 54)
         var nsb := StyleBoxFlat.new()
         nsb.bg_color = UiKit.NIGHT_A.lerp(UiKit.NIGHT_B, 0.5)
-        nsb.set_corner_radius_all(19)
-        nsb.content_margin_left = 24
-        nsb.content_margin_right = 24
-        nsb.content_margin_top = 10
-        nsb.content_margin_bottom = 10
-        nsb.shadow_color = Color(0.94, 0.71, 0.24, 0.35)
-        nsb.shadow_size = 8
+        nsb.set_corner_radius_all(27)
+        nsb.shadow_color = Color(0.94, 0.71, 0.24, 0.4)
+        nsb.shadow_size = 10
         night_btn.add_theme_stylebox_override("normal", nsb)
         var nh := nsb.duplicate()
         nh.bg_color = UiKit.NIGHT_A.lightened(0.08)
@@ -226,17 +222,12 @@ func _build_panel() -> void:
         var np := nsb.duplicate()
         np.bg_color = UiKit.NIGHT_B.darkened(0.08)
         night_btn.add_theme_stylebox_override("pressed", np)
-        var nv := HBoxContainer.new()
-        nv.layout_direction = Control.LAYOUT_DIRECTION_RTL
+        var nv := CenterContainer.new()
         nv.set_anchors_preset(Control.PRESET_FULL_RECT)
-        nv.offset_left = 24
-        nv.offset_right = -24
-        nv.alignment = BoxContainer.ALIGNMENT_CENTER
-        nv.add_theme_constant_override("separation", 8)
         nv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        nv.add_child(_glyph("moon", 17, UiKit.INK))
-        nv.add_child(_rtl(_label("شب شود", 16, UiKit.INK, font_bold)))
+        nv.add_child(_glyph("moon", 24, UiKit.INK, 1.15))
         night_btn.add_child(nv)
+        night_btn.tooltip_text = "شب شود — شروع موج بعد"
         night_btn.pressed.connect(func() -> void: night_requested.emit())
         night_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
         night_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -344,6 +335,9 @@ func toggle_panel() -> void:
         _apply_collapsed()
 
 func open_panel(for_tab: String) -> void:
+        # انحصار رابط‌ها (بخش ۶): باز شدن پنل = بستن دیالوگ دستفروش
+        if ped_dialog.visible:
+                ped_dialog.visible = false
         if for_tab != "":
                 tab = for_tab
         elif not bool(world.economy.peddler.here) and tab == "ped":
@@ -417,119 +411,12 @@ func _build_bubble() -> void:
                         bubble_advanced.emit()
                         bubble.accept_event())
 
-# ================= کوله‌پشتی (بلوک ۱۳٫۰ مرجع — پایین-چپ) =================
-func _build_backpack() -> void:
-        # جعبهٔ واقعی (HBox) تا خودش اندازهٔ بچه‌ها را بگیرد — قبلاً Control خالی بود
-        # و بچه‌ها از لبهٔ پایین بیرون می‌زدند. LTR تا لنگر قرینه نشود؛
-        # ترتیب بچه‌ها: اسلات‌ها (گوشهٔ چپ) بعد قرص کوله (داخل‌تر) — مثل مرجع
-        bp_box = HBoxContainer.new()
-        bp_box.name = "BackpackBar"
-        bp_box.add_theme_constant_override("separation", 6)
-        bp_box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-        bp_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-        bp_box.grow_horizontal = Control.GROW_DIRECTION_END
-        bp_box.offset_left = 12
-        bp_box.offset_bottom = -10
-        bp_box.mouse_filter = Control.MOUSE_FILTER_PASS
-        root.add_child(bp_box)
+# ================= کوله‌پشتی — v0.2.2 =================
+## نوار پایین حذف شد: قرص «کوله خالی» و اسلات‌های Q..U دیگر همیشه‌نمایش نیستند.
+## موجودی از دکمهٔ آیکونی نوار بالا → پنجرهٔ BackpackUi (بخش ۴) دیده می‌شود.
+func refresh_backpack() -> void:
+        pass  # جایگزین شده با پنجرهٔ کوله‌پشتی — بدون نوشتهٔ دائمی پایین صفحه
 
-        # قرص حالت خالی (#bpk-cap compact) — آیکون راستِ متن (RTL داخلی)
-        bp_cap = UiKit.cap_pill()
-        var csb: StyleBoxFlat = bp_cap.get_theme_stylebox("panel")
-        csb.border_color = UiKit.GOLD_BORDER
-        var ch := HBoxContainer.new()
-        ch.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        ch.add_theme_constant_override("separation", 5)
-        ch.add_child(_glyph("backpack", 13, UiKit.GOLD))
-        ch.add_child(_rtl(_label("کوله خالی — خرید از تب «بقا»", 12, UiKit.GOLD, font_bold)))
-        bp_cap.add_child(ch)
-        bp_cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        bp_box.add_child(bp_cap)
-
-        # اسلات‌ها (#bpkSlots)
-        bp_slots_box = HBoxContainer.new()
-        bp_slots_box.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        bp_slots_box.add_theme_constant_override("separation", 5)
-        bp_slots_box.mouse_filter = Control.MOUSE_FILTER_PASS
-        bp_box.add_child(bp_slots_box)
-        var touch: bool = world != null and world.hud != null and world.hud.touch_mode
-        for i in range(Economy.BACKPACK_SLOTS):
-                var b := _button("", 12, Color(0, 0, 0, 0.25), Color(0.9, 0.93, 0.97))
-                b.custom_minimum_size = Vector2(52 if touch else 46, 52 if touch else 46)
-                b.name = "slot_%d" % i
-                b.pressed.connect(func() -> void: use_slot_requested.emit(i))
-                var ssb := StyleBoxFlat.new()
-                ssb.bg_color = Color(0.02, 0.04, 0.09, 0.55)
-                ssb.set_corner_radius_all(10)
-                ssb.border_color = UiKit.TILE_BORDER
-                ssb.set_border_width_all(1)
-                b.add_theme_stylebox_override("normal", ssb)
-                var sh := ssb.duplicate()
-                sh.border_color = UiKit.GOLD
-                b.add_theme_stylebox_override("hover", sh)
-                var sp2 := ssb.duplicate()
-                sp2.bg_color = Color(0.02, 0.04, 0.09, 0.8)
-                b.add_theme_stylebox_override("pressed", sp2)
-                b.add_theme_stylebox_override("disabled", ssb)
-                var ic := TextureRect.new()
-                ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-                ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-                ic.set_anchors_preset(Control.PRESET_FULL_RECT)
-                ic.offset_left = 4
-                ic.offset_top = 4
-                ic.offset_right = -4
-                ic.offset_bottom = -4
-                ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-                ic.name = "icon"
-                b.add_child(ic)
-                var vi := VecIcon.new()
-                vi.kind = ""
-                vi.set_anchors_preset(Control.PRESET_FULL_RECT)
-                vi.mouse_filter = Control.MOUSE_FILTER_IGNORE
-                vi.name = "vec"
-                b.add_child(vi)
-                var plus := _rtl(_label("+", 15, Color("#93a9d8"), font_bold))
-                plus.set_anchors_preset(Control.PRESET_FULL_RECT)
-                plus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-                plus.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-                plus.mouse_filter = Control.MOUSE_FILTER_IGNORE
-                plus.name = "plus"
-                b.add_child(plus)
-                var kb := _rtl(_label("", 8, Color("#cdd9f4"), font_bold))
-                kb.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-                kb.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-                kb.offset_left = -18
-                kb.offset_right = -2
-                kb.offset_top = -5
-                kb.offset_bottom = 9
-                kb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-                kb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-                kb.name = "key"
-                var kbg := PanelContainer.new()
-                var ksb := StyleBoxFlat.new()
-                ksb.bg_color = Color(0.16, 0.23, 0.41, 0.95)
-                ksb.set_corner_radius_all(5)
-                ksb.border_color = UiKit.BTN_BORDER
-                ksb.set_border_width_all(1)
-                ksb.content_margin_left = 3
-                ksb.content_margin_right = 3
-                ksb.content_margin_top = 0
-                ksb.content_margin_bottom = 1
-                kbg.add_theme_stylebox_override("panel", ksb)
-                kbg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-                kbg.name = "keybg"
-                kbg.add_child(kb)
-                kbg.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-                kbg.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-                kbg.offset_left = -17
-                kbg.offset_right = -3
-                kbg.offset_top = -6
-                kbg.offset_bottom = 8
-                b.add_child(kbg)
-                bp_slots_box.add_child(b)
-                slots.append(b)
-        # ترتیب جعبهٔ کوله (LTR): اسلات‌ها سمت گوشهٔ چپ، قرص کوله داخل‌تر — مثل مرجع
-        bp_box.move_child(bp_slots_box, 0)
 
 # ================= دیالوگ دستفروش (peddlerPanel مرجع — کارت مرکزی بنفش) =================
 func _build_ped_dialog() -> void:
@@ -608,7 +495,11 @@ func _build_ped_dialog() -> void:
         var chb := csb2.duplicate()
         chb.border_color = UiKit.GOLD
         close_b.add_theme_stylebox_override("hover", chb)
-        close_b.add_child(_glyph("close", 15, Color("#d8c9ff")))
+        var cg_wrap2 := CenterContainer.new()
+        cg_wrap2.set_anchors_preset(Control.PRESET_FULL_RECT)
+        cg_wrap2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        cg_wrap2.add_child(_glyph("close", 15, Color("#d8c9ff")))
+        close_b.add_child(cg_wrap2)
         close_b.pressed.connect(close_ped_dialog)
         head.add_child(close_b)
 
@@ -733,6 +624,10 @@ func _make_ped_row(i: int) -> Button:
 func open_ped_dialog() -> void:
         if world == null or world.peddler_stock.is_empty():
                 return
+        # انحصار رابط‌ها (بخش ۶): پنل ساخت‌وساز بسته + دکمهٔ ماه مخفی
+        collapsed = true
+        _apply_collapsed()
+        panel.visible = false
         tab = "ped"
         for c in ped_stock_box.get_children():
                 ped_stock_box.remove_child(c)
@@ -769,21 +664,20 @@ func _refresh_ped_rows() -> void:
                 ped_rows[i].disabled = bought
                 ped_rows[i].modulate = Color(0.6, 0.6, 0.65, 0.9) if bought else Color.WHITE
 
-# ================= پیل بازگشایی دستفروش (شیار ۲ ستون چپ) =================
+# ================= پیل بازگشایی دستفروش — آیکون‌محور (بخش ۵) =================
+## نوشتهٔ دائمی «دستفروش مرموز» حذف شد — فقط آیکون کیسهٔ دایره‌ای (شیار ۳ ستون چپ مرجع)
 func _build_ped_reopen() -> void:
         ped_reopen = Button.new()
         ped_reopen.name = "PedReopenBtn"
         ped_reopen.text = ""
         ped_reopen.focus_mode = Control.FOCUS_NONE
+        ped_reopen.custom_minimum_size = Vector2(50, 50)
+        ped_reopen.tooltip_text = "قفسهٔ کالای دستفروش مرموز"
         var sb := StyleBoxFlat.new()
         sb.bg_color = Color("#6a4a9e").lerp(Color("#3d2a63"), 0.5)
-        sb.set_corner_radius_all(14)
+        sb.set_corner_radius_all(25)
         sb.border_color = Color("#a98ae0")
         sb.set_border_width_all(2)
-        sb.content_margin_left = 13
-        sb.content_margin_right = 13
-        sb.content_margin_top = 11
-        sb.content_margin_bottom = 11
         sb.shadow_color = Color(0, 0, 0, 0.5)
         sb.shadow_size = 8
         ped_reopen.add_theme_stylebox_override("normal", sb)
@@ -791,19 +685,14 @@ func _build_ped_reopen() -> void:
         h.border_color = UiKit.GOLD
         ped_reopen.add_theme_stylebox_override("hover", h)
         ped_reopen.add_theme_stylebox_override("pressed", sb)
-        var hv := HBoxContainer.new()
+        var hv := CenterContainer.new()
         hv.set_anchors_preset(Control.PRESET_FULL_RECT)
-        hv.offset_left = 13
-        hv.offset_right = -13
-        hv.add_theme_constant_override("separation", 7)
-        hv.alignment = BoxContainer.ALIGNMENT_CENTER
         hv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        hv.add_child(_glyph("bag", 19, Color("#cdb2f5")))
-        hv.add_child(_rtl(_label("دستفروش مرموز", 14, Color("#ffe9b3"), font_black)))
+        hv.add_child(_glyph("bag", 22, Color("#cdb2f5"), 1.1))
         ped_reopen.add_child(hv)
         ped_reopen.set_anchors_preset(Control.PRESET_TOP_LEFT)
         ped_reopen.offset_left = 12
-        ped_reopen.offset_top = 148
+        ped_reopen.offset_top = 138
         ped_reopen.visible = false
         ped_reopen.pressed.connect(func() -> void:
                 if world != null and world.peddler.phase == "stay":
@@ -1229,49 +1118,6 @@ func hide_bubble() -> void:
         bubble.visible = false
 
 # ================= کوله‌پشتی =================
-func refresh_backpack() -> void:
-        var eco: Economy = world.economy
-        var keys := ["Q", "W", "E", "R", "Y", "U"]
-        var touch: bool = world != null and world.hud != null and world.hud.touch_mode
-        var has_any := false
-        for s in eco.backpack:
-                if s != null:
-                        has_any = true
-                        break
-        # حالت خالی: فقط قرص کوچک (ضدشلوغی مرجع — #backpackBar.compact)
-        bp_cap.visible = not has_any
-        bp_slots_box.visible = has_any
-        for i in range(Economy.BACKPACK_SLOTS):
-                var b: Button = slots[i]
-                var ic: TextureRect = b.get_node("icon")
-                var vi: VecIcon = b.get_node("vec")
-                var plus: Label = b.get_node("plus")
-                var kbg: PanelContainer = b.get_node("keybg")
-                var kb: Label = kbg.get_node("key")
-                kb.text = keys[i]
-                kbg.visible = not touch
-                var ssb: StyleBoxFlat = b.get_theme_stylebox("normal").duplicate()
-                var s = eco.backpack[i]
-                if s == null:
-                        ic.texture = null
-                        vi.kind = ""
-                        plus.visible = true
-                        ssb.border_color = Color(0.376, 0.502, 0.769, 0.7)
-                        ssb.set_border_width_all(1)
-                        b.tooltip_text = ""
-                else:
-                        var id := str(s.id)
-                        var def: Dictionary = TFTD.RARE.get(id, TFTD.GEAR.get(id, {"name": id, "color": "#fff"}))
-                        var path: String = str(TFTD.TILE_TEX.get(id, ""))
-                        ic.texture = _tex(path) if path != "" else null
-                        vi.kind = "" if ic.texture != null else id
-                        plus.visible = false
-                        ssb.border_color = UiKit.TILE_BORDER
-                        ssb.set_border_width_all(1)
-                        b.tooltip_text = str(def.get("name", id))
-                b.add_theme_stylebox_override("normal", ssb)
-                b.queue_redraw()
-
 # ================= همگام‌سازی هر فریم =================
 func _process(_delta: float) -> void:
         if world == null:

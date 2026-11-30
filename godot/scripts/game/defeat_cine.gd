@@ -1,0 +1,260 @@
+class_name DefeatCine
+extends Node2D
+## کات‌سین باخت «سقوط برج» — بازسازی وفادار بخش ۱۲ مرجع (خط ۱۷۶۹۰..۱۷۹۹۰):
+##   ۱) زامبی‌های نزدیک از دیوار برج بالا می‌آیند (حداکثر ۶ — طبقه ۰/۱/۲)
+##   ۲) ترک‌ها کامل می‌شوند، لرزش، خوردن پایه‌ها
+##   ۳) طبقهٔ ۱ فرو می‌ریزد → طبقهٔ ۲ → بام می‌لغزد، کج می‌شود و کوبیده می‌شود
+##   ۴) آرش همراه بام می‌افتد و روی زمین می‌غلتد
+##   ۵) زامبی‌ها روی آوار هجوم می‌آورند؛ غبار می‌نشیند
+##   ۶) محو تیره → صفحهٔ باخت
+## زمان‌بندی DF_T مرجع (~۲۰٪ فشرده) و زیرنویس‌های DF_CAPS عیناً همان‌ها.
+
+const DF_T := {
+        "climbEnd": 1.35, "biteEnd": 2.0,
+        "col1": 2.0, "col1Dur": 0.45,
+        "col2": 2.65, "col2Dur": 0.45,
+        "roofStart": 3.3, "roofDur": 0.7,
+        "playerDrop": 3.7, "playerDur": 0.65,
+        "swarm": 4.25, "fadeStart": 4.6, "fadeDur": 0.8, "end": 5.6,
+}
+
+const DF_CAPS := [
+        [0.4, 1.5, "زامبی‌ها دارن بالا می‌آن...!"],
+        [1.75, 2.0, "پایه‌ها داره می‌شکنه..."],
+        [2.0, 2.35, "طبقهٔ اول فرو ریخت!"],
+        [2.65, 3.0, "طبقهٔ دوم هم...!"],
+        [3.3, 3.95, "بام می‌لغزه...!"],
+        [4.25, 4.6, "برج... از بین رفت."],
+]
+
+var world: Node = null
+var t := 0.0
+var ended := false
+var climbers: Array = []           # [{floor, side, x0}]
+var _boom: Array = [false, false, false, false]  # انفجار طبقهٔ ۰/۱ (دو مرحله)
+var _roof_hit := false
+var _landed := false
+var _cap_idx := -1
+
+func setup(w: Node) -> void:
+        world = w
+        z_index = 60                     # بالای همهٔ موجودیت‌ها، زیر HUD
+        var alive: Array = w.zombies.filter(func(z) -> bool: return not z.dead)
+        alive.sort_custom(func(a, b) -> bool: return absf(TFTD.TOWER_X - a.position.x) < absf(TFTD.TOWER_X - b.position.x))
+        var floors_of := [0, 0, 1, 1, 2, 2]
+        for i in range(mini(6, alive.size())):
+                var z = alive[i]
+                climbers.append({"floor": floors_of[i], "side": -1 if z.position.x < TFTD.TOWER_X else 1})
+        # اگر زامبی زنده نبود، چند شبح برای برقراری صحنه
+        if climbers.is_empty():
+                for i in range(3):
+                        climbers.append({"floor": i % 3, "side": -1 if i % 2 == 0 else 1})
+        t = 0.0
+        ended = false
+        _cap_idx = -1
+        if world.tower_view != null:
+                world.tower_view.reset_cine()
+                world.tower_view.cine_cracks = 0.0
+        if world.audio != null:
+                world.audio.cs_rumble()
+
+func finish() -> void:
+        if ended:
+                return
+        ended = true
+        queue_free()
+
+func _process(dt: float) -> void:
+        if ended or world == null:
+                return
+        t += dt
+        var D = world.tower_view
+        var FL := TFTD.TOWER_FLOOR_H
+        if D != null:
+                D.cine_cracks = clampf(t / float(DF_T.biteEnd), 0.0, 1.0)
+        # لرزش مثل مرجع
+        if t < float(DF_T.biteEnd):
+                world.shake = minf(8.0, 1.5 + t * 3.2)
+        elif t < float(DF_T.roofStart) + float(DF_T.roofDur):
+                world.shake = 11.0
+        else:
+                world.shake = maxf(0.0, 11.0 - (t - float(DF_T.roofStart) - float(DF_T.roofDur)) * 6.0)
+        if t < float(DF_T.col1) and randf() < dt * 2.4 and world.audio != null:
+                world.audio.cs_rumble()
+
+        ## ۱) بالا آمدن زامبی‌ها (پیشرفت تا climbEnd)
+        var climb_k := clampf(t / float(DF_T.climbEnd), 0.0, 1.0)
+
+        ## ۳) فروریختن طبقه‌ها (collapse مرجع)
+        _collapse_floor(0, float(DF_T.col1), float(DF_T.col1Dur), 0.45)
+        _collapse_floor(1, float(DF_T.col2), float(DF_T.col2Dur), 0.75)
+
+        ## ۴) بام: لغزیدن + کج‌شدن + کوبیدن
+        if t >= float(DF_T.roofStart) and D != null:
+                var k := clampf((t - float(DF_T.roofStart)) / float(DF_T.roofDur), 0.0, 1.0)
+                var f2: Dictionary = D.cine_floors[2]
+                f2.rot = k * 0.52
+                f2.dy = k * k * FL * 2.05
+                if k >= 1.0 and not _roof_hit:
+                        _roof_hit = true
+                        _brick_burst(2, 4)
+                        _brick_burst(2, 5)
+                        if world.audio != null:
+                                world.audio.play("csBoom")
+                                world.audio.cs_land()
+                        world.shake = 20.0
+                        # ابر غبار بزرگ فرود (مرجع)
+                        for i in range(10):
+                                world.spawn_particles(TFTD.TOWER_X + randf_range(-70, 70),
+                                        TFTD.GROUND_Y - randf_range(2, 26), 1,
+                                        Color(0.659, 0.58, 0.463, 0.34),
+                                        {"vxf": randf_range(-60, 60), "vyf": randf_range(-90, -30),
+                                        "life": randf_range(1.2, 1.9), "size": randf_range(12, 22), "grav": -12})
+                        D.cine_rubble = 1.0
+                if k >= 1.0:
+                        f2.a = maxf(0.0, 1.0 - clampf((t - float(DF_T.roofStart) - float(DF_T.roofDur)) / 0.4, 0.0, 1.0))
+
+        ## ۵) بازیکن: همراه بام می‌افتد و کنار می‌غلتد (خط ۱۷۹۰۶)
+        var P = world.player
+        if P != null:
+                var roof_dy := float(D.cine_floors[2].dy) if D != null else 0.0
+                var roof_rot := float(D.cine_floors[2].rot) if D != null else 0.0
+                if t < float(DF_T.roofStart):
+                        P.position = Vector2(TFTD.TOWER_X, TFTD.TOWER_TOP_Y + roof_dy)
+                        P.rotation = roof_rot * 0.7
+                elif t < float(DF_T.playerDrop):
+                        P.position = Vector2(TFTD.TOWER_X, TFTD.TOWER_TOP_Y + roof_dy)
+                        P.rotation = roof_rot
+                else:
+                        var k2 := clampf((t - float(DF_T.playerDrop)) / float(DF_T.playerDur), 0.0, 1.0)
+                        var py := (TFTD.TOWER_TOP_Y + FL * 2.05) + (TFTD.GROUND_Y - TFTD.TOWER_TOP_Y - FL * 2.05) * (k2 * k2)
+                        P.position = Vector2(TFTD.TOWER_X + k2 * 74.0, py)
+                        P.rotation = k2 * 1.45
+                        if k2 >= 1.0 and not _landed:
+                                _landed = true
+                                if world.audio != null:
+                                        world.audio.cs_land()
+                                world.spawn_particles(P.position.x, TFTD.GROUND_Y - 4, 12,
+                                        Color(0.541, 0.435, 0.322), {"speed": 130, "life": 0.6, "size": 3, "grav": 420})
+
+        ## زیرنویس‌های مرحله‌ای (DF_CAPS — از سیستم یکپارچهٔ زیرنویس)
+        for i in range(DF_CAPS.size()):
+                if t >= float(DF_CAPS[i][0]) and t <= float(DF_CAPS[i][1]) and _cap_idx < i:
+                        _cap_idx = i
+                        if world.subs != null:
+                                world.subs.say(str(DF_CAPS[i][2]), "n", "", false,
+                                        float(DF_CAPS[i][1]) - float(DF_CAPS[i][0]))
+
+        ## ۶) محو تیره و پایان
+        queue_redraw()
+        if t >= float(DF_T.end):
+                finish()
+                world._finish_defeat_cine()
+
+## فروریختن یک طبقه — همان collapse مرجع (خط ۱۷۸۵۵)
+func _collapse_floor(i: int, t0: float, dur: float, rubble_target: float) -> void:
+        if t < t0:
+                return
+        var D = world.tower_view
+        if D == null:
+                return
+        var k := clampf((t - t0) / dur, 0.0, 1.0)
+        D.cine_floors[i].a = 1.0 - k
+        if k > 0.0 and not _boom[i]:
+                _boom[i] = true
+                _brick_burst(i, 1)
+                _brick_burst(i, 2)
+                if world.audio != null:
+                        world.audio.play("csBoom")
+                world.shake = maxf(world.shake, 14.0)
+        if k > 0.45 and (_boom.size() > i + 2 and not _boom[i + 2]):
+                _boom[i + 2] = true
+                _brick_burst(i, 3)
+        for j in range(i + 1, 3):
+                D.cine_floors[j].dy = maxf(float(D.cine_floors[j].dy), k * TFTD.TOWER_FLOOR_H * 0.6)
+        D.cine_rubble = maxf(D.cine_rubble, k * rubble_target)
+
+## موج انفجار آجر — csBrickBurst مرجع (خط ۶۵۱۲)
+func _brick_burst(i: int, n: int) -> void:
+        var fy := TFTD.GROUND_Y - randf_range(10, 55) if i == 0 else TFTD.GROUND_Y - randf_range(60, 120)
+        var cols := [Color("#a58a68"), Color("#7d6a4f"), Color("#c46a54"), Color("#5d4c39"), Color("#d9c49b")]
+        for p in range(26):
+                world.spawn_particles(TFTD.TOWER_X + randf_range(-58, 58), fy, 1,
+                        cols[randi_range(0, 4)], {"speed": randf_range(180, 320), "life": randf_range(0.8, 1.2),
+                        "size": randf_range(4, 6.5), "grav": 600})
+        # جرقه‌های درخشان
+        for k in range(7):
+                var a := randf_range(0, TAU)
+                var sp := randf_range(140, 330)
+                world.particles.append({
+                        "x": TFTD.TOWER_X + randf_range(-56, 56), "y": fy,
+                        "vx": cos(a) * sp, "vy": sin(a) * sp - 80,
+                        "age": 0.0, "life": randf_range(0.5, 0.9), "size": randf_range(1.6, 2.6),
+                        "color": Color("#ffca6e") if randf() < 0.5 else Color("#ff9a4d"), "grav": 560.0, "glow": true,
+                })
+        # ابر غبار نرم
+        for k in range(5):
+                world.particles.append({
+                        "x": TFTD.TOWER_X + randf_range(-64, 64), "y": fy - randf_range(4, 34),
+                        "vx": randf_range(-46, 46), "vy": randf_range(-75, -22),
+                        "age": 0.0, "life": randf_range(0.9, 1.5), "size": randf_range(9, 17),
+                        "color": Color(0.675, 0.596, 0.478, 0.30), "grav": -10.0,
+                })
+        if world.audio != null:
+                world.audio.cs_crack()
+
+# ---------------- رندر overlay: نوار سینما + زامبی‌های بالا-رونده + هجوم ----------------
+func _draw() -> void:
+        # نوارهای سینمایی مرجع (۴۲px بالا/پایین)
+        draw_rect(Rect2(0, 0, TFTD.W, 42), Color(0, 0, 0, 0.92))
+        draw_rect(Rect2(0, TFTD.H - 42, TFTD.W, 42), Color(0, 0, 0, 0.92))
+        # محو تیرهٔ پایان
+        var fade := clampf((t - float(DF_T.fadeStart)) / float(DF_T.fadeDur), 0.0, 1.0)
+        if fade > 0.0:
+                draw_rect(Rect2(0, 0, TFTD.W, TFTD.H), Color(0.031, 0.008, 0.016, fade))
+        _draw_climbers()
+        _draw_swarm()
+
+## زامبی‌های در حال بالا آمدن — سیلوئت هم‌روح مرجع (پوستهٔ ZTYPES)
+func _draw_climbers() -> void:
+        var climb_k := clampf(t / float(DF_T.climbEnd), 0.0, 1.0)
+        for c in climbers:
+                var fl: int = c.floor
+                var side: int = c.side
+                var hw := 56.0 if fl == 0 else (50.0 if fl == 1 else 44.0)
+                var yBase := TFTD.GROUND_Y - fl * TFTD.TOWER_FLOOR_H
+                var yTop := yBase - TFTD.TOWER_FLOOR_H
+                # از سطح زمین به طبقهٔ هدف می‌خزد
+                var yy := lerpf(TFTD.GROUND_Y, yTop + 6.0, climb_k)
+                var xx := TFTD.TOWER_X + side * (hw + 3.0)
+                var wob := sin(t * 9.0 + float(fl) * 2.1) * 2.0
+                _zombie_silhouette(xx + wob, yy, 0.9 if fl != 0 else 1.0, side)
+
+## هجوم روی آوار بعد از swarm — سیلوئت‌هایی که به تودهٔ آوار می‌دوند
+func _draw_swarm() -> void:
+        if t < float(DF_T.swarm):
+                return
+        for i in range(8):
+                var phase := (t - float(DF_T.swarm)) * 1.2 + float(i) * 0.37
+                var k := clampf(phase, 0.0, 1.0)
+                var from_x := -40.0 + i * 130.0
+                var to_x := TFTD.TOWER_X + (float(i % 2) * 30.0 - 15.0) + (24.0 if i % 3 == 0 else -26.0)
+                var xx := lerpf(from_x, to_x, k)
+                var yy := TFTD.GROUND_Y + 6.0 - k * 6.0
+                var bob := sin(t * 7.0 + float(i)) * 1.6
+                _zombie_silhouette(xx, yy + bob, 0.85, 1 if to_x > from_x else -1)
+
+## سیلوئت زامبی (بدنه + سر + دست‌های بالا — رنگ‌های همان نوع مرجع)
+func _zombie_silhouette(x: float, y: float, sc: float, side: int) -> void:
+        var skin := Color("#7fa657")
+        var shirt := Color("#4a5d73")
+        var s := sc
+        draw_set_transform(Vector2(x, y))
+        draw_circle(Vector2(side * 1.5 * s, -34 * s), 6.4 * s, skin)                     # سر
+        draw_circle(Vector2(side * 2.6 * s, -36 * s), 1.6 * s, Color(0.25, 0.32, 0.18))  # چشم
+        draw_rect(Rect2(-6 * s, -28 * s, 12 * s, 20 * s), shirt)                          # بدن
+        draw_line(Vector2(-6 * s, -26 * s), Vector2(-11 * s, -38 * s), skin, 3.4 * s, true)   # دست بالا
+        draw_line(Vector2(6 * s, -26 * s), Vector2(11 * s, -38 * s), skin, 3.4 * s, true)
+        draw_rect(Rect2(-5 * s, -8 * s, 4.2 * s, 8 * s), Color("#333d4d"))                # پاها
+        draw_rect(Rect2(1 * s, -8 * s, 4.2 * s, 8 * s), Color("#333d4d"))
+        draw_set_transform_matrix(Transform2D())

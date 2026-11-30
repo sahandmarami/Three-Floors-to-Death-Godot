@@ -72,6 +72,17 @@ var shop: ShopUi
 var economy: Economy
 var font_bold: FontFile
 
+# ---------- فاز ۰٫۲٫۲ — سیستم‌های جدید ----------
+var audio: AudioSys                # موتور صوتی (SFX/موسیقی/گفتار)
+var subs: SubtitleLayer            # زیرنویس تک‌خطی پایین صفحه
+var arshan: Arshan                 # ارشان — دیده‌بان روی بام
+var radio: RadioUi                 # معمای «کوک بی‌سیم»
+var bp_ui: BackpackUi              # پنجرهٔ کوله‌پشتی
+var menu_bg: MenuBackdrop          # پس‌زمینهٔ هنری متحرک منو
+var cine: DefeatCine = null        # کات‌سین مرگ و تخریب برج
+var intro_active := false          # در حال پخش دیالوگ افتتاحیه
+var heartbeat_cd := 0.0
+
 var placing: Dictionary = {}       # {"type": kind} حالت نصب برجک (خط ۱۲۶۱ مرجع)
 var peddler_stock: Array = []      # کالاهای کمیاب این بازدید
 var ped_line_idx := 0
@@ -91,6 +102,12 @@ func _ready() -> void:
         shake_root.name = "ShakeRoot"
         add_child(shake_root)
 
+        # پس‌زمینهٔ متحرک منو — پشت صحنهٔ بازی؛ فقط در حالت منو دیده می‌شود
+        menu_bg = MenuBackdrop.new()
+        menu_bg.name = "MenuBackdrop"
+        menu_bg.visible = true
+        add_child(menu_bg)
+
         scenery = Scenery.new()
         scenery.name = "Scenery"
         shake_root.add_child(scenery)
@@ -98,6 +115,13 @@ func _ready() -> void:
         tower_view = TowerView.new()
         tower_view.name = "TowerView"
         shake_root.add_child(tower_view)
+
+        # ارشان — روی بام، پشت کنگره‌ها (drawTowerArshan مرجع)
+        arshan = Arshan.new()
+        arshan.name = "Arshan"
+        arshan.world = self
+        arshan.position = Vector2(TFTD.TOWER_X + TFTD.ARSHAN_ROOF_DX, TFTD.TOWER_TOP_Y)
+        shake_root.add_child(arshan)
 
         entities = Node2D.new()
         entities.name = "Entities"
@@ -130,6 +154,16 @@ func _ready() -> void:
         fx_layer.font_black = Gfx.FONT_BLACK
         shake_root.add_child(fx_layer)
 
+        # ---------- موتور صوتی + زیرنویس ----------
+        audio = AudioSys.new()
+        audio.name = "AudioSys"
+        add_child(audio)
+        subs = SubtitleLayer.new()
+        subs.name = "Subtitles"
+        subs.audio = audio
+        add_child(subs)
+        subs.advanced.connect(_on_subs_advanced)
+
         hud = Hud.new()
         add_child(hud)
         hud.world = self
@@ -145,6 +179,9 @@ func _ready() -> void:
         hud.wipe_save_requested.connect(_on_wipe_save)
         hud.weapon_cycle_requested.connect(_cycle_weapon)
         hud.night_hint_ack.connect(_on_night_hint_ack)
+        hud.backpack_pressed.connect(_toggle_backpack)
+        hud.radio_pressed.connect(_open_radio)
+        hud.exit_requested.connect(_on_exit_game)
 
         shop = ShopUi.new()
         shop.world = self
@@ -159,8 +196,17 @@ func _ready() -> void:
         shop.closed.connect(func() -> void:
                 if not placing.is_empty():
                         cancel_placement(false)
-                # پنل روزِ جدا حذف شد — دکمهٔ «شب شود» داخل خود پنل است و برمی‌گردد
         )
+
+        # پنجرهٔ کوله‌پشتی + رادیو
+        bp_ui = BackpackUi.new()
+        bp_ui.world = self
+        add_child(bp_ui)
+        bp_ui.use_item_requested.connect(use_item_by_id)
+        bp_ui.closed.connect(func() -> void: pass)
+        radio = RadioUi.new()
+        radio.world = self
+        add_child(radio)
 
         economy.coins_changed.connect(_update_hud)
         economy.backpack_changed.connect(func() -> void: shop.refresh_backpack())
@@ -189,12 +235,15 @@ func _ready() -> void:
 
 # ---------------- جریان بازی ----------------
 func _on_start_pressed() -> void:
+        audio.click()
         start_game()
 
 func _on_restart_pressed() -> void:
+        audio.click()
         start_game()
 
 func _on_continue_pressed() -> void:
+        audio.click()
         continue_game()
 
 func _on_night_pressed() -> void:
@@ -204,16 +253,75 @@ func _on_move_changed(dir: int) -> void:
         move_dir = dir
 
 func _on_pause_pressed() -> void:
-        if mode == "menu" or mode == "gameover" or mode == "victory":
+        if mode == "menu" or mode == "gameover" or mode == "victory" or mode == "defeatcine":
                 return
+        audio.click()
         paused = not paused
         hud.show_pause(paused)
 
 ## ذخیره و خروج به منو (btnSaveExit مرجع)
 func _on_save_exit_pressed() -> void:
+        audio.click()
         economy.save_game()
         hud.toast()
         _to_menu_common()
+
+## خروج کامل از بازی (دکمهٔ «خروج» منو)
+func _on_exit_game() -> void:
+        audio.click()
+        get_tree().quit()
+
+## باز/بسته کردن پنجرهٔ کوله‌پشتی (بخش ۴)
+func _toggle_backpack() -> void:
+        audio.click()
+        if bp_ui.panel_open():
+                bp_ui.close_panel()
+        else:
+                # انحصار رابط‌ها: فروشگاه/دستفروش/رادیو بسته شوند
+                if shop.panel_open():
+                        shop._on_close()
+                if shop.ped_dialog_open():
+                        shop.close_ped_dialog()
+                radio.close_panel()
+                bp_ui.open_panel()
+
+## باز کردن معمای رادیو (بخش ۸)
+func _open_radio() -> void:
+        if radio.panel_open():
+                radio.close_panel()
+                return
+        audio.click()
+        if int(economy.saved_wave) >= 4 or wave >= 4:
+                if shop.panel_open():
+                        shop._on_close()
+                if shop.ped_dialog_open():
+                        shop.close_ped_dialog()
+                bp_ui.close_panel()
+                radio.open_panel()
+        else:
+                _announce("بی‌سیم هنوز فعال نیست", "از موج ۴ به بعد، شنودِ ایستگاه شمال ممکن می‌شود")
+
+## حل موفق معمای رادیو — سرنخ + ۴۰ سکه + صدای c1er (مرجع خط ۱۶۳۶۳)
+func on_radio_solved(f: float) -> void:
+        economy.radio_done = true
+        coins += TFTD.RADIO_REWARD
+        economy.coins = coins
+        stats.earned += TFTD.RADIO_REWARD
+        audio.place_t()
+        audio.victory()
+        _announce("بی‌سیم کوک شد!", "سرنخ «مسیر کانال» + " + Gfx.fa_num(TFTD.RADIO_REWARD) + " سکه")
+        subs.say("مسیر کانال هنوز باز است... تکرار می‌کنم...", "r", "c1er", false)
+        economy.save_game()
+        _update_hud()
+
+## مصرف آیتم بر اساس شناسه (از پنجرهٔ کوله‌پشتی)
+func use_item_by_id(id: String) -> void:
+        for i in range(Economy.BACKPACK_SLOTS):
+                var s = economy.backpack[i]
+                if s != null and str(s.id) == id:
+                        use_item(i)
+                        return
+        _announce("این کالا در کوله نیست", "اول از فروشگاه بخر")
 
 ## خروج به منو از باخت/پیروزی (btnVicMenu مرجع — بدون نوشتن سیو در باخت)
 func _on_exit_to_menu() -> void:
@@ -223,6 +331,14 @@ func _to_menu_common() -> void:
         paused = false
         mouse_down = false
         move_dir = 0
+        intro_active = false
+        subs.hide_now()
+        if cine != null and is_instance_valid(cine):
+                cine.finish()
+        cine = null
+        if bp_ui.panel_open():
+                bp_ui.close_panel()
+        radio.close_panel()
         if shop.panel_open() or shop.is_panel_visible():
                 shop._on_close()
         shop.hide_overlays_close()
@@ -232,6 +348,8 @@ func _to_menu_common() -> void:
         day_target = 1.0
         dayness = 1.0
         mode = "menu"
+        tower_view.reset_cine()
+        player.rotation = 0.0
         hud.hide_overlays()
         hud.show_menu(Economy.has_save())
 
@@ -325,7 +443,58 @@ func start_game() -> void:
         hud.hide_overlays()
         hud.hide_announce()
         shop.refresh_backpack()
+        tower_view.reset_cine()
+        player.rotation = 0.0
+        player.face_dir = 1
+        arshan.reset_run()
+        bp_ui.close_panel()
+        radio.close_panel()
+        subs.hide_now()
+        cine = null
         _update_hud()
+        # دیالوگ داستانی افتتاحیه — کلیپ‌های اصلی in1p..in18p (فقط شروع تازه)
+        intro_active = true
+        dayness = 0.14
+        day_target = 0.14
+        _play_intro_dialogue()
+
+## دیالوگ افتتاحیه — هم‌ارز صحنهٔ «شهر متروکه → برج» مرجع (خط ۲۴۹۸۵ و صحنهٔ ۱..۴)
+## متن‌ها عیناً از فایل مرجع؛ صداهای کلیپ اصلی از assets/audio (بدون تولید صدا)
+const INTRO_LINES := [
+        {"who": "p", "v": "in1p", "text": "وای... شهر چی شده... دیروز اینجا همه‌چی عادی بود."},
+        {"who": "a", "v": "in2a", "text": "دیگه عادی نیست. ببین... اونا دیگه آدم نیستن."},
+        {"who": "p", "v": "in3p", "text": "این مرض چیکار کرده با مردم..."},
+        {"who": "a", "v": "in4a", "text": "غصه خوردن فایده نداره. باید قبل از تاریکی یه جای امن پیدا کنیم."},
+        {"who": "p", "v": "in7p", "text": "کجا؟ همه‌جا همینه!"},
+        {"who": "a", "v": "in8a", "text": "اونجا رو ببین... یه برج... چراغاش هنوز روشنه!"},
+        {"who": "p", "v": "in9p", "text": "اون برج اصلیه؟ یعنی کسی هنوز اون توئه؟"},
+        {"who": "a", "v": "in10a", "text": "اگه بریم اون تو، درش رو ببندیم و تعمیرش کنیم، چند شب می‌تونیم دووم بیاریم."},
+        {"who": "p", "v": "in13p", "text": "تعمیر؟ با چی؟"},
+        {"who": "a", "v": "in14a", "text": "با هر چی پیدا می‌کنیم — چوب، آهن، سیم..."},
+        {"who": "a", "v": "in17a", "text": "شب اول فقط باید زنده بمونیم؛ بعد کم‌کم قویش می‌کنیم."},
+        {"who": "p", "v": "in18p", "text": "باشه... راه بیفت. داره تاریک می‌شه."},
+]
+
+func _play_intro_dialogue() -> void:
+        var first := true
+        for ln in INTRO_LINES:
+                if first:
+                        subs.say(str(ln.text), str(ln.who), str(ln.v), true)
+                        first = false
+                else:
+                        subs.enqueue(str(ln.text), str(ln.who), str(ln.v), true)
+
+## پایان دیالوگ‌ها — افتتاحیه یا گفتگوی فروشنده (زیرنویس یکپارچه)
+func _on_subs_advanced() -> void:
+        if intro_active:
+                if not subs.visible_line():
+                        intro_active = false
+                        intermission = TFTD.INTERMISSION_FIRST
+                        day_target = 0.0
+                        _announce("مرحله ۱", "دفاع کن!")
+                return
+        if peddler.phase == "talk":
+                peddler.open_shop()
 
 ## ادامهٔ بازی از سیو — شروع از روزِ موج ذخیره‌شده (هم‌ارز applySave مرجع)
 func continue_game() -> void:
@@ -345,6 +514,10 @@ func continue_game() -> void:
         going_night = false
         player.weapon_id = economy.current_weapon
         player.gold_ammo = bool(economy.buffs.goldAmmo)
+        arshan.reset_run()
+        tower_view.reset_cine()
+        player.rotation = 0.0
+        intro_active = false
         hud.hide_overlays()
         shop.refresh_backpack()
         _update_hud()
@@ -400,6 +573,7 @@ func start_wave(n: int) -> void:
         spawn_timer = 1.2
         spawn_interval = spawn_interval_for(n)
         going_night = false
+        audio.wave_start()
         _announce(wave_label_text(), "دفاع کن!")
         _update_hud()
 
@@ -407,6 +581,8 @@ func wave_complete() -> void:
         if wave >= WAVES_IN_CH1:
                 _victory_phase1()
                 return
+        audio.clear_wave()
+        audio.morning()
         var bonus := 14 + wave * 4
         coins += bonus
         economy.coins = coins
@@ -445,6 +621,8 @@ func start_night() -> void:
         if mode != "day" or going_night:
                 return
         going_night = true
+        audio.dusk()
+        audio.click()
         shop.night_btn.visible = false      # بلافاصله مخفی (hideDayPanel مرجع)
         if shop.ped_dialog_open():
                 shop.close_ped_dialog()     # dlg-on مرجع: با شروع شب دیالوگ بسته می‌شود
@@ -494,7 +672,8 @@ func _ped_enter() -> void:
         var look := v0 % TFTD.PED_LOOKS.size()
         var dir_from := 1 if v0 % 2 == 0 else -1
         peddler.enter(look, dir_from)
-        _announce("فروشنده‌ای از راه می‌رسد...", "پای برج منتظر است — گفتگو کن و کالای کمیاب ببین")
+        audio.peddler()
+        _announce("فروشنده‌ای از راه می‌رسد...", "پای برج منتظر است — لمسش کن و کالای کمیاب ببین")
 
 ## انتخاب کالای این بازدید (خط ۱۲۶۵۶) — نقشه + کالای کمیاب
 func _pick_rare_stock() -> Array:
@@ -521,25 +700,25 @@ func _pick_rare_stock() -> Array:
                 stock.append({"id": pool[i], "bought": false})
         return stock
 
+## گفتگوی فروشنده از طریق زیرنویس یکپارچهٔ پایین صفحه (بخش ۳)
 func _on_ped_talk_line(idx: int) -> void:
         ped_line_idx = idx
-        shop.show_bubble(str(TFTD.PED_LINES[idx]), peddler.position)
+        var voice := "pd1a1" if idx == 0 else ""
+        subs.say(str(TFTD.PED_LINES[idx]), "d", voice, true)
 
 func _on_ped_shop_ready() -> void:
-        shop.hide_bubble()
-        # دیالوگ مرکزی دستفروش — مثل peddlerPanel مرجع (پنل ساخت‌وساز هم همگام می‌ماند)
+        # دیالوگ مرکزی دستفروش — مثل peddlerPanel مرجع؛ پنل ساخت‌وساز بسته می‌ماند (بخش ۶)
+        shop.panel.visible = false
+        shop.collapsed = true
+        shop._apply_collapsed()
         shop.open_ped_dialog()
 
 func _on_ped_left() -> void:
         shop.hide_bubble()
 
 func _on_bubble_advanced() -> void:
-        if peddler.phase == "talk":
-                ped_line_idx += 1
-                if ped_line_idx < TFTD.PED_LINES.size():
-                        shop.show_bubble(str(TFTD.PED_LINES[ped_line_idx]), peddler.position)
-                else:
-                        peddler.open_shop()
+        # حباب قدیمی حذف شد — ادامهٔ گفتگو با لمس صفحه روی زیرنویس (بخش ۳)
+        subs.advance()
 
 ## خرید از دستفروش: ۳۰٪ تقلبی (خط ۱۲۸۹۵)
 func buy_rare(idx: int) -> void:
@@ -553,6 +732,7 @@ func buy_rare(idx: int) -> void:
         var r: Dictionary = TFTD.BLUEPRINTS[id] if is_bp else TFTD.RARE[id]
         var price := int(r.price)
         if coins < price:
+                audio.deny()
                 shop.deny_stock(idx)
                 _deny_message(price)
                 return
@@ -561,6 +741,7 @@ func buy_rare(idx: int) -> void:
         it.bought = true
         if randf() < TFTD.PED_SCAM and not is_bp:
                 # کلک خوردی! کالای تقلبی — سکه می‌سوزد (خط ۱۲۹۰۵)
+                audio.scam()
                 shop.scam_shake()
                 _announce("بهت کلک زد!", "کالا تقلبی بود — " + Gfx.fa_num(price) + " سکه‌ات پرت شد!")
                 spawn_particles(150, 180, 18, Color("#9f8fd0"), {"speed": 170, "life": 0.75, "size": 2.6, "grav": 280})
@@ -569,9 +750,10 @@ func buy_rare(idx: int) -> void:
                 return
         if is_bp:
                 economy.bps[id] = true
+                audio.buy()
                 _announce("نقشه باز شد: " + str(r.name), "حالا از تب «برجک‌ها» نصبش کن — " + str(TFTD.TURRETS[id].name))
                 spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 20, 22, Color(str(r.color)), {"speed": 180, "life": 0.7, "size": 2.8, "grav": 260, "up": true})
-                shop.open_panel("ped")
+                # دیالوگ دستفروش باز می‌ماند — فقط کالاهای باقی‌مانده تازه می‌شوند (بخش ۶)
                 _update_hud()
                 economy.save_game()
                 return
@@ -580,10 +762,11 @@ func buy_rare(idx: int) -> void:
                 coins += price
                 economy.coins = coins
                 it.bought = false
-                _announce("کوله‌پشتی پر است!", "اول یکی را مصرف کن (کلیک روی جاخالی یا Q تا U)")
+                _announce("کوله‌پشتی پر است!", "از پنجرهٔ کوله‌پشتی (نوار بالا) مصرف کن")
                 shop.deny_stock(idx)
                 _update_hud()
                 return
+        audio.buy()
         _announce("گرفتی: " + str(r.name), "از کوله‌پشتی مصرفش کن — " + str(r.desc))
         _update_hud()
         economy.save_game()
@@ -595,6 +778,7 @@ func _deny_message(price := 0) -> void:
 func attempt_buy(kind: String) -> void:
         if not can_play():
                 return
+        audio.click()
         # سلاح‌های یک‌بار خرید — مالکیت دائمی (خط ۲۸٫۰)
         if kind == "pistol":
                 select_weapon("pistol")
@@ -613,6 +797,7 @@ func attempt_buy(kind: String) -> void:
                 economy.weapon_owned[kind] = true
                 economy.weapon_spent += price
                 economy.weapon_owned["pistol"] = true
+                audio.buy()
                 select_weapon(kind)
                 _announce(str(TFTD.WEAPONS[kind].name) + " مالِ خودت شد", "با کلید " + str(TFTD.WEAPONS[kind].key) + " هر وقت خواستی عوضش کن")
                 _update_hud()
@@ -626,11 +811,13 @@ func attempt_buy(kind: String) -> void:
                         return
                 var u: Dictionary = TFTD.UPGRADES.repair
                 if coins < int(u.price):
+                        audio.deny()
                         shop.deny_tile(kind)
                         _deny_message(int(u.price))
                         return
                 coins -= int(u.price)
                 economy.coins = coins
+                audio.buy()
                 heal_tower(int(round(tower_max * float(u.frac))))
                 _update_hud()
                 shop.refresh_all()
@@ -644,12 +831,14 @@ func attempt_buy(kind: String) -> void:
                         return
                 var price2 := economy.price_of(kind)
                 if coins < price2:
+                        audio.deny()
                         shop.deny_tile(kind)
                         _deny_message(price2)
                         return
                 coins -= price2
                 economy.coins = coins
                 economy.upgrades[kind] = lvl + 1
+                audio.buy()
                 if kind == "health":
                         tower_max += float(int(up.bonus))
                         tower_hp = minf(tower_max, tower_hp + float(int(up.bonus)))
@@ -681,11 +870,13 @@ func buy_gear(kind: String) -> void:
                         shop.deny_tile(kind)
                         return
                 if coins < int(g.price):
+                        audio.deny()
                         shop.deny_tile(kind)
                         _deny_message(int(g.price))
                         return
                 coins -= int(g.price)
                 economy.coins = coins
+                audio.buy()
                 economy.torch.owned = true
                 economy.torch.battery = 100.0
                 _announce("چراغ‌قوه گرفتی!", "برای مه و قطع برق (فازهای بعد) — باتری: ۱۰۰٪")
@@ -695,15 +886,17 @@ func buy_gear(kind: String) -> void:
                 shop.refresh_all()
                 return
         if coins < int(g.price):
+                audio.deny()
                 shop.deny_tile(kind)
                 _deny_message(int(g.price))
                 return
         if not economy.give_item(kind):
-                _announce("کوله‌پشتی پر است!", "اول یکی را مصرف کن (کلیک روی جاخالی یا Q تا U)")
+                _announce("کوله‌پشتی پر است!", "از پنجرهٔ کوله‌پشتی (نوار بالا) مصرف کن")
                 shop.deny_tile(kind)
                 return
         coins -= int(g.price)
         economy.coins = coins
+        audio.buy()
         add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 46, str(g.name) + " → کوله", Color("#9fe08a"), 13)
         economy.save_game()
         _update_hud()
@@ -736,14 +929,17 @@ func start_placement(kind: String) -> void:
                 return
         var td: Dictionary = TFTD.TURRETS[kind]
         if bool(td.get("rare", false)) and not bool(economy.bps[kind]):
+                audio.deny()
                 _announce("نقشهٔ ساخت نداری!", "این برجک ویژه فقط از «دستفروش مرموز» باز می‌شود")
                 shop.deny_tile(kind)
                 return
         if turrets.size() >= TFTD.MAX_TURRETS:
+                audio.deny()
                 shop.deny_tile(kind)
                 _announce("سقف برجک‌ها پر است!", "حداکثر " + Gfx.fa_num(TFTD.MAX_TURRETS) + " برجک روی نقشه جا می‌شود")
                 return
         if coins < int(td.price):
+                audio.deny()
                 shop.deny_tile(kind)
                 _deny_message(int(td.price))
                 return
@@ -780,6 +976,7 @@ func handle_place_click() -> void:
         coins -= int(td.price)
         economy.coins = coins
         _add_turret(kind, mx, my)
+        audio.place_t()
         spawn_particles(mx, my, 14, Color("#cfd8e6"), {"speed": 130, "life": 0.5, "size": 2.4, "grav": 320, "up": true})
         placing = {}
         economy.save_game()
@@ -838,6 +1035,12 @@ func try_shoot() -> void:
         fire_flash = 0.07
         muzzle_glow = 0.07
         recoil = 1.0
+        if wid == "pistol":
+                audio.shoot_pistol()
+        elif wid == "shotgun":
+                audio.shoot_shotgun()
+        else:
+                audio.shoot_mg()
         spawn_particles(m.x, m.y, 3, Color("#ffe9a8"), {"speed": 90, "life": 0.18, "size": 2, "grav": 0, "dir": aim_angle, "spread": PI / 3})
         # پوکهٔ پرتاب‌شده (خط ۹۳۴)
         var gx := gun_anchor() + Vector2(cos(aim_angle), sin(aim_angle)) * 8
@@ -901,6 +1104,10 @@ func hit_zombie(z: Zombie, dmg: float, bx: float, by: float, dir: int, crit: boo
                 add_decal(z.position.x, false)
         hit_mark = 0.14
         hit_mark_crit = crit
+        if crit:
+                audio.crit()
+        else:
+                audio.hit()
         if z.hp <= 0:
                 kill_zombie(z)
 
@@ -910,6 +1117,7 @@ func kill_zombie(z: Zombie) -> void:
         z.dead = true
         z.death_t = 0.0
         stats.kills += 1
+        audio.death()
         if z.killed_by != "" and z.killed_by != "player":
                 stats.turKills += 1
         spawn_particles(z.position.x, z.position.y - 18, 12, Color("#5f8f3e"), {"speed": 170, "life": 0.55, "size": 3, "grav": 500})
@@ -966,16 +1174,20 @@ func apply_powerup(p: Dictionary) -> void:
         var def: Dictionary = TFTD.PTYPES[p.type]
         match p.type:
                 "medkit":
+                        audio.power()
                         heal_tower(int(round(float(def.heal))))
                 "rapid":
+                        audio.power()
                         power_rapid = def.dur
                         add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 44, "شلیک سریع", Color("#ffd873"), 15)
                         spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 30, 14, Color("#ffd873"), {"speed": 160, "life": 0.5, "size": 2.4, "grav": 250, "up": true})
                 "freeze":
+                        audio.freeze()
                         power_freeze = def.dur
                         add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 44, "انجماد", Color("#8fd6ff"), 15)
                         spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 30, 18, Color("#bfe6ff"), {"speed": 180, "life": 0.7, "size": 2.4, "grav": 120})
                 "coin":
+                        audio.coin()
                         coins += def.bonus
                         economy.coins = coins
                         stats.earned += def.bonus
@@ -998,29 +1210,35 @@ func use_item(i: int) -> void:
         if s == null:
                 return
         var id := str(s.id)
+        audio.click()
         match id:
                 "battery":
                         if not bool(economy.torch.owned):
                                 _announce("چراغ‌قوه نداری!", "اول چراغ‌قوه را از فروشگاه بخر (تب بقا)")
                                 shop.deny_tile("battery")
                                 return
+                        audio.power()
                         economy.torch.battery = clampf(float(economy.torch.battery) + 50.0, 0.0, 100.0)
                         add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 46, "+۵۰٪ باتری", Color("#7be389"), 15)
                 "canned":
+                        audio.power()
                         regen += 45.0
                         add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 46, "شفای تدریجی", Color("#e8a13c"), 15)
                 "medkit":
+                        audio.power()
                         heal_tower(70)
                 "airstrike":
                         if not _use_airstrike():
                                 return            # هدفی نبود → مصرف نشود
                 "freezeBomb":
+                        audio.freeze()
                         power_freeze = maxf(power_freeze, 6.0)
                         _announce("انجماد کامل!", "همهٔ زامبی‌ها ۶ ثانیه خشک زدند — ببار!")
                         for z in zombies:
                                 if not z.dead:
                                         spawn_particles(z.position.x, z.position.y - 24, 8, Color("#cfeaff"), {"speed": 120, "life": 0.6, "size": 2.4, "grav": 140})
                 "adrenaline":
+                        audio.power()
                         adren_t = 12.0
                         power_rapid = maxf(power_rapid, 12.0)
                         _announce("آدرنالین تزریق شد!", "۱۲ ثانیه: شلیک سریع + دمیج دوبرابر!")
@@ -1057,6 +1275,8 @@ func _use_airstrike() -> bool:
                 return false
         shake = 14.0
         flash = 0.6
+        audio.missile_boom()
+        audio.cs_whoosh()
         _announce("حملهٔ هوایی!", "بمبارانِ کلِ صفحه — بگذار آسمان کارش را بکند!")
         for z in targets:
                 spawn_particles(z.position.x, z.position.y - 10, 14, Color("#ffb26e"), {"speed": 230, "life": 0.5, "size": 3, "grav": 320})
@@ -1074,6 +1294,7 @@ func damage_tower(amount: float, src_x: float) -> void:
         tower_hp = maxf(0.0, tower_hp - economy.tower_bite_damage(amount))
         flash = 1.0
         shake = minf(10.0, shake + 3)
+        audio.tower_hit()
         var side := -1 if src_x < TFTD.TOWER_X else 1
         add_text(TFTD.TOWER_X + side * (TFTD.TOWER_BASE_HALF + 6), TFTD.GROUND_Y - 60, Gfx.fa_num(int(round(amount))), Color("#ff6b5e"), 16)
         spawn_particles(TFTD.TOWER_X + side * TFTD.TOWER_BASE_HALF, TFTD.GROUND_Y - randf_range(10, 55), 7, Color("#8a6f52"), {"speed": 130, "life": 0.45, "size": 2.6, "grav": 500})
@@ -1082,10 +1303,11 @@ func damage_tower(amount: float, src_x: float) -> void:
         if tower_hp <= 0:
                 _game_over()
 
+## باخت — به‌جای صفحهٔ فوری: کات‌سین سقوط برج (بخش ۱۱ مرجع ۱۲٫۰/۱۵٫۰)
 func _game_over() -> void:
-        if mode == "gameover":
+        if mode == "gameover" or mode == "defeatcine":
                 return
-        mode = "gameover"
+        mode = "defeatcine"
         mouse_down = false
         combo = 0
         day_target = 0.0
@@ -1093,18 +1315,40 @@ func _game_over() -> void:
         flash = 1.0
         spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y + 40, 36, Color("#8a6f52"), {"speed": 260, "life": 0.9, "size": 3.5, "grav": 600})
         spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y + 40, 16, Color("#e04b3a"), {"speed": 200, "life": 0.7, "size": 3, "grav": 600})
-        if shop.panel_open():
-                shop._on_close()       # پنل فروشگاه روی صفحهٔ باخت نمی‌ماند
-        peddler.reset()
-        hud.hide_announce()
+        # بستن همهٔ رابط‌ها مثل مرجع (setBuildPanel سینمایی + پنهان‌سازی)
+        if shop.panel_open() or shop.is_panel_visible():
+                shop._on_close()
+        shop.hide_overlays_close()
         shop.hide_bubble()
+        bp_ui.close_panel()
+        radio.close_panel()
+        peddler.reset()
+        subs.hide_now()
+        hud.hide_announce()
+        audio.defeat_sting()
+        audio.music_stop()          # سکوت سینمایی (۱۲٫۰ مرجع)
+        cine = DefeatCine.new()
+        cine.name = "DefeatCine"
+        shake_root.add_child(cine)
+        cine.setup(self)
+
+## پایان کات‌سین → صفحهٔ باخت (finishDefeatCine مرجع)
+func _finish_defeat_cine() -> void:
+        mode = "gameover"
+        shake = 0.0
+        flash = 0.0
+        player.rotation = 0.0
+        tower_view.reset_cine()
+        audio.gameover()
         hud.show_gameover(stats.kills, stats.maxCombo, wave)
+        _update_hud()
 
 func _bump_combo() -> void:
         combo += 1
         combo_t = TFTD.COMBO_WINDOW
         combo_pop = 0.25
         stats.maxCombo = maxi(stats.maxCombo, combo)
+        audio.combo(combo)
         if TFTD.COMBO_MILESTONES.has(combo):
                 var m: Dictionary = TFTD.COMBO_MILESTONES[combo]
                 coins += m.bonus
@@ -1173,6 +1417,9 @@ func _process(delta: float) -> void:
         scenery.anim_time = anim_time
         tower_view.anim_time = anim_time
         player.anim_time = anim_time
+        arshan.anim_time = anim_time
+        arshan.dayness = dayness
+        menu_bg.anim_time = anim_time
         fx_layer.queue_redraw()
 
         if paused:
@@ -1182,6 +1429,33 @@ func _process(delta: float) -> void:
         if slowmo > 0:
                 dt = delta * 0.3
                 slowmo = maxf(0.0, slowmo - delta)
+
+        # ---------- صدا: نگاشت حالت → قطعه (MUSIC.update مرجع) ----------
+        if mode == "menu" and audio.music_current() != "menu":
+                audio.music_set("menu")
+        elif (mode == "day" or mode == "intermission") and audio.music_current() != "day" and not intro_active:
+                audio.music_set("day")
+        elif mode == "playing" and audio.music_current() != "night":
+                audio.music_set("night")
+        elif mode == "victory" and audio.music_current() != "victory":
+                audio.music_set("victory")
+
+        # ---------- نمای منو: صحنهٔ گیم‌پلی پنهان، پس‌زمینهٔ هنری ----------
+        var menu_vis := mode == "menu"
+        if shake_root.visible == menu_vis:
+                shake_root.visible = not menu_vis
+                menu_bg.visible = menu_vis
+
+        # ---------- ارشان: رصد و بارک‌ها (بخش ۸) ----------
+        arshan.tick(dt, dayness < 0.45, mode == "playing" and not paused, mode == "day")
+
+        # ضربان قلب بحرانی (مرجع state.heartT)
+        var hp_ratio := tower_hp / maxf(1.0, tower_max)
+        if mode == "playing" and hp_ratio < 0.3:
+                heartbeat_cd -= dt
+                if heartbeat_cd <= 0.0:
+                        heartbeat_cd = 0.95
+                        audio.heartbeat()
 
         # گذار روز/شب
         if absf(dayness - day_target) > 0.0008:
@@ -1236,11 +1510,12 @@ func _process(delta: float) -> void:
         if mouse_down and can_play() and placing.is_empty():
                 try_shoot()
 
-        # شمارش معکوس موج اول
+        # شمارش معکوس موج اول — تا پایان دیالوگ افتتاحیه نگه داشته می‌شود
         if mode == "intermission":
-                intermission -= dt
-                if intermission <= 0:
-                        start_wave(wave + 1)
+                if not intro_active:
+                        intermission -= dt
+                        if intermission <= 0:
+                                start_wave(wave + 1)
 
         if mode == "playing":
                 if spawn_queue.size() > 0:
@@ -1435,6 +1710,7 @@ func _update_coins(dt: float) -> void:
                                 coins += 1
                                 economy.coins = coins
                                 stats.earned += 1
+                                audio.coin()
                                 _update_hud()
                                 continue
                 if c.t > 4:
@@ -1502,6 +1778,11 @@ func _update_texts(dt: float) -> void:
 
 # ---------------- ورودی ----------------
 func _unhandled_input(event: InputEvent) -> void:
+        # لمس/کلیک روی دیالوگ مسدودکنندهٔ زیرنویس = ادامهٔ متن (بخش ۳)
+        if subs.is_blocking() and ((event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
+                        or (event is InputEventScreenTouch and event.pressed)):
+                subs.advance()
+                return
         if mode == "menu":
                 if (event is InputEventMouseButton and event.pressed) or \
                         (event is InputEventScreenTouch and event.pressed):
@@ -1509,6 +1790,14 @@ func _unhandled_input(event: InputEvent) -> void:
                 elif event is InputEventKey and event.pressed and (event.keycode == KEY_ENTER or event.keycode == KEY_SPACE):
                         start_game()
                 return
+        # دکمهٔ برگشت موبایل — بستن پنجرهٔ باز (بخش ۴: کوله با برگشت بسته شود)
+        if event.is_action_pressed("ui_cancel"):
+                if bp_ui.panel_open():
+                        bp_ui.close_panel()
+                        return
+                if radio.panel_open():
+                        radio.close_panel()
+                        return
         if event is InputEventMouseMotion:
                 mouse = get_global_mouse_position()
                 update_aim()

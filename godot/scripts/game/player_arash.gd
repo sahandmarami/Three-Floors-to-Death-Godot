@@ -18,6 +18,7 @@ var moving := false
 var walk_t := 0.0
 var dayness := 0.0
 var anim_time := 0.0
+var face_dir := 1                  # v0.2.2 — جهت نگاه فقط از جهت واقعی حرکت (بخش ۱۰)
 
 class Gun extends Node2D:
         var owner_player: PlayerArash = null
@@ -99,8 +100,15 @@ func tick(dt: float, move: int) -> void:
                 walk_t = 0.0
                 if frames.size() > 0:
                         sprite.texture = frames[0]
-        # نگاه به سمت هدف (اسپرایت پایه رو به راست است)
-        sprite.flip_h = cos(aim_angle) < 0.0
+        # v0.2.2 بخش ۱۰ — جهت نگاه فقط براساس جهت واقعی حرکت تعیین می‌شود:
+        #  · نزدیک‌شدن به لبهٔ برج جهت را عوض نمی‌کند
+        #  · توقف شخصیت (move=0) جهتِ قبلی را نگه می‌دارد
+        #  · زاویهٔ اسلحه/هدف‌گیری دیگر روی بدن اثر نمی‌گذارد (اسلحه مستقل می‌چرخد)
+        if move > 0:
+                face_dir = 1
+        elif move < 0:
+                face_dir = -1
+        sprite.flip_h = face_dir < 0
         gun.queue_redraw()
 
 func _draw() -> void:

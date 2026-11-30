@@ -43,7 +43,9 @@ func load_look(l: int) -> void:
                 push_error("[Peddler] هیچ فریمی برای ظاهر " + str(look) + " پیدا نشد")
                 return
         sprite.texture = frames[0]
-        sprite.scale = Vector2(TFTD.ARASH_SCALE, TFTD.ARASH_SCALE)
+        # v0.2.2 بخش ۷ — فروشنده بزرگ‌تر تا از فاصلهٔ معمول قابل‌تشخیص باشد؛
+        # نسبت‌ها حفظ می‌شود (مقیاس یکسان افقی/عمودی — بدون کشیدگی/تاری).
+        sprite.scale = Vector2(TFTD.PED_SCALE, TFTD.PED_SCALE)
         # لنگرگاه = مرکزِ پایینِ محتوای تصویر (مثل آرش: offset ۱۵٬-۲۸۸ برای کف پا)
         var rect := _used_rect_safe()
         var bx := float(rect.position.x + rect.size.x / 2)
@@ -108,7 +110,7 @@ func tick(dt: float) -> void:
                         left.emit()
         elif phase == "talk" or phase == "stay":
                 # ایستادن با تابِ ملایم (bob = sin(t*1.8)*1.1 — خط ۱۲۴۱۳)
-                sprite.offset.y = _base_offset_y + sin(t * 1.8) * 1.1 / TFTD.ARASH_SCALE
+                sprite.offset.y = _base_offset_y + sin(t * 1.8) * 1.1 / TFTD.PED_SCALE
         if (phase == "enter" or phase == "leave") and not frames.is_empty():
                 sprite.texture = frames[int(walk_t * 8.0) % frames.size()]
         sprite.flip_h = dir < 0

@@ -21,6 +21,7 @@ var bps := {"tesla": false, "missile": false, "flame": false}          # نقش�
 var torch := {"owned": false, "battery": 100.0}                        # چراغ‌قوه (افکت تاریکی در فاز ۵)
 var peddler := {"cd": 0, "here": false, "visits": 0}                   # state.peddler مرجع (خط ۶۵۲۹)
 var night_hint_shown := false   # پیام آموزشی «شب شود» — فقط یک‌بار در طول بازی (v0.2.1)
+var radio_done := false         # معمای «کوک بی‌سیم» حل شده؟ (v0.2.2 — بخش ۸)
 var weapon_spent := 0          # مبنای غرامت «زیر آوار ماندن» — فازهای بعد
 var saved_wave := 0            # موجی که سیو روی آن است (۰ = بدون سیو)
 var stats := {"kills": 0, "earned": 0, "shots": 0, "maxCombo": 0, "turKills": 0}
@@ -113,6 +114,7 @@ func collect_save() -> Dictionary:
                 "peddlerVisits": int(peddler.visits),
                 "peddlerCd": int(peddler.cd),
                 "nightHint": night_hint_shown,
+                "radioDone": radio_done,
                 "stats": stats.duplicate(),
                 "torch": torch.duplicate(),
                 "weaponSpent": weapon_spent,
@@ -188,6 +190,7 @@ func apply_save(d: Dictionary) -> void:
         peddler.cd = int(d.get("peddlerCd", 0))
         peddler.here = false
         night_hint_shown = bool(d.get("nightHint", false))
+        radio_done = bool(d.get("radioDone", false))
         var st: Dictionary = d.get("stats", {})
         for k in stats:
                 stats[k] = int(st.get(k, 0))
@@ -215,6 +218,7 @@ func reset() -> void:
         torch = {"owned": false, "battery": 100.0}
         peddler = {"cd": 0, "here": false, "visits": 0}
         night_hint_shown = false
+        radio_done = false
         weapon_spent = 0
         stats = {"kills": 0, "earned": 0, "shots": 0, "maxCombo": 0, "turKills": 0}
         saved_wave = 0
