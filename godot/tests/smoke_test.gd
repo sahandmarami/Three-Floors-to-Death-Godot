@@ -32,7 +32,10 @@ func _ready() -> void:
         check("mode menu", world.mode == "menu")
         check("economy exists", world.economy != null)
         check("shop ui exists", world.shop != null and world.shop.slots.size() == 6)
-        check("weapon chips = 3", world.shop.wpn_chips.size() == 3)
+        # فاز ۲٫۱: چیپ سلاح حذف شد (مطابق مرجع) — تعویض با ۱/۸/۹ یا تب «سلاح‌ها»
+        check("hud weapon chip removed (HTML match)", not ("weapon_chip" in world.hud))
+        check("pc mode: no touch arrows", not world.hud.arrows_box.visible and not world.hud.touch_mode)
+        check("top hud pills exist", world.hud.coins_label != null and world.hud.hp_fill != null)
 
         # ---------- شروع بازی ----------
         Economy.delete_save()
@@ -100,7 +103,7 @@ func _ready() -> void:
         check("shotgun bought", bool(world.economy.weapon_owned.shotgun))
         check("coins deducted 80", world.coins == 80, str(world.coins))
         check("shotgun selected", world.economy.current_weapon == "shotgun")
-        check("weapon chip refresh", world.shop.wpn_chips["shotgun"].disabled == false)
+        check("weapon cycle target ok", world.hud.has_method("set_weapon") and world.economy.current_weapon == "shotgun")
         # تعویض به کلت و برگشت (مالکیت دائمی)
         world.select_weapon("pistol")
         check("switch back to pistol", world.economy.current_weapon == "pistol")
@@ -254,6 +257,8 @@ func _ready() -> void:
         world._on_bubble_advanced()
         world._on_bubble_advanced()
         check("peddler shop opens", world.peddler.phase == "stay" and world.shop.tab == "ped")
+        check("peddler dialog visible", world.shop.ped_dialog_open())
+        check("peddler rows built", world.shop.ped_rows.size() == world.peddler_stock.size())
         check("stock tiles built", world.shop.stock_tiles.size() == world.peddler_stock.size())
         # خرید از دستفروش — برداشت سکهٔ قطعی
         var it0: Dictionary = world.peddler_stock[0]
@@ -324,6 +329,10 @@ func _ready() -> void:
         check("continue coins restored", world.coins == 777, str(world.coins))
 
         # ---------- پایان موج → روز ----------
+        # وضعیت پیام آموزشی شب باید قطعی باشد — پاک‌سازی وضعیت پایدار برای تست
+        GameConfig.night_hint_shown = false
+        GameConfig.save_cfg()
+        world.economy.night_hint_shown = false
         world.start_game()
         world.intermission = 0.001
         await get_tree().process_frame
@@ -336,22 +345,50 @@ func _ready() -> void:
         await get_tree().process_frame
         check("wave complete -> day", world.mode == "day", world.mode)
         check("wave bonus coins", world.coins >= 30 + 18, str(world.coins))
+        # پیام آموزشی شب — فقط در پایان روز اول نمایش داده می‌شود
+        check("night hint shown once (day 1)", world.hud.night_hint_visible())
+        # دکمهٔ شب زیر پیام آموزشی مخفی است (dlg-on مرجع)
+        check("night button hidden under hint", not world.shop.night_btn.visible)
+        world.hud.night_hint_overlay.visible = false
+        world._on_night_hint_ack()
+        await get_tree().process_frame
+        # بعد از تأیید پیام، دکمهٔ طلایی شب در روز نمایان می‌شود (پایین-راست)
+        check("night button visible in day after ack", world.shop.night_btn.visible)
+        check("night hint flag saved", world.economy.night_hint_shown and GameConfig.night_hint_shown)
+        check("save carries nightHint", bool(Economy.load_save_data().get("nightHint", false)))
 
         # شب بعد
         world.start_night()
         check("going night", world.going_night)
+        check("night button hidden at night", not world.shop.night_btn.visible)
         world.dayness = 0.07
         await get_tree().process_frame
         await get_tree().process_frame
         check("wave 2 started", world.mode == "playing" and world.wave == 2)
 
+        # روز دوم — پیام آموزشی دیگر تکرار نمی‌شود
+        for zz in world.zombies:
+                if not zz.dead:
+                        world.hit_zombie(zz, 9999, zz.position.x, zz.position.y, 1, false, 0, "player")
+        world.spawn_queue.clear()
+        await get_tree().process_frame
+        await get_tree().process_frame
+        check("day 2 reached", world.mode == "day")
+        check("night hint NOT repeated", not world.hud.night_hint_visible())
+
         # باخت و ریست
+        world.mode = "playing"          # damage_tower فقط در حالت بازی کار می‌کند
         world.damage_tower(9999, 300)
         check("game over", world.mode == "gameover", world.mode)
         check("no save on gameover", true, "economy.save_game guards mode")
+        # خروج به منو از صفحهٔ باخت — دکمهٔ «منوی اصلی»
+        world._on_exit_to_menu()
+        check("exit to menu works", world.mode == "menu" and world.hud.menu_overlay.visible)
         world.start_game()
         check("restart resets", world.mode == "intermission" and world.tower_hp == 100 and world.wave == 0)
         check("restart resets economy", world.coins == 30 and world.economy.current_weapon == "pistol")
+        # وضعیت آموزشی شب پایدار می‌ماند — بعد از شروع دوباره هم تکرار نمی‌شود
+        check("night hint stays hidden after restart", GameConfig.night_hint_shown)
 
         print("== checks: ", checks, " fails: ", fails, " ==")
         get_tree().quit(0 if fails == 0 else 1)

@@ -1,0 +1,413 @@
+class_name UiKit
+extends RefCounted
+## ابزار مشترک رابط کاربری فاز ۲٫۱ — بازسازی استایل نسخهٔ HTML مرجع (v43)
+## منبع هندسه و رنگ‌ها: بلوک <style> فایل مرجع (خطوط ۱۴..۱۰۴۳) — بدون ساخت تصویر جدید؛
+## گرادیان‌ها با GradientTexture2D و آیکون‌ها با ترسیم برداری داخل Godot ساخته می‌شوند.
+
+# ---------- پالت CSS مرجع ----------
+const GOLD := Color("#ffd873")                 # طلایی متن/لبه‌های مهم
+const GOLD_HOVER := Color("#ffe9a8")
+const GOLD_DEEP := Color("#eda93c")            # انتهای گرادیان دکمهٔ اصلی
+const INK := Color("#141a2e")                  # متن روی دکمهٔ طلایی
+const RED := Color("#ff6a52")                  # واژهٔ «مرگ» در عنوان
+const DANGER_TXT := Color("#ff9c8e")           # متن دکمهٔ خطرناک
+const TXT := Color("#e8ecf5")
+const TXT_SOFT := Color("#dbe5fa")
+const TXT_DIM := Color("#9fb2dd")
+const TXT_FAINT := Color("#7d88a8")
+const SUB := Color("#b7c5e6")
+const CARD_A := Color("#1d2b54")               # بالای گرادیان کارت m27
+const CARD_B := Color("#0d1530")               # پایین کارت
+const CARD_BORDER := Color("#4d6aa8")
+const BTN_A := Color("#28355c")                # دکمهٔ ثانویه — بالا
+const BTN_B := Color("#1a2546")                # دکمهٔ ثانویه — پایین
+const BTN_BORDER := Color("#46609e")
+const DANGER_A := Color("#2e1f33")
+const DANGER_B := Color("#231727")
+const DANGER_BORDER := Color("#7c4050")
+const HUD_A := Color(0.078, 0.125, 0.259, 0.94)      # .hud-item بالا
+const HUD_B := Color(0.039, 0.067, 0.149, 0.94)
+const HUD_BORDER := Color("#3d548c")
+const HUD_PAUSE_A := Color(0.204, 0.235, 0.337, 0.97)  # .hud-pause
+const HUD_PAUSE_B := Color(0.102, 0.118, 0.188, 0.97)
+const GOLD_BORDER := Color("#e8b54a")
+const PANEL_A := Color("#1a2648")              # .panel
+const PANEL_B := Color("#0c1329")
+const BUILD_A := Color("#101a36")              # buildPanel
+const BUILD_B := Color("#090f22")
+const BUILD_BORDER := Color("#6f8fd4")         # قاب مرئی‌تر (v23)
+const TILE_A := Color("#1a2850")               # .bp-tile
+const TILE_B := Color("#0c142c")
+const TILE_BORDER := Color("#46609e")
+const TAB_A := Color("#0d1630")                # .bp-tab
+const TAB_B := Color("#0a1024")
+const TAB_BORDER := Color("#4d6cb4")
+const CTA_A := Color("#f7cd4e")                # m23-primary
+const CTA_B := Color("#c77e12")
+const NIGHT_A := Color("#ffd873")              # bpNight
+const NIGHT_B := Color("#f0b53c")
+const BLUE_A := Color("#1d2c52")               # m23-cont
+const BLUE_B := Color("#15203e")
+const SMALL_A := Color("#1c2642")              # m23-small
+const SMALL_B := Color("#0f162a")
+const PED_A := Color("#160a2a")                # peddlerPanel
+const PED_B := Color("#0c0918")
+const PED_BORDER := Color("#6a52a0")
+const PED_ITEM_A := Color("#1e1634")
+const PED_ITEM_B := Color("#141024")
+const PED_ITEM_BORDER := Color("#56427c")
+const OVERLAY_DIM := Color(0.016, 0.027, 0.07, 0.8)   # .overlay
+const PED_DIM := Color(0.016, 0.027, 0.063, 0.45)     # #peddlerBox
+const GREEN_OK := Color("#7be389")
+const BLUE_INFO := Color("#8fd6ff")
+const PRICE_RED := Color("#e06a5a")
+const HEART_RED := Color("#ff6d61")
+
+static var _grad_cache := {}
+
+# ---------- گرادیان عمودی به‌صورت تکسچر (بدون فایل جدید) ----------
+static func grad_tex(a: Color, b: Color) -> GradientTexture2D:
+        var key := a.to_html() + ">" + b.to_html()
+        if _grad_cache.has(key):
+                return _grad_cache[key]
+        var g := Gradient.new()
+        g.colors = PackedColorArray([a, b])
+        g.offsets = PackedFloat32Array([0.0, 1.0])
+        var t := GradientTexture2D.new()
+        t.gradient = g
+        t.fill_from = Vector2(0, 0)
+        t.fill_to = Vector2(0, 1)
+        t.width = 8
+        t.height = 64
+        _grad_cache[key] = t
+        return t
+
+## پس‌زمینهٔ گرادیان نیمه‌شفاف — مثلا پردهٔ منوی اصلی مرجع
+static func grad_rect(a: Color, b: Color, stops: Array = []) -> TextureRect:
+        var g := Gradient.new()
+        var cols := PackedColorArray([a, b])
+        var offs := PackedFloat32Array([0.0, 1.0])
+        if stops.size() > 0:
+                cols = PackedColorArray()
+                offs = PackedFloat32Array()
+                for st in stops:
+                        cols.append(st[1])
+                        offs.append(float(st[0]))
+        g.colors = cols
+        g.offsets = offs
+        var t := GradientTexture2D.new()
+        t.gradient = g
+        t.fill_from = Vector2(0, 0)
+        t.fill_to = Vector2(0, 1)
+        t.width = 16
+        t.height = 256
+        var tr := TextureRect.new()
+        tr.texture = t
+        tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        return tr
+
+# ---------- دکمه‌ها ----------
+static func _btn() -> Button:
+        var b := Button.new()
+        b.text_direction = Control.TEXT_DIRECTION_RTL
+        b.focus_mode = Control.FOCUS_NONE
+        return b
+
+## دکمهٔ طلایی اصلی (btn-main / m23-primary)
+static func gold_button(txt: String, size: int, radius := 12, min_h := 0.0) -> Button:
+        var b := _btn()
+        b.text = txt
+        b.add_theme_color_override("font_color", INK)
+        b.add_theme_color_override("font_hover_color", INK)
+        b.add_theme_color_override("font_pressed_color", INK)
+        b.add_theme_color_override("font_disabled_color", Color(INK.r, INK.g, INK.b, 0.4))
+        b.add_theme_font_size_override("font_size", size)
+        _apply_grad_states(b, CTA_A, CTA_B, radius, Color(0, 0, 0, 0), 0, 0.10, 0.14)
+        if min_h > 0:
+                b.custom_minimum_size.y = min_h
+        return b
+
+## دکمهٔ ثانویهٔ تیره (btn-sec / m27-btn)
+static func sec_button(txt: String, size: int, radius := 11, min_h := 0.0) -> Button:
+        var b := _btn()
+        b.text = txt
+        b.add_theme_color_override("font_color", TXT_SOFT)
+        b.add_theme_color_override("font_hover_color", Color.WHITE)
+        b.add_theme_color_override("font_pressed_color", TXT_SOFT)
+        b.add_theme_color_override("font_disabled_color", Color(TXT_SOFT.r, TXT_SOFT.g, TXT_SOFT.b, 0.45))
+        b.add_theme_font_size_override("font_size", size)
+        _apply_grad_states(b, BTN_A, BTN_B, radius, BTN_BORDER, 1, 0.10, 0.16)
+        if min_h > 0:
+                b.custom_minimum_size.y = min_h
+        return b
+
+## دکمهٔ خطرناک (m27-danger)
+static func danger_button(txt: String, size: int, radius := 11, min_h := 0.0) -> Button:
+        var b := _btn()
+        b.text = txt
+        b.add_theme_color_override("font_color", DANGER_TXT)
+        b.add_theme_color_override("font_hover_color", Color("#ffb3ab"))
+        b.add_theme_color_override("font_pressed_color", DANGER_TXT)
+        b.add_theme_font_size_override("font_size", size)
+        _apply_grad_states(b, DANGER_A, DANGER_B, radius, DANGER_BORDER, 1, 0.10, 0.16)
+        if min_h > 0:
+                b.custom_minimum_size.y = min_h
+        return b
+
+## دکمهٔ آیکونی HUD (ctl-btn) — آبی گرادیانی مثل مرجع نهایی v43
+static func icon_button(side: float, radius: float, gold_border := false) -> Button:
+        var b := _btn()
+        b.custom_minimum_size = Vector2(side, side)
+        var sb := StyleBoxFlat.new()
+        # .hud-pause مرجع: پس‌زمینهٔ خاکستری-آبی تیره + قاب طلایی؛ .hud-mini قاب آبی
+        sb.bg_color = Color(0.204, 0.235, 0.337, 0.97) if gold_border else Color(0.086, 0.129, 0.243, 0.97)
+        sb.set_corner_radius_all(int(radius))
+        sb.border_color = Color("#e8b54a") if gold_border else Color(0.47, 0.627, 1.0, 0.5)
+        sb.set_border_width_all(2 if gold_border else 1)
+        sb.content_margin_left = 4
+        sb.content_margin_right = 4
+        sb.content_margin_top = 4
+        sb.content_margin_bottom = 4
+        b.add_theme_stylebox_override("normal", sb)
+        var h := sb.duplicate()
+        h.bg_color = sb.bg_color.lightened(0.10)
+        b.add_theme_stylebox_override("hover", h)
+        var p := sb.duplicate()
+        p.bg_color = sb.bg_color.darkened(0.15)
+        b.add_theme_stylebox_override("pressed", p)
+        return b
+
+static func _apply_grad_states(b: Button, a: Color, bb: Color, radius: int,
+                border: Color, bw: int, lighten := 0.10, darken := 0.14) -> void:
+        var mid := a.lerp(bb, 0.5)
+        var sb := StyleBoxFlat.new()
+        sb.bg_color = mid
+        sb.set_corner_radius_all(radius)
+        if bw > 0:
+                sb.border_color = border
+                sb.set_border_width_all(bw)
+        sb.content_margin_left = 18
+        sb.content_margin_right = 18
+        sb.content_margin_top = 10
+        sb.content_margin_bottom = 10
+        sb.shadow_color = Color(0, 0, 0, 0.35)
+        sb.shadow_size = 8
+        b.add_theme_stylebox_override("normal", sb)
+        var h := sb.duplicate()
+        h.bg_color = mid.lightened(lighten)
+        if bw > 0:
+                h.border_color = border.lightened(0.25)
+        b.add_theme_stylebox_override("hover", h)
+        var p := sb.duplicate()
+        p.bg_color = mid.darkened(darken)
+        b.add_theme_stylebox_override("pressed", p)
+        var d := sb.duplicate()
+        d.bg_color = Color(mid.r, mid.g, mid.b, 0.55)
+        b.add_theme_stylebox_override("disabled", d)
+
+## قرص HUD (hud-item) — اندازهٔ نهایی v43: شعاع ۱۴، لبهٔ ۱px آبی‌گری
+static func hud_pill(radius := 14) -> PanelContainer:
+        var p := PanelContainer.new()
+        var sb := StyleBoxFlat.new()
+        sb.bg_color = HUD_A.lerp(HUD_B, 0.5)
+        sb.set_corner_radius_all(radius)
+        sb.border_color = Color(0.369, 0.486, 0.769, 0.55)
+        sb.set_border_width_all(1)
+        sb.content_margin_left = 12
+        sb.content_margin_right = 12
+        sb.content_margin_top = 6
+        sb.content_margin_bottom = 6
+        sb.shadow_color = Color(0, 0, 0, 0.5)
+        sb.shadow_size = 6
+        p.add_theme_stylebox_override("panel", sb)
+        return p
+
+## قرص کوچک کم‌رنگ (bpk-cap)
+static func cap_pill() -> PanelContainer:
+        var p := PanelContainer.new()
+        var sb := StyleBoxFlat.new()
+        sb.bg_color = Color(0.055, 0.09, 0.19, 0.92)
+        sb.set_corner_radius_all(9)
+        sb.border_color = BTN_BORDER
+        sb.set_border_width_all(1)
+        sb.content_margin_left = 9
+        sb.content_margin_right = 9
+        sb.content_margin_top = 4
+        sb.content_margin_bottom = 4
+        p.add_theme_stylebox_override("panel", sb)
+        return p
+
+static func label(txt: String, size: int, col: Color, font: FontFile = null) -> Label:
+        var l := Label.new()
+        l.text = txt
+        if font != null:
+                l.add_theme_font_override("font", font)
+        l.add_theme_font_size_override("font_size", size)
+        l.add_theme_color_override("font_color", col)
+        l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+        l.add_theme_constant_override("outline_size", 4)
+        return l
+
+static func rtl(l: Label) -> Label:
+        l.text_direction = Control.TEXT_DIRECTION_RTL
+        return l
+
+# ---------- آیکون‌های برداری (هم‌ارز ICO مرجع — بدون تصویر جدید) ----------
+class Glyph extends Control:
+        var kind := ""
+        var col := Color.WHITE
+        var weight := 1.0
+
+        func _draw() -> void:
+                if kind == "":
+                        return
+                draw_set_transform(Vector2(size.x / 2.0, size.y / 2.0))
+                var s := minf(size.x, size.y) / 32.0 * weight
+                draw_glyph(s)
+                draw_set_transform_matrix(Transform2D())
+
+        func draw_glyph(s: float) -> void:
+                var c := self
+                match kind:
+                        "pause":
+                                c.draw_rect(Rect2(-8 * s, -9 * s, 5.4 * s, 18 * s), col)
+                                c.draw_rect(Rect2(2.6 * s, -9 * s, 5.4 * s, 18 * s), col)
+                        "play":
+                                var pts := PackedVector2Array([Vector2(-6 * s, -9 * s), Vector2(-6 * s, 9 * s), Vector2(9 * s, 0)])
+                                c.draw_colored_polygon(pts, col)
+                        "gear":
+                                # چرخ‌دندهٔ واقعی: ۸ دندانهٔ مستطیلی + حلقه + سوراخ مرکز
+                                var ctr := Vector2(c.size.x / 2.0, c.size.y / 2.0)
+                                for i in range(8):
+                                        var a := TAU * i / 8.0 + 0.39
+                                        var dir := Vector2(cos(a), sin(a))
+                                        c.draw_set_transform_matrix(Transform2D(a, ctr + dir * 8.6 * s))
+                                        c.draw_rect(Rect2(-1.7 * s, -2.9 * s, 3.4 * s, 5.8 * s), col)
+                                c.draw_set_transform(ctr)
+                                c.draw_arc(Vector2.ZERO, 8.6 * s, 0, TAU, 24, col, 4.2 * s, true)
+                                c.draw_circle(Vector2.ZERO, 4.0 * s, col)
+                                c.draw_circle(Vector2.ZERO, 2.4 * s, Color(0.05, 0.08, 0.16, 0.95))
+                        "info":
+                                c.draw_circle(Vector2.ZERO, 11 * s, col)
+                                c.draw_circle(Vector2(0, -5.5 * s), 1.9 * s, Color(0.07, 0.1, 0.2))
+                                c.draw_rect(Rect2(-1.7 * s, -2 * s, 3.4 * s, 9 * s), Color(0.07, 0.1, 0.2))
+                        "save":
+                                # فلاپی دیسک خوانا: بدنه + گوشهٔ بریده + پردهٔ بالا + برچسب
+                                c.draw_colored_polygon(PackedVector2Array([
+                                        Vector2(-9 * s, -9 * s), Vector2(5.2 * s, -9 * s), Vector2(9 * s, -5.2 * s),
+                                        Vector2(9 * s, 9 * s), Vector2(-9 * s, 9 * s)]), col)
+                                c.draw_rect(Rect2(-4.4 * s, -9 * s, 8.8 * s, 5.6 * s), Color(0.08, 0.12, 0.22))
+                                c.draw_rect(Rect2(2.2 * s, -7.4 * s, 1.8 * s, 2.6 * s), col)
+                                c.draw_rect(Rect2(-5.6 * s, 0.6 * s, 11.2 * s, 8.4 * s), Color(0.08, 0.12, 0.22))
+                                c.draw_rect(Rect2(-3.4 * s, 3.4 * s, 6.8 * s, 1.6 * s), col)
+                                c.draw_rect(Rect2(-3.4 * s, 6.2 * s, 4.4 * s, 1.6 * s), col)
+                        "restart":
+                                # فلش چرخشی ↻ — قوس بزرگ + سرِ پهن که جهت را نشان می‌دهد
+                                c.draw_arc(Vector2.ZERO, 7.6 * s, -2.4, 2.4, 26, col, 3.4 * s, true)
+                                var tip := Vector2(cos(-2.4) * 7.6 * s, sin(-2.4) * 7.6 * s)
+                                var tan := Vector2(-sin(-2.4), cos(-2.4))
+                                var pts := PackedVector2Array([
+                                        tip + tan * 5.6 * s, tip + Vector2(4.6 * s, -1.8 * s),
+                                        tip + Vector2(-4.4 * s, -1.8 * s)])
+                                c.draw_colored_polygon(pts, col)
+                        "warn":
+                                var tri := PackedVector2Array([Vector2(0, -11 * s), Vector2(11.5 * s, 9.5 * s), Vector2(-11.5 * s, 9.5 * s)])
+                                c.draw_colored_polygon(tri, col)
+                                c.draw_rect(Rect2(-1.6 * s, -5 * s, 3.2 * s, 8 * s), Color(0.1, 0.05, 0.03))
+                                c.draw_circle(Vector2(0, 6 * s), 1.7 * s, Color(0.1, 0.05, 0.03))
+                        "close":
+                                c.draw_line(Vector2(-7 * s, -7 * s), Vector2(7 * s, 7 * s), col, 3.2 * s)
+                                c.draw_line(Vector2(7 * s, -7 * s), Vector2(-7 * s, 7 * s), col, 3.2 * s)
+                        "moon":
+                                var pts := PackedVector2Array()
+                                for i in range(15):
+                                        var a := PI * 0.62 + (PI * 1.76) * i / 14.0
+                                        pts.append(Vector2(cos(a), sin(a)) * 11 * s)
+                                for i in range(14, -1, -1):
+                                        var a2 := PI * 0.62 + (PI * 1.76) * i / 14.0
+                                        pts.append(Vector2(cos(a2), sin(a2)) * 11 * s * 0.55 + Vector2(3.6 * s, -1.2 * s))
+                                c.draw_colored_polygon(pts, col)
+                        "tools":
+                                c.draw_line(Vector2(-8 * s, 8 * s), Vector2(2 * s, -2 * s), col, 3.4 * s)
+                                c.draw_rect(Rect2(2 * s, -10 * s, 4 * s, 12 * s), col)
+                                c.draw_rect(Rect2(-1 * s, -11 * s, 10 * s, 4 * s), col)
+                        "chev_down":
+                                c.draw_polyline(PackedVector2Array([Vector2(-7 * s, -4 * s), Vector2(0, 4 * s), Vector2(7 * s, -4 * s)]), col, 3.0 * s, true)
+                        "chev_up":
+                                c.draw_polyline(PackedVector2Array([Vector2(-7 * s, 4 * s), Vector2(0, -4 * s), Vector2(7 * s, 4 * s)]), col, 3.0 * s, true)
+                        "sound_on":
+                                var sp := PackedVector2Array([Vector2(-10 * s, -4 * s), Vector2(-4 * s, -4 * s), Vector2(2 * s, -10 * s), Vector2(2 * s, 10 * s), Vector2(-4 * s, 4 * s), Vector2(-10 * s, 4 * s)])
+                                c.draw_colored_polygon(sp, col)
+                                c.draw_arc(Vector2(4 * s, 0), 6 * s, -PI * 0.42, PI * 0.42, 10, col, 2.4 * s, true)
+                                c.draw_arc(Vector2(4 * s, 0), 10 * s, -PI * 0.42, PI * 0.42, 12, col, 2.2 * s, true)
+                        "sound_off":
+                                var sp2 := PackedVector2Array([Vector2(-10 * s, -4 * s), Vector2(-4 * s, -4 * s), Vector2(2 * s, -10 * s), Vector2(2 * s, 10 * s), Vector2(-4 * s, 4 * s), Vector2(-10 * s, 4 * s)])
+                                c.draw_colored_polygon(sp2, col)
+                                c.draw_line(Vector2(5 * s, -6 * s), Vector2(11 * s, 6 * s), col, 2.6 * s)
+                                c.draw_line(Vector2(11 * s, -6 * s), Vector2(5 * s, 6 * s), col, 2.6 * s)
+                        "coin":
+                                c.draw_circle(Vector2.ZERO, 10 * s, Color("#e8a41f"))
+                                c.draw_circle(Vector2(-2 * s, -2 * s), 8 * s, Color("#ffe9a8"))
+                                c.draw_circle(Vector2.ZERO, 9 * s, Color("#f5c542"))
+                                c.draw_arc(Vector2.ZERO, 5.5 * s, 0, TAU, 18, Color(0.42, 0.28, 0.05, 0.7), 1.8 * s, true)
+                        "heart":
+                                var h := PackedVector2Array()
+                                for i in range(21):
+                                        var t := TAU * i / 20.0
+                                        var x := 11.0 * pow(sin(t), 3)
+                                        var y := -(10.0 * cos(t) - 4.0 * cos(2 * t) - 2.4 * cos(3 * t) - 0.8 * cos(4 * t)) * 0.82
+                                        h.append(Vector2(x * s, y * s))
+                                c.draw_colored_polygon(h, col)
+                        "skull":
+                                c.draw_circle(Vector2(0, -2.5 * s), 9.5 * s, col)
+                                c.draw_rect(Rect2(-5.5 * s, 4 * s, 11 * s, 6.5 * s), col)
+                                c.draw_circle(Vector2(-3.6 * s, -3 * s), 2.5 * s, Color(0.07, 0.1, 0.2))
+                                c.draw_circle(Vector2(3.6 * s, -3 * s), 2.5 * s, Color(0.07, 0.1, 0.2))
+                                for i in range(3):
+                                        c.draw_rect(Rect2((-4 + i * 3.4) * s, 7.5 * s, 1.6 * s, 3 * s), Color(0.07, 0.1, 0.2))
+                        "trophy":
+                                c.draw_rect(Rect2(-7 * s, -10 * s, 14 * s, 4 * s), col)
+                                c.draw_rect(Rect2(-5 * s, -7 * s, 10 * s, 7 * s), col)
+                                c.draw_arc(Vector2(-8.5 * s, -6 * s), 4 * s, -PI * 0.6, PI * 0.6, 8, col, 2.4 * s, true)
+                                c.draw_arc(Vector2(8.5 * s, -6 * s), 4 * s, PI * 0.4, PI * 1.6, 8, col, 2.4 * s, true)
+                                c.draw_rect(Rect2(-2 * s, 0, 4 * s, 5 * s), col)
+                                c.draw_rect(Rect2(-6 * s, 5 * s, 12 * s, 3.4 * s), col)
+                        "music":
+                                c.draw_circle(Vector2(-4 * s, 6 * s), 3.4 * s, col)
+                                c.draw_circle(Vector2(5 * s, 4.5 * s), 3.4 * s, col)
+                                c.draw_line(Vector2(-1 * s, 6 * s), Vector2(-1 * s, -8 * s), col, 2.2 * s)
+                                c.draw_line(Vector2(8 * s, 4.5 * s), Vector2(8 * s, -9 * s), col, 2.2 * s)
+                                c.draw_line(Vector2(-1 * s, -8 * s), Vector2(8 * s, -9 * s), col, 2.2 * s)
+                        "vibrate":
+                                c.draw_rect(Rect2(-4.5 * s, -10 * s, 9 * s, 20 * s), col)
+                                c.draw_line(Vector2(-8 * s, -6 * s), Vector2(-8 * s, 6 * s), col, 1.8 * s)
+                                c.draw_line(Vector2(8 * s, -6 * s), Vector2(8 * s, 6 * s), col, 1.8 * s)
+                        "volume":
+                                var sp3 := PackedVector2Array([Vector2(-11 * s, -4 * s), Vector2(-5 * s, -4 * s), Vector2(0, -9 * s), Vector2(0, 9 * s), Vector2(-5 * s, 4 * s), Vector2(-11 * s, 4 * s)])
+                                c.draw_colored_polygon(sp3, col)
+                                c.draw_arc(Vector2(2 * s, 0), 5 * s, -PI * 0.42, PI * 0.42, 8, col, 2.2 * s, true)
+                                c.draw_arc(Vector2(2 * s, 0), 9 * s, -PI * 0.42, PI * 0.42, 10, col, 2 * s, true)
+                        "backpack":
+                                c.draw_rect(Rect2(-7 * s, -6 * s, 14 * s, 15 * s), col)
+                                c.draw_arc(Vector2(0, -6 * s), 5 * s, PI, TAU, 10, col, 2.6 * s, true)
+                                c.draw_rect(Rect2(-4 * s, -1 * s, 8 * s, 5 * s), Color(0.1, 0.14, 0.1, 0.6))
+                        "lock":
+                                c.draw_rect(Rect2(-6 * s, -1 * s, 12 * s, 9 * s), col)
+                                c.draw_arc(Vector2(0, -1 * s), 4.5 * s, PI, TAU, 10, col, 2.4 * s, true)
+                                c.draw_circle(Vector2(0, 3.2 * s), 1.8 * s, Color(0.07, 0.1, 0.2))
+                        "bag":
+                                c.draw_rect(Rect2(-7 * s, -4 * s, 14 * s, 12 * s), col)
+                                c.draw_arc(Vector2(0, -4 * s), 5 * s, PI, TAU, 10, col, 2.4 * s, true)
+                                c.draw_circle(Vector2(0, 2 * s), 3.6 * s, Color("#ffe9a8"))
+                                c.draw_arc(Vector2(0, 2 * s), 3.6 * s, 0, TAU, 12, Color("#b98a1e"), 1.4 * s, true)
+                        "sword":
+                                c.draw_line(Vector2(-7 * s, 7 * s), Vector2(6 * s, -6 * s), col, 3.2 * s)
+                                c.draw_line(Vector2(4 * s, -8 * s), Vector2(8 * s, -4 * s), col, 2.6 * s)
+                                c.draw_line(Vector2(-4 * s, 2 * s), Vector2(-8 * s, 6 * s), col, 2.6 * s)
+                                c.draw_rect(Rect2(-9 * s, 5 * s, 4 * s, 4 * s), col)
+                        "home":
+                                var hp := PackedVector2Array([Vector2(-9 * s, 0), Vector2(0, -9 * s), Vector2(9 * s, 0)])
+                                c.draw_colored_polygon(hp, col)
+                                c.draw_rect(Rect2(-6 * s, 0, 12 * s, 8 * s), col)
+                        _:
+                                pass

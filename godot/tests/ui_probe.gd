@@ -19,6 +19,16 @@ func _ready() -> void:
         DirAccess.make_dir_recursive_absolute(out)
         var win := DisplayServer.window_get_size()
         print("[UiProbe] window = ", win)
+        # عیب‌یابی چیدمان: مستطیل واقعی گروه‌های HUD/فروشگاه/کوله
+        var hudn: Control = world.hud.get_node("Root")
+        for pair in [["HudRight", hudn.get_node("TopBar/HudRight")],
+                        ["HudLeft", hudn.get_node("TopBar/HudLeft")],
+                        ["ShopPanel", world.shop.panel],
+                        ["NightBtn", world.shop.night_btn],
+                        ["Backpack", world.shop.bp_box]]:
+                var n: Control = pair[1]
+                if n != null:
+                        print("[UiProbe] rect ", pair[0], " rtl=", n.is_layout_rtl(), " ", n.get_global_rect())
 
         # ۱) منو
         await _shot(out + "/01_menu.png")
@@ -73,24 +83,31 @@ func _ready() -> void:
         await _shot(out + "/08_back_to_game.png")
 
         # ۹) روز + فروشنده + حباب گفتگو
+        # وضعیت پیام آموزشی باید قبل از پایان موج قطعی شود (پایان روز اول)
+        GameConfig.night_hint_shown = false
+        GameConfig.save_cfg()
+        world.economy.night_hint_shown = false
         for z in world.zombies:
                 if not z.dead:
                         world.hit_zombie(z, 9999, z.position.x, z.position.y, 1, false, 0.0, "player")
         world.spawn_queue.clear()
         await get_tree().process_frame
         await get_tree().process_frame
+        await _shot(out + "/09_night_hint_first_day.png")
+        world.hud.night_hint_overlay.visible = false
+        world._on_night_hint_ack()
         if not bool(world.economy.peddler.here):
                 world.peddler_roll(true)
-        world.hud.show_day_panel(bool(world.economy.peddler.here), world.peddler.look_name())
         world.peddler.position.x = TFTD.TOWER_X - 84.0
         world.peddler.talk()
         await _wait(0.4)
-        await _shot(out + "/09_day_peddler_bubble.png")
+        await _shot(out + "/10_day_peddler_bubble.png")
 
         # ۱۰) فروشگاه دستفروش
         world.peddler.open_shop()
         await _wait(0.3)
         await _shot(out + "/10_peddler_shop.png")
+        world.shop.close_ped_dialog()
         world.peddler.reset()
         world.economy.peddler.here = false
 
@@ -102,18 +119,28 @@ func _ready() -> void:
         world.mouse = Vector2(840, 430)
         world.update_aim()
         await _wait(0.5)
-        await _shot(out + "/11_night_wave.png")
+        await _shot(out + "/12_night_wave.png")
 
         # ۱۲) توقف
         world._on_pause_pressed()
         await _wait(0.15)
-        await _shot(out + "/12_pause.png")
+        await _shot(out + "/13_pause.png")
+
+        # ۱۳) تنظیمات و درباره از منوی توقف
+        world.hud._open_settings("pause")
+        await _wait(0.15)
+        await _shot(out + "/14_settings.png")
+        world.hud._close_settings()
+        world.hud._open_about("pause")
+        await _wait(0.15)
+        await _shot(out + "/15_about.png")
+        world.hud._close_about()
         world._on_pause_pressed()
 
-        # ۱۳) باخت
+        # ۱۴) باخت
         world.damage_tower(9999, 300)
         await _wait(0.2)
-        await _shot(out + "/13_gameover.png")
+        await _shot(out + "/16_gameover.png")
 
         print("[UiProbe] saved all to ", out)
         get_tree().quit(0)

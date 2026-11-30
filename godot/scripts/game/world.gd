@@ -132,6 +132,7 @@ func _ready() -> void:
 
         hud = Hud.new()
         add_child(hud)
+        hud.world = self
         hud.start_pressed.connect(_on_start_pressed)
         hud.continue_pressed.connect(_on_continue_pressed)
         hud.night_pressed.connect(_on_night_pressed)
@@ -139,23 +140,27 @@ func _ready() -> void:
         hud.move_changed.connect(_on_move_changed)
         hud.pause_pressed.connect(_on_pause_pressed)
         hud.fullscreen_pressed.connect(_toggle_fullscreen)
+        hud.save_exit_pressed.connect(_on_save_exit_pressed)
+        hud.menu_requested.connect(_on_exit_to_menu)
+        hud.wipe_save_requested.connect(_on_wipe_save)
+        hud.weapon_cycle_requested.connect(_cycle_weapon)
+        hud.night_hint_ack.connect(_on_night_hint_ack)
 
         shop = ShopUi.new()
-        add_child(shop)
         shop.world = self
+        add_child(shop)
         shop.buy_requested.connect(attempt_buy)
         shop.placement_requested.connect(start_placement)
         shop.peddler_buy_requested.connect(buy_rare)
         shop.weapon_selected.connect(select_weapon)
         shop.use_slot_requested.connect(use_item)
         shop.bubble_advanced.connect(_on_bubble_advanced)
+        shop.night_requested.connect(_on_night_pressed)
         shop.closed.connect(func() -> void:
                 if not placing.is_empty():
                         cancel_placement(false)
-                # بعد از بستن فروشگاه در حالت روز، پنل روز برمی‌گردد
-                if mode == "day":
-                        hud.show_day_panel(bool(economy.peddler.here) and peddler.phase != "leave", peddler.look_name()))
-        shop.opened.connect(func() -> void: hud.hide_day_panel())
+                # پنل روزِ جدا حذف شد — دکمهٔ «شب شود» داخل خود پنل است و برمی‌گردد
+        )
 
         economy.coins_changed.connect(_update_hud)
         economy.backpack_changed.connect(func() -> void: shop.refresh_backpack())
@@ -203,6 +208,54 @@ func _on_pause_pressed() -> void:
                 return
         paused = not paused
         hud.show_pause(paused)
+
+## ذخیره و خروج به منو (btnSaveExit مرجع)
+func _on_save_exit_pressed() -> void:
+        economy.save_game()
+        hud.toast()
+        _to_menu_common()
+
+## خروج به منو از باخت/پیروزی (btnVicMenu مرجع — بدون نوشتن سیو در باخت)
+func _on_exit_to_menu() -> void:
+        _to_menu_common()
+
+func _to_menu_common() -> void:
+        paused = false
+        mouse_down = false
+        move_dir = 0
+        if shop.panel_open() or shop.is_panel_visible():
+                shop._on_close()
+        shop.hide_overlays_close()
+        peddler.reset()
+        _clear_zombies()
+        bullets = []
+        day_target = 1.0
+        dayness = 1.0
+        mode = "menu"
+        hud.hide_overlays()
+        hud.show_menu(Economy.has_save())
+
+func _on_wipe_save() -> void:
+        Economy.delete_save()
+        hud.show_menu(false)
+
+## تعویض سلاح با کلیک چیپ کوچک بالای صفحه — چرخش بین سلاح‌های خریداری‌شده
+func _cycle_weapon() -> void:
+        var owned: Array = []
+        for wid in ["pistol", "shotgun", "mg"]:
+                if bool(economy.weapon_owned[wid]):
+                        owned.append(wid)
+        if owned.size() < 2:
+                return
+        var idx := owned.find(economy.current_weapon)
+        select_weapon(str(owned[(idx + 1) % owned.size()]))
+
+## پیام آموزشی شب — فقط یک‌بار (انتهای روز اول)
+func _on_night_hint_ack() -> void:
+        economy.night_hint_shown = true
+        GameConfig.night_hint_shown = true
+        GameConfig.save_cfg()
+        economy.save_game()
 
 func _toggle_fullscreen() -> void:
         var win := get_window()
@@ -270,7 +323,6 @@ func start_game() -> void:
         shop.hide_bubble()
         shop.hide_overlays_close()
         hud.hide_overlays()
-        hud.hide_day_panel()
         hud.hide_announce()
         shop.refresh_backpack()
         _update_hud()
@@ -297,7 +349,6 @@ func continue_game() -> void:
         shop.refresh_backpack()
         _update_hud()
         _announce("ادامهٔ بازی — روزِ پس از مرحلهٔ " + Gfx.fa_num(wave), "از فروشگاه خرید کن و شب را شروع کن")
-        hud.show_day_panel(false, "")
 
 func can_play() -> bool:
         return mode == "playing" or mode == "intermission" or mode == "day"
@@ -369,7 +420,9 @@ func wave_complete() -> void:
         slowmo = maxf(slowmo, 0.45)
         _announce("روز شد!", "موج " + Gfx.fa_num(wave) + " پاک شد — شب را شروع کن")
         peddler_roll()
-        hud.show_day_panel(bool(economy.peddler.here), peddler.look_name())
+        # پیام آموزشی تغییر روز به شب — فقط در پایان روز اول، یک‌بار برای همیشه
+        if wave == 1 and not economy.night_hint_shown and not GameConfig.night_hint_shown:
+                hud.show_night_hint()
         economy.save_game()
         _update_hud()
 
@@ -383,7 +436,6 @@ func _victory_phase1() -> void:
         if shop.panel_open():
                 shop._on_close()       # پنل فروشگاه روی صفحهٔ پیروزی نمی‌ماند
         peddler.reset()
-        hud.hide_day_panel()
         hud.hide_announce()
         shop.hide_bubble()
         hud.show_victory(stats.kills, stats.earned, stats.maxCombo, stats.turKills, int(ceil(tower_hp)))
@@ -393,6 +445,9 @@ func start_night() -> void:
         if mode != "day" or going_night:
                 return
         going_night = true
+        shop.night_btn.visible = false      # بلافاصله مخفی (hideDayPanel مرجع)
+        if shop.ped_dialog_open():
+                shop.close_ped_dialog()     # dlg-on مرجع: با شروع شب دیالوگ بسته می‌شود
         # بدرقهٔ فروشنده — از همان سمتی که آمد (خط ۱۲۳۶۰)
         if peddler.active:
                 peddler.leave()
@@ -400,7 +455,6 @@ func start_night() -> void:
                 _announce("غروب شد... باید رفت.", "فروشندهٔ دوره‌گرد رفت — شب بعد شاید برگشت")
         economy.peddler.here = false
         economy.save_game()
-        hud.hide_day_panel()
         day_target = 0.0
         _announce("شب می‌شود...", "موج " + Gfx.fa_num(wave + 1) + " در راه است — آماده باش!")
 
@@ -473,7 +527,8 @@ func _on_ped_talk_line(idx: int) -> void:
 
 func _on_ped_shop_ready() -> void:
         shop.hide_bubble()
-        shop.open_panel("ped")
+        # دیالوگ مرکزی دستفروش — مثل peddlerPanel مرجع (پنل ساخت‌وساز هم همگام می‌ماند)
+        shop.open_ped_dialog()
 
 func _on_ped_left() -> void:
         shop.hide_bubble()
@@ -1041,7 +1096,6 @@ func _game_over() -> void:
         if shop.panel_open():
                 shop._on_close()       # پنل فروشگاه روی صفحهٔ باخت نمی‌ماند
         peddler.reset()
-        hud.hide_day_panel()
         hud.hide_announce()
         shop.hide_bubble()
         hud.show_gameover(stats.kills, stats.maxCombo, wave)
@@ -1110,14 +1164,7 @@ func _update_hud() -> void:
         coins = economy.coins
         var ratio := tower_hp / tower_max
         var txt := wave_label_text()
-        if mode == "playing":
-                var rem := spawn_queue.size()
-                for z in zombies:
-                        if not z.dead:
-                                rem += 1
-                txt += " • " + Gfx.fa_num(rem) + " باقی"
-        elif mode == "day":
-                txt = "روز — " + txt
+        # مثل مرجع: چیپ مرحله فقط شمارهٔ مرحله (بدون شمارنده و پیشوند روز)
         hud.update_hud(ratio, int(ceil(tower_hp)), int(tower_max), coins, txt)
 
 # ---------------- حلقهٔ اصلی ----------------
@@ -1507,10 +1554,7 @@ func _unhandled_input(event: InputEvent) -> void:
                         _toggle_fullscreen()
                         return
                 if keycode == KEY_B and can_play():
-                        if shop.panel_open():
-                                shop._on_close()
-                        else:
-                                shop.open_panel("")
+                        shop.toggle_from_key()
                         return
                 # سلاح‌ها: ۱/۸/۹ (BUILD_DEFS مرجع)
                 if keycode == KEY_1:

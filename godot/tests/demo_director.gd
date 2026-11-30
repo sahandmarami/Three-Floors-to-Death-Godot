@@ -15,14 +15,15 @@ const STEP_TIMES := {
         0: 2.6,      # منوی شروع
         1: 3.4,      # شمارش معکوس + شروع
         2: 26.0,     # موج ۱ — جنگ واقعی
-        3: 7.0,      # روز: پنل روز + فروشنده (اجباری)
+        3: 7.0,      # روز: پیام آموزشی شب (یک‌بار) + فروشنده (اجباری)
         4: 5.0,      # گفتگو با فروشنده (۳ خط)
-        5: 8.0,      # فروشگاه دستفروش + خرید
-        6: 7.0,      # فروشگاه: خرید شاتگان + ارتقا
+        5: 8.0,      # دیالوگ دستفروش + خرید
+        6: 8.0,      # پنل ساخت‌وساز: خرید شاتگان + ارتقا
         7: 6.0,      # نصب برجک دوم
-        8: 2.6,      # شب شود
-        9: 30.0,     # موج ۲ — جنگ با شاتگان + آدرنالین + حملهٔ هوایی
-        10: 2.0,     # پایان
+        8: 3.4,      # توقف (نمایش منوی توقف)
+        9: 2.6,      # شب شود
+        10: 30.0,    # موج ۲ — جنگ با شاتگان + آدرنالین + حملهٔ هوایی
+        11: 2.0,     # پایان
 }
 
 func _ready() -> void:
@@ -38,7 +39,7 @@ func _process(delta: float) -> void:
         if step_t >= dur:
                 step += 1
                 step_t = 0.0
-                if step > 10:
+                if step > 11:
                         get_tree().quit(0)
 
 func _once(key: String) -> bool:
@@ -84,7 +85,10 @@ func _drive(s: int, st: float, dur: float) -> void:
                         if _once("day_entered"):
                                 if not bool(world.economy.peddler.here):
                                         world.peddler_roll(true)
-                                world.hud.show_day_panel(bool(world.economy.peddler.here), world.peddler.look_name())
+                        # پیام آموزشی شب (فقط روز اول) — چند لحظه نمایش و بعد تأیید
+                        if world.hud.night_hint_visible() and st > 2.2 and _once("hint_ack"):
+                                world.hud.night_hint_overlay.visible = false
+                                world._on_night_hint_ack()
                         if world.economy.peddler.here and world.peddler.phase == "enter" and _once("ped_wait"):
                                 world.peddler.position.x = TFTD.TOWER_X - 84.0
                         if st > dur - 1.0 and _once("shot_day"):
@@ -148,26 +152,36 @@ func _drive(s: int, st: float, dur: float) -> void:
                         if st > dur - 1.0 and _once("shot_placed"):
                                 _shot("s08_turret_placed")
                 8:
-                        # شب شود
-                        if _once("night"):
-                                world.start_night()
+                        # منوی توقف — نمایش پنل m27
+                        world.mouse_down = false
+                        world.move_dir = 0
+                        if _once("pause_on") and not world.paused:
+                                world._on_pause_pressed()
+                        if st > dur - 1.0 and _once("shot_pause"):
+                                _shot("s09_pause_menu")
                 9:
+                        # بستن توقف + شب شود
+                        if _once("pause_off") and world.paused:
+                                world._on_pause_pressed()
+                        if _once("night") and world.mode == "day":
+                                world.start_night()
+                10:
                         # موج ۲: شلیک + آدرنالین + حملهٔ هوایی در اوج
                         _aim_nearest()
                         world.mouse_down = true
                         if st > 3.0 and _once("use_adren"):
                                 _use_adrenaline()
                         if st > 12.0 and _once("shot_night"):
-                                _shot("s09_night_wave")
+                                _shot("s10_night_wave")
                         if st > 18.0 and _once("use_airstrike"):
                                 _use_airstrike_item()
                         if st > dur - 1.5 or world.mode == "day":
                                 if _once("finish_wave2"):
                                         _finish_wave_fast()
-                10:
+                11:
                         world.mouse_down = false
                         if world.mode == "day" and _once("shot_day2"):
-                                _shot("s10_day2")
+                                _shot("s11_day2_no_hint")
 
 func _use_adrenaline() -> void:
         for i in range(6):
