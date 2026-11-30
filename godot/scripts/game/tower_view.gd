@@ -103,13 +103,14 @@ func _draw() -> void:
                 draw_rect(Rect2(cx - topW + 2 + k * 19 + 10, TOP - 9, 2, 9), Color(0, 0, 0, 0.25))
 
         # ---- ترک‌ها وقتی برج آسیب دیده ----
+        # نکته: polyline پیوسته (زنجیرهٔ ترک) — draw_multiline تعداد فرد نقطه را نمی‌پذیرد
         var crack := Color(0.078, 0.055, 0.031, 0.8)
         if ratio < 0.55:
-                draw_multiline(PackedVector2Array([
+                draw_polyline(PackedVector2Array([
                         Vector2(cx - 40, GY - 14), Vector2(cx - 33, GY - 30), Vector2(cx - 41, GY - 44),
                         Vector2(cx + 44, GY - 80), Vector2(cx + 37, GY - 96)]), crack, 2.0, true)
         if ratio < 0.28:
-                draw_multiline(PackedVector2Array([
+                draw_polyline(PackedVector2Array([
                         Vector2(cx + 20, GY - 100), Vector2(cx + 13, GY - 118), Vector2(cx + 21, GY - 132),
                         Vector2(cx - 14, GY - 150), Vector2(cx - 7, GY - 166)]), crack, 2.0, true)
                 var rub := Gfx.mix(Color(0.365, 0.298, 0.224), Color(0.58, 0.51, 0.408), d)

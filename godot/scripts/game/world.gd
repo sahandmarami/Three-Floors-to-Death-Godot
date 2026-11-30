@@ -1,8 +1,8 @@
 class_name World
 extends Node2D
-## دنیای بازی فاز ۱ — هم‌ارز ساختاری «state + update + render» نسخهٔ مرجع (خطوط ۵۰۳..۲۰۰۲ و ۴۷۵۴..۴۸۸۶)
-## جریان: منو → شمارش معکوس → موج → صبح («شب شود») → موج بعد → ... (۶ شب فصل ۱) → پیروزی فاز ۱
-## قواعد فاز ۱: کلت، یک برجک مسلسلِ نصب‌شده، بدون باس، بدون فروشگاه/ارتقا (فازهای بعد).
+## دنیای بازی فاز ۲ — هم‌ارز ساختاری «state + update + render» نسخهٔ مرجع (خطوط ۵۰۳..۲۰۰۲ و ۴۷۵۴..۴۸۸۶)
+## جریان: منو → شمارش معکوس → موج → صبح («شب شود» + فروشنده) → موج بعد → ... (۶ شب فصل ۱) → پیروزی فصل ۱
+## فاز ۲: اقتصاد کامل — سه سلاح، ارتقاها، شش برجک + نصب، تله، کوله‌پشتی، دستفروش با ۴ ظاهر، سیو/ادامه.
 
 const WAVES_IN_CH1 := 6
 
@@ -26,6 +26,7 @@ var particles: Array = []
 var texts: Array = []
 var decals: Array = []
 var powerups: Array = []
+var zaps: Array = []               # قوس‌های تسلا و حلقه‌های انفجار (خط ۱۶۸۶ مرجع)
 
 var combo := 0
 var combo_t := 0.0
@@ -50,6 +51,8 @@ var intermission := TFTD.INTERMISSION_FIRST
 var slowmo := 0.0
 var power_rapid := 0.0
 var power_freeze := 0.0
+var adren_t := 0.0                 # آدرنالین دستفروش (خط ۲۰٫۰)
+var regen := 0.0                   # شفای تدریجی کنسرو
 var paused := false
 var move_dir := 0
 var announce_t := 0.0
@@ -59,16 +62,30 @@ var shake_root: Node2D
 var scenery: Scenery
 var tower_view: TowerView
 var entities: Node2D
-var turret: TurretGatling
+var turrets: Array = []            # برجک‌های نصب‌شده (Turret)
+var trap: TowerTrap
 var player: PlayerArash
+var peddler: Peddler
 var fx_layer: FxLayer
 var hud: Hud
+var shop: ShopUi
+var economy: Economy
 var font_bold: FontFile
+
+var placing: Dictionary = {}       # {"type": kind} حالت نصب برجک (خط ۱۲۶۱ مرجع)
+var peddler_stock: Array = []      # کالاهای کمیاب این بازدید
+var ped_line_idx := 0
+var _autosave_t := 0.0
 
 func _ready() -> void:
         font_bold = load("res://assets/fonts/ttf/Vazirmatn-Bold.ttf")
         Gfx.FONT_BOLD = font_bold
         Gfx.FONT_BLACK = load("res://assets/fonts/ttf/Vazirmatn-Black.ttf")
+
+        economy = Economy.new()
+        economy.name = "Economy"
+        economy.world = self
+        add_child(economy)
 
         shake_root = Node2D.new()
         shake_root.name = "ShakeRoot"
@@ -87,14 +104,24 @@ func _ready() -> void:
         entities.y_sort_enabled = true
         shake_root.add_child(entities)
 
-        turret = TurretGatling.new(TFTD.TOWER_X - 235.0)
-        turret.world = self
-        entities.add_child(turret)
+        trap = TowerTrap.new()
+        trap.world = self
+        entities.add_child(trap)
+
+        _add_turret("gatling", TFTD.TOWER_X - 235.0)
 
         player = PlayerArash.new()
         player.name = "Arash"
         player.position = Vector2(TFTD.TOWER_X, TFTD.TOWER_TOP_Y)
         shake_root.add_child(player)
+
+        peddler = Peddler.new()
+        peddler.name = "Peddler"
+        peddler.world = self
+        shake_root.add_child(peddler)
+        peddler.talk_line.connect(_on_ped_talk_line)
+        peddler.shop_ready.connect(_on_ped_shop_ready)
+        peddler.left.connect(_on_ped_left)
 
         fx_layer = FxLayer.new()
         fx_layer.name = "Fx"
@@ -106,14 +133,37 @@ func _ready() -> void:
         hud = Hud.new()
         add_child(hud)
         hud.start_pressed.connect(_on_start_pressed)
+        hud.continue_pressed.connect(_on_continue_pressed)
         hud.night_pressed.connect(_on_night_pressed)
         hud.restart_pressed.connect(_on_restart_pressed)
         hud.move_changed.connect(_on_move_changed)
         hud.pause_pressed.connect(_on_pause_pressed)
+        hud.fullscreen_pressed.connect(_toggle_fullscreen)
+
+        shop = ShopUi.new()
+        add_child(shop)
+        shop.world = self
+        shop.buy_requested.connect(attempt_buy)
+        shop.placement_requested.connect(start_placement)
+        shop.peddler_buy_requested.connect(buy_rare)
+        shop.weapon_selected.connect(select_weapon)
+        shop.use_slot_requested.connect(use_item)
+        shop.bubble_advanced.connect(_on_bubble_advanced)
+        shop.closed.connect(func() -> void:
+                if not placing.is_empty():
+                        cancel_placement(false)
+                # بعد از بستن فروشگاه در حالت روز، پنل روز برمی‌گردد
+                if mode == "day":
+                        hud.show_day_panel(bool(economy.peddler.here) and peddler.phase != "leave", peddler.look_name()))
+        shop.opened.connect(func() -> void: hud.hide_day_panel())
+
+        economy.coins_changed.connect(_update_hud)
+        economy.backpack_changed.connect(func() -> void: shop.refresh_backpack())
+        economy.economy_changed.connect(func() -> void: shop.refresh_all())
 
         scenery.dayness = 0.0
         _update_hud()
-        hud.show_menu()
+        hud.show_menu(Economy.has_save())
 
         # درایور ضبط تصویر (فقط وقتی متغیر محیطی TFTD_SHOT_DIR تنظیم شده باشد)
         var shot_dir := OS.get_environment("TFTD_SHOT_DIR")
@@ -124,6 +174,13 @@ func _ready() -> void:
                         drv.set("world", self)
                         drv.set("out_dir", shot_dir)
                         add_child(drv)
+        # کارگردان دمو (فقط برای ضبط ویدیو/اسکرین‌شات — TFTD_DEMO=1)
+        if OS.get_environment("TFTD_DEMO") != "":
+                var demo_script: Script = load("res://tests/demo_director.gd")
+                if demo_script != null:
+                        var demo: Node = demo_script.new()
+                        demo.set("world", self)
+                        add_child(demo)
 
 # ---------------- جریان بازی ----------------
 func _on_start_pressed() -> void:
@@ -131,6 +188,9 @@ func _on_start_pressed() -> void:
 
 func _on_restart_pressed() -> void:
         start_game()
+
+func _on_continue_pressed() -> void:
+        continue_game()
 
 func _on_night_pressed() -> void:
         start_night()
@@ -144,10 +204,18 @@ func _on_pause_pressed() -> void:
         paused = not paused
         hud.show_pause(paused)
 
+func _toggle_fullscreen() -> void:
+        var win := get_window()
+        if win.mode == Window.MODE_FULLSCREEN:
+                win.mode = Window.MODE_WINDOWED
+        else:
+                win.mode = Window.MODE_FULLSCREEN
+
 func start_game() -> void:
+        economy.reset()
+        coins = economy.coins
         mode = "intermission"
         wave = 0
-        coins = 30
         dayness = 0.0
         day_target = 0.0
         going_night = false
@@ -163,9 +231,19 @@ func start_game() -> void:
         texts = []
         decals = []
         powerups = []
+        zaps = []
         for c in entities.get_children():
                 if c is Zombie:
                         c.queue_free()
+        for t in turrets:
+                if is_instance_valid(t):
+                        t.queue_free()
+        turrets = []
+        _add_turret("gatling", TFTD.TOWER_X - 235.0)
+        peddler_stock = []
+        placing = {}
+        adren_t = 0.0
+        regen = 0.0
         combo = 0
         combo_t = 0.0
         combo_pop = 0.0
@@ -186,16 +264,55 @@ func start_game() -> void:
         intermission = TFTD.INTERMISSION_FIRST
         player.position.x = TFTD.TOWER_X
         player.rapid_left = 0.0
+        player.weapon_id = economy.current_weapon
+        player.gold_ammo = false
+        peddler.reset()
+        shop.hide_bubble()
+        shop.hide_overlays_close()
         hud.hide_overlays()
         hud.hide_day_panel()
         hud.hide_announce()
+        shop.refresh_backpack()
         _update_hud()
+
+## ادامهٔ بازی از سیو — شروع از روزِ موج ذخیره‌شده (هم‌ارز applySave مرجع)
+func continue_game() -> void:
+        var d := Economy.load_save_data()
+        if d.is_empty():
+                start_game()
+                return
+        start_game()
+        economy.apply_save(d)
+        coins = economy.coins
+        wave = maxi(1, int(d.get("wave", 1)))
+        tower_max = float(d.get("towerMax", 100.0))
+        tower_hp = clampf(float(d.get("towerHp", tower_max)), 1.0, tower_max)
+        mode = "day"
+        dayness = 1.0
+        day_target = 1.0
+        going_night = false
+        player.weapon_id = economy.current_weapon
+        player.gold_ammo = bool(economy.buffs.goldAmmo)
+        hud.hide_overlays()
+        shop.refresh_backpack()
+        _update_hud()
+        _announce("ادامهٔ بازی — روزِ پس از مرحلهٔ " + Gfx.fa_num(wave), "از فروشگاه خرید کن و شب را شروع کن")
+        hud.show_day_panel(false, "")
 
 func can_play() -> bool:
         return mode == "playing" or mode == "intermission" or mode == "day"
 
 func wave_label_text() -> String:
         return "مرحله " + Gfx.fa_num(maxi(1, wave))
+
+# ---------------- برجک‌ها ----------------
+func _add_turret(ttype: String, x: float, y := -1.0) -> Turret:
+        var t := Turret.new(ttype, x, y)
+        t.world = self
+        entities.add_child(t)
+        t.setup_after_add()
+        turrets.append(t)
+        return t
 
 # ---------------- جریان موج‌ها (خط ۶۴۸۳..۶۶۷۶) ----------------
 func build_wave_queue(w: int) -> Array:
@@ -241,6 +358,7 @@ func wave_complete() -> void:
                 return
         var bonus := 14 + wave * 4
         coins += bonus
+        economy.coins = coins
         stats.earned += bonus
         add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 56, "جایزهٔ موج: +" + Gfx.fa_num(bonus), Color("#ffd873"), 16)
         _clear_zombies()
@@ -250,7 +368,9 @@ func wave_complete() -> void:
         going_night = false
         slowmo = maxf(slowmo, 0.45)
         _announce("روز شد!", "موج " + Gfx.fa_num(wave) + " پاک شد — شب را شروع کن")
-        hud.show_day_panel()
+        peddler_roll()
+        hud.show_day_panel(bool(economy.peddler.here), peddler.look_name())
+        economy.save_game()
         _update_hud()
 
 func _victory_phase1() -> void:
@@ -260,7 +380,12 @@ func _victory_phase1() -> void:
         day_target = 1.0
         spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 30, 30, Color("#ffd873"), {"speed": 240, "life": 1.1, "size": 3, "grav": 350})
         spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 30, 20, Color("#7bd389"), {"speed": 200, "life": 1.0, "size": 2.6, "grav": 350})
+        if shop.panel_open():
+                shop._on_close()       # پنل فروشگاه روی صفحهٔ پیروزی نمی‌ماند
+        peddler.reset()
+        hud.hide_day_panel()
         hud.hide_announce()
+        shop.hide_bubble()
         hud.show_victory(stats.kills, stats.earned, stats.maxCombo, stats.turKills, int(ceil(tower_hp)))
         _update_hud()
 
@@ -268,6 +393,13 @@ func start_night() -> void:
         if mode != "day" or going_night:
                 return
         going_night = true
+        # بدرقهٔ فروشنده — از همان سمتی که آمد (خط ۱۲۳۶۰)
+        if peddler.active:
+                peddler.leave()
+                shop.hide_bubble()
+                _announce("غروب شد... باید رفت.", "فروشندهٔ دوره‌گرد رفت — شب بعد شاید برگشت")
+        economy.peddler.here = false
+        economy.save_game()
         hud.hide_day_panel()
         day_target = 0.0
         _announce("شب می‌شود...", "موج " + Gfx.fa_num(wave + 1) + " در راه است — آماده باش!")
@@ -281,18 +413,347 @@ func spawn_zombie(ztype: String) -> Zombie:
         _update_hud()
         return z
 
-# ---------------- شلیک (خط ۸۹۴..۹۴۳) ----------------
-func weapon_dmg() -> float:
-        var w: Dictionary = TFTD.WEAPONS["pistol"]
-        return float(w.dmg)
+# ---------------- فروشندهٔ دوره‌گرد (خط ۱۲۶۳۶ مرجع) ----------------
+## هر روز (فقط در حالت day): بعد از ۱ روزِ خالی، شانس ۵۵٪ — با ۴ ظاهر اسپرایتی
+func peddler_roll(force := false) -> void:
+        economy.peddler.here = false
+        peddler.reset()
+        if force:
+                economy.peddler.cd = 1
+                economy.peddler.visits += 1
+                peddler_stock = _pick_rare_stock()
+                economy.peddler.here = true
+                _ped_enter()
+                return
+        if int(economy.peddler.cd) > 0:
+                economy.peddler.cd -= 1
+                return
+        if randf() < TFTD.PED_CHANCE:
+                economy.peddler.cd = 1
+                economy.peddler.visits += 1
+                peddler_stock = _pick_rare_stock()
+                economy.peddler.here = true
+                _ped_enter()
+
+func _ped_enter() -> void:
+        var v0 := maxi(0, int(economy.peddler.visits) - 1)
+        var look := v0 % TFTD.PED_LOOKS.size()
+        var dir_from := 1 if v0 % 2 == 0 else -1
+        peddler.enter(look, dir_from)
+        _announce("فروشنده‌ای از راه می‌رسد...", "پای برج منتظر است — گفتگو کن و کالای کمیاب ببین")
+
+## انتخاب کالای این بازدید (خط ۱۲۶۵۶) — نقشه + کالای کمیاب
+func _pick_rare_stock() -> Array:
+        var visits := int(economy.peddler.visits)
+        var stock: Array = []
+        if visits >= 1:
+                var closed: Array = []
+                for k in TFTD.BLUEPRINTS:
+                        if not bool(economy.bps[k]):
+                                closed.append(k)
+                if not closed.is_empty() and randf() < 0.7:
+                        closed.shuffle()
+                        stock.append({"id": closed[0], "bp": true, "bought": false})
+        var perm_left: Array = []
+        for k in ["vest", "goldAmmo", "helmet"]:
+                if not bool(economy.buffs[k]):
+                        perm_left.append(k)
+        var consum: Array = ["airstrike", "freezeBomb", "adrenaline"]
+        var pool: Array = perm_left + consum
+        pool.shuffle()
+        var n := 1 + (1 if randf() < 0.65 else 0) - (1 if not stock.is_empty() else 0)
+        var take := maxi(1, n)
+        for i in range(mini(take, pool.size())):
+                stock.append({"id": pool[i], "bought": false})
+        return stock
+
+func _on_ped_talk_line(idx: int) -> void:
+        ped_line_idx = idx
+        shop.show_bubble(str(TFTD.PED_LINES[idx]), peddler.position)
+
+func _on_ped_shop_ready() -> void:
+        shop.hide_bubble()
+        shop.open_panel("ped")
+
+func _on_ped_left() -> void:
+        shop.hide_bubble()
+
+func _on_bubble_advanced() -> void:
+        if peddler.phase == "talk":
+                ped_line_idx += 1
+                if ped_line_idx < TFTD.PED_LINES.size():
+                        shop.show_bubble(str(TFTD.PED_LINES[ped_line_idx]), peddler.position)
+                else:
+                        peddler.open_shop()
+
+## خرید از دستفروش: ۳۰٪ تقلبی (خط ۱۲۸۹۵)
+func buy_rare(idx: int) -> void:
+        if peddler.phase != "stay" or idx < 0 or idx >= peddler_stock.size():
+                return
+        var it: Dictionary = peddler_stock[idx]
+        if bool(it.get("bought", false)):
+                return
+        var is_bp: bool = it.get("bp", false)
+        var id := str(it.id)
+        var r: Dictionary = TFTD.BLUEPRINTS[id] if is_bp else TFTD.RARE[id]
+        var price := int(r.price)
+        if coins < price:
+                shop.deny_stock(idx)
+                _deny_message(price)
+                return
+        coins -= price
+        economy.coins = coins
+        it.bought = true
+        if randf() < TFTD.PED_SCAM and not is_bp:
+                # کلک خوردی! کالای تقلبی — سکه می‌سوزد (خط ۱۲۹۰۵)
+                shop.scam_shake()
+                _announce("بهت کلک زد!", "کالا تقلبی بود — " + Gfx.fa_num(price) + " سکه‌ات پرت شد!")
+                spawn_particles(150, 180, 18, Color("#9f8fd0"), {"speed": 170, "life": 0.75, "size": 2.6, "grav": 280})
+                _update_hud()
+                economy.save_game()
+                return
+        if is_bp:
+                economy.bps[id] = true
+                _announce("نقشه باز شد: " + str(r.name), "حالا از تب «برجک‌ها» نصبش کن — " + str(TFTD.TURRETS[id].name))
+                spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 20, 22, Color(str(r.color)), {"speed": 180, "life": 0.7, "size": 2.8, "grav": 260, "up": true})
+                shop.open_panel("ped")
+                _update_hud()
+                economy.save_game()
+                return
+        if not economy.give_item(id):
+                # کوله پر بود → سکه برمی‌گردد (خط ۱۲۹۲۸)
+                coins += price
+                economy.coins = coins
+                it.bought = false
+                _announce("کوله‌پشتی پر است!", "اول یکی را مصرف کن (کلیک روی جاخالی یا Q تا U)")
+                shop.deny_stock(idx)
+                _update_hud()
+                return
+        _announce("گرفتی: " + str(r.name), "از کوله‌پشتی مصرفش کن — " + str(r.desc))
+        _update_hud()
+        economy.save_game()
+
+# ---------------- خریدهای فروشگاه (هم‌ارز attemptBuy — خط ۱۶۷۶) ----------------
+func _deny_message(price := 0) -> void:
+        _announce("سکه کافی نداری!", ("قیمت: " + Gfx.fa_num(price) + " سکه — با کشتن زامبی‌ها سکه جمع کن") if price > 0 else "پول کافی نداری")
+
+func attempt_buy(kind: String) -> void:
+        if not can_play():
+                return
+        # سلاح‌های یک‌بار خرید — مالکیت دائمی (خط ۲۸٫۰)
+        if kind == "pistol":
+                select_weapon("pistol")
+                return
+        if kind == "shotgun" or kind == "mg":
+                if bool(economy.weapon_owned[kind]):
+                        select_weapon(kind)
+                        return
+                var price := int(TFTD.WEAPONS[kind].price)
+                if coins < price:
+                        shop.deny_tile(kind)
+                        _deny_message(price)
+                        return
+                coins -= price
+                economy.coins = coins
+                economy.weapon_owned[kind] = true
+                economy.weapon_spent += price
+                economy.weapon_owned["pistol"] = true
+                select_weapon(kind)
+                _announce(str(TFTD.WEAPONS[kind].name) + " مالِ خودت شد", "با کلید " + str(TFTD.WEAPONS[kind].key) + " هر وقت خواستی عوضش کن")
+                _update_hud()
+                shop.refresh_all()
+                economy.save_game()
+                return
+        # تعمیر سریع
+        if kind == "repair":
+                if tower_hp >= tower_max - 0.5:
+                        shop.deny_tile(kind)
+                        return
+                var u: Dictionary = TFTD.UPGRADES.repair
+                if coins < int(u.price):
+                        shop.deny_tile(kind)
+                        _deny_message(int(u.price))
+                        return
+                coins -= int(u.price)
+                economy.coins = coins
+                heal_tower(int(round(tower_max * float(u.frac))))
+                _update_hud()
+                shop.refresh_all()
+                economy.save_game()
+                return
+        # ارتقاهای سطح‌دار
+        if TFTD.UPGRADES.has(kind) and kind != "repair":
+                var up: Dictionary = TFTD.UPGRADES[kind]
+                var lvl := int(economy.upgrades[kind])
+                if lvl >= int(up.max):
+                        return
+                var price2 := economy.price_of(kind)
+                if coins < price2:
+                        shop.deny_tile(kind)
+                        _deny_message(price2)
+                        return
+                coins -= price2
+                economy.coins = coins
+                economy.upgrades[kind] = lvl + 1
+                if kind == "health":
+                        tower_max += float(int(up.bonus))
+                        tower_hp = minf(tower_max, tower_hp + float(int(up.bonus)))
+                        add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 40, "+" + Gfx.fa_num(int(up.bonus)), Color("#6fce62"), 15)
+                if kind == "turretUp":
+                        for t in turrets:
+                                spawn_particles(t.position.x, t.position.y - 18, 10, Color("#ffd873"), {"speed": 130, "life": 0.5, "size": 2.2, "grav": 250, "up": true})
+                        if not turrets.is_empty():
+                                add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 40, "برجک‌ها قوی‌تر شدند!", Color("#ffd873"), 14)
+                if kind == "trap" and lvl == 0:
+                        spawn_particles(TFTD.TOWER_X, TFTD.GROUND_Y - 8, 16, Color("#ffcf6e"), {"speed": 150, "life": 0.5, "size": 2.5, "grav": 300, "up": true})
+                        shake = minf(8.0, shake + 4.0)
+                _update_hud()
+                shop.refresh_all()
+                economy.save_game()
+                return
+        # وسایل بقا
+        if TFTD.GEAR.has(kind):
+                buy_gear(kind)
+                return
+
+## خرید وسایل بقا: چراغ‌قوه یک‌بار؛ بقیه به کوله‌پشتی می‌روند (خط ۱۱۴۷۴)
+func buy_gear(kind: String) -> void:
+        if not can_play():
+                return
+        var g: Dictionary = TFTD.GEAR[kind]
+        if kind == "flashlight":
+                if bool(economy.torch.owned):
+                        shop.deny_tile(kind)
+                        return
+                if coins < int(g.price):
+                        shop.deny_tile(kind)
+                        _deny_message(int(g.price))
+                        return
+                coins -= int(g.price)
+                economy.coins = coins
+                economy.torch.owned = true
+                economy.torch.battery = 100.0
+                _announce("چراغ‌قوه گرفتی!", "برای مه و قطع برق (فازهای بعد) — باتری: ۱۰۰٪")
+                spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 20, 16, Color("#f5d76e"), {"speed": 150, "life": 0.6, "size": 2.4, "grav": 250, "up": true})
+                economy.save_game()
+                _update_hud()
+                shop.refresh_all()
+                return
+        if coins < int(g.price):
+                shop.deny_tile(kind)
+                _deny_message(int(g.price))
+                return
+        if not economy.give_item(kind):
+                _announce("کوله‌پشتی پر است!", "اول یکی را مصرف کن (کلیک روی جاخالی یا Q تا U)")
+                shop.deny_tile(kind)
+                return
+        coins -= int(g.price)
+        economy.coins = coins
+        add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 46, str(g.name) + " → کوله", Color("#9fe08a"), 13)
+        economy.save_game()
+        _update_hud()
+        shop.refresh_all()
+
+# ---------------- نصب برجک (خط ۱۲۴۸ مرجع) ----------------
+func placement_valid(x: float, y: float) -> bool:
+        if y < TFTD.GROUND_Y - 34.0 or y > TFTD.GROUND_Y + 16.0:
+                return false
+        if x < 26.0 or x > TFTD.W - 26.0:
+                return false
+        if absf(x - TFTD.TOWER_X) < TFTD.TOWER_BASE_HALF + 34.0:
+                return false
+        for t in turrets:
+                if Vector2(t.position.x - x, t.position.y - y).length() < 36.0:
+                        return false
+        for p in scenery.puddles:
+                if absf(x - float(p.x)) < float(p.w) / 2.0 + 8.0:
+                        return false
+        return true
+
+func start_placement(kind: String) -> void:
+        if not can_play():
+                return
+        if not placing.is_empty():
+                if str(placing.get("type", "")) == kind:
+                        cancel_placement(true)
+                else:
+                        placing = {"type": kind}
+                return
+        var td: Dictionary = TFTD.TURRETS[kind]
+        if bool(td.get("rare", false)) and not bool(economy.bps[kind]):
+                _announce("نقشهٔ ساخت نداری!", "این برجک ویژه فقط از «دستفروش مرموز» باز می‌شود")
+                shop.deny_tile(kind)
+                return
+        if turrets.size() >= TFTD.MAX_TURRETS:
+                shop.deny_tile(kind)
+                _announce("سقف برجک‌ها پر است!", "حداکثر " + Gfx.fa_num(TFTD.MAX_TURRETS) + " برجک روی نقشه جا می‌شود")
+                return
+        if coins < int(td.price):
+                shop.deny_tile(kind)
+                _deny_message(int(td.price))
+                return
+        placing = {"type": kind}
+        shop.panel.visible = false
+        _announce("نصب " + str(td.name), "روی زمینِ سبز کلیک کن — راست‌کلیک/Esc: لغو")
+
+func cancel_placement(notify: bool) -> void:
+        if placing.is_empty():
+                return
+        placing = {}
+        if notify:
+                hud.announce("نصب لغو شد", "")
+                announce_t = 0.9
+
+func handle_place_click() -> void:
+        if placing.is_empty():
+                return
+        var kind := str(placing.get("type", ""))
+        var td: Dictionary = TFTD.TURRETS[kind]
+        var mx := mouse.x
+        var my := mouse.y
+        if not placement_valid(mx, my):
+                _announce("اینجا نمی‌شود ساخت!", "فقط نوار زمینِ خالی — دور از برج، برجک‌ها و چاله‌ها")
+                return
+        if turrets.size() >= TFTD.MAX_TURRETS:
+                cancel_placement(false)
+                return
+        if coins < int(td.price):
+                shop.deny_tile(kind)
+                _deny_message(int(td.price))
+                cancel_placement(false)
+                return
+        coins -= int(td.price)
+        economy.coins = coins
+        _add_turret(kind, mx, my)
+        spawn_particles(mx, my, 14, Color("#cfd8e6"), {"speed": 130, "life": 0.5, "size": 2.4, "grav": 320, "up": true})
+        placing = {}
+        economy.save_game()
+        _update_hud()
+        shop.refresh_all()
+
+# ---------------- سلاح‌ها ----------------
+func select_weapon(id: String) -> void:
+        if not TFTD.WEAPONS.has(id) or not bool(economy.weapon_owned[id]):
+                if economy.current_weapon == id:
+                        economy.weapon_owned["pistol"] = true
+                        economy.current_weapon = "pistol"
+                return
+        if economy.current_weapon == id:
+                return
+        economy.current_weapon = id
+        add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 52, str(TFTD.WEAPONS[id].name), Color("#8fd6ff"), 14)
+        shop.refresh_all()
+
+func weapon_dmg() -> int:
+        return economy.weapon_dmg(economy.current_weapon, adren_t > 0.0)
 
 func gun_anchor() -> Vector2:
         return player.position + Vector2(0, -17)
 
 func gun_muzzle() -> Vector2:
-        var w: Dictionary = TFTD.WEAPONS["pistol"]
+        var w: Dictionary = TFTD.WEAPONS[economy.current_weapon]
         var a := gun_anchor()
-        return a + Vector2(cos(aim_angle), sin(aim_angle)) * (w.barrel + 6)
+        return a + Vector2(cos(aim_angle), sin(aim_angle)) * (float(w.barrel) + 6)
 
 func update_aim() -> void:
         var a := gun_anchor()
@@ -301,18 +762,22 @@ func update_aim() -> void:
 func try_shoot() -> void:
         if fire_timer > 0:
                 return
-        var w: Dictionary = TFTD.WEAPONS["pistol"]
-        fire_timer = w.rate * (0.55 if power_rapid > 0 else 1.0)
+        var wid := economy.current_weapon
+        var w: Dictionary = TFTD.WEAPONS[wid]
+        fire_timer = economy.fire_rate(wid, power_rapid > 0.0)
         update_aim()
         var m := gun_muzzle()
-        for i: int in range(int(w.pellets)):
-                var a: float = aim_angle + (randf() - 0.5) * 2.0 * w.spread
-                var sp: float = w.spd * randf_range(0.92, 1.08)
+        var dmg := weapon_dmg()
+        var is_pellet := int(w.pellets) > 1
+        for i in range(int(w.pellets)):
+                var a: float = aim_angle + (randf() - 0.5) * 2.0 * float(w.spread)
+                var sp: float = float(w.spd) * randf_range(0.92, 1.08)
                 bullets.append({
                         "x": m.x, "y": m.y,
                         "vx": cos(a) * sp, "vy": sin(a) * sp,
-                        "dmg": weapon_dmg(), "r": 4.0, "life": w.ttl,
-                        "knock": w.knock, "dead": false, "pellet": false,
+                        "dmg": dmg, "r": 4.0, "life": float(w.ttl),
+                        "knock": float(w.knock), "dead": false,
+                        "pellet": is_pellet, "gold": bool(economy.buffs.goldAmmo), "src": "player",
                 })
         stats.shots += 1
         fire_flash = 0.07
@@ -328,6 +793,34 @@ func try_shoot() -> void:
                 "age": 0.0, "life": randf_range(0.5, 0.8), "size": 2.6, "color": Color("#d9a441"), "grav": 900,
                 "shell": true, "rot": randf_range(0, 6.28), "vr": randf_range(-9, 9),
         })
+
+# ---------------- افکت‌های ویژه: تسلا/موشک ----------------
+## قوس آذرخش تسلا — زیگزاگِ بنفشِ لرزان (خط ۱۷۲۳)
+func add_tesla_arc(x0: float, y0: float, x1: float, y1: float) -> void:
+        var pts: Array = [Vector2(x0, y0)]
+        for i in range(1, 5):
+                var t := float(i) / 5.0
+                pts.append(Vector2(x0 + (x1 - x0) * t + randf_range(-9, 9), y0 + (y1 - y0) * t + randf_range(-9, 9)))
+        pts.append(Vector2(x1, y1))
+        zaps.append({"pts": pts, "age": 0.0, "life": 0.16, "tesla": true})
+        spawn_particles(x1, y1, 4, Color("#c04dff"), {"speed": 90, "life": 0.3, "size": 2, "grav": 120})
+
+## انفجار موشک: آسیبِ محدوده‌ای + موج انفجار + لرزش (خط ۱۰۱۶)
+func missile_burst(b: Dictionary) -> void:
+        var R := float(TFTD.TURRETS.missile.splash)
+        shake = maxf(shake, 7.0)
+        spawn_particles(b.x, b.y, 16, Color("#ffb26e"), {"speed": 240, "life": 0.5, "size": 3.2, "grav": 240})
+        spawn_particles(b.x, b.y, 10, Color(1, 0.941, 0.784, 0.95), {"speed": 170, "life": 0.35, "size": 2.4, "grav": 120})
+        spawn_particles(b.x, b.y, 8, Color(0.471, 0.431, 0.392, 0.6), {"speed": 110, "life": 0.7, "size": 3.4, "grav": -20})
+        zaps.append({"pts": [Vector2(b.x, b.y)], "age": 0.0, "life": 0.28, "ring": true, "rr": R})
+        for z in zombies:
+                if z.dead:
+                        continue
+                var d := Vector2(z.position.x - b.x, (z.position.y - 20.0) - b.y).length()
+                if d < R:
+                        var f := 1.0 - d / R * 0.55
+                        var dmg := maxi(2, roundi(float(b.dmg) * f))
+                        hit_zombie(z, dmg, b.x, b.y, 1 if z.position.x >= b.x else -1, false, float(TFTD.TURRETS.missile.knock), "missile")
 
 # ---------------- آسیب‌ها (خط ۱۱۲۶..۱۲۲۲) ----------------
 func hit_zombie(z: Zombie, dmg: float, bx: float, by: float, dir: int, crit: bool, knock: float, src: String) -> void:
@@ -367,7 +860,6 @@ func kill_zombie(z: Zombie) -> void:
         spawn_particles(z.position.x, z.position.y - 18, 12, Color("#5f8f3e"), {"speed": 170, "life": 0.55, "size": 3, "grav": 500})
         spawn_particles(z.position.x, z.position.y - 18, 8, Color("#7a2f2f"), {"speed": 130, "life": 0.5, "size": 2.6, "grav": 500})
         add_decal(z.position.x, true)
-        # روح سبز
         particles.append({
                 "x": z.position.x, "y": z.position.y - 26, "vx": randf_range(-6, 6), "vy": -38,
                 "age": 0.0, "life": 1.3, "size": 3, "color": Color(0.745, 1.0, 0.784, 0.5), "grav": -26, "glow": true,
@@ -419,10 +911,7 @@ func apply_powerup(p: Dictionary) -> void:
         var def: Dictionary = TFTD.PTYPES[p.type]
         match p.type:
                 "medkit":
-                        var heal: float = minf(def.heal, tower_max - tower_hp)
-                        tower_hp = minf(tower_max, tower_hp + def.heal)
-                        add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 44, "+" + Gfx.fa_num(int(round(heal))), Color("#7be389"), 15)
-                        spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 30, 14, Color("#7be389"), {"speed": 150, "life": 0.55, "size": 2.5, "grav": 250, "up": true})
+                        heal_tower(int(round(float(def.heal))))
                 "rapid":
                         power_rapid = def.dur
                         add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 44, "شلیک سریع", Color("#ffd873"), 15)
@@ -433,15 +922,101 @@ func apply_powerup(p: Dictionary) -> void:
                         spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 30, 18, Color("#bfe6ff"), {"speed": 180, "life": 0.7, "size": 2.4, "grav": 120})
                 "coin":
                         coins += def.bonus
+                        economy.coins = coins
                         stats.earned += def.bonus
                         for c in coins_arr:
                                 c.phase = "fly"
                         add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 44, "+" + Gfx.fa_num(def.bonus), Color("#f5c542"), 15)
 
+## ترمیم برج (کیت/تعمیر — خط ۱۷۲۰)
+func heal_tower(n: int) -> void:
+        var heal := minf(float(n), tower_max - tower_hp)
+        tower_hp = minf(tower_max, tower_hp + heal)
+        add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 40, "+" + Gfx.fa_num(int(round(heal))), Color("#6fce62"), 16)
+        spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 30, 14, Color("#6fce62"), {"speed": 150, "life": 0.55, "size": 2.5, "grav": 250, "up": true})
+
+# ---------------- کوله‌پشتی: مصرف آیتم (خط ۱۱۵۰۹ مرجع) ----------------
+func use_item(i: int) -> void:
+        if not can_play() or i < 0 or i >= Economy.BACKPACK_SLOTS:
+                return
+        var s = economy.backpack[i]
+        if s == null:
+                return
+        var id := str(s.id)
+        match id:
+                "battery":
+                        if not bool(economy.torch.owned):
+                                _announce("چراغ‌قوه نداری!", "اول چراغ‌قوه را از فروشگاه بخر (تب بقا)")
+                                shop.deny_tile("battery")
+                                return
+                        economy.torch.battery = clampf(float(economy.torch.battery) + 50.0, 0.0, 100.0)
+                        add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 46, "+۵۰٪ باتری", Color("#7be389"), 15)
+                "canned":
+                        regen += 45.0
+                        add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 46, "شفای تدریجی", Color("#e8a13c"), 15)
+                "medkit":
+                        heal_tower(70)
+                "airstrike":
+                        if not _use_airstrike():
+                                return            # هدفی نبود → مصرف نشود
+                "freezeBomb":
+                        power_freeze = maxf(power_freeze, 6.0)
+                        _announce("انجماد کامل!", "همهٔ زامبی‌ها ۶ ثانیه خشک زدند — ببار!")
+                        for z in zombies:
+                                if not z.dead:
+                                        spawn_particles(z.position.x, z.position.y - 24, 8, Color("#cfeaff"), {"speed": 120, "life": 0.6, "size": 2.4, "grav": 140})
+                "adrenaline":
+                        adren_t = 12.0
+                        power_rapid = maxf(power_rapid, 12.0)
+                        _announce("آدرنالین تزریق شد!", "۱۲ ثانیه: شلیک سریع + دمیج دوبرابر!")
+                        spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 30, 20, Color("#ff6a8a"), {"speed": 190, "life": 0.7, "size": 2.6, "grav": 220, "up": true})
+                        shake = minf(8.0, shake + 4.0)
+                _:
+                        if TFTD.RARE.has(id):
+                                if bool(economy.buffs[id]):
+                                        _announce("از قبل فعال است: " + str(TFTD.RARE[id].name), "برای بعد نگهش دار")
+                                        return
+                                economy.buffs[id] = true
+                                if id == "helmet":
+                                        tower_max += 40.0
+                                        tower_hp += 40.0
+                                if id == "goldAmmo":
+                                        player.gold_ammo = true
+                                _announce("فعال شد: " + str(TFTD.RARE[id].name), str(TFTD.RARE[id].desc))
+                                spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 30, 18, Color(str(TFTD.RARE[id].color)), {"speed": 170, "life": 0.6, "size": 2.6, "grav": 200, "up": true})
+                        else:
+                                return
+        economy.backpack[i] = null
+        economy.backpack_changed.emit()
+        economy.save_game()
+        _update_hud()
+
+## بی‌سیمِ حملهٔ هوایی: بمبارانِ همهٔ زامبی‌های زنده (خط ۱۱۶۰۴)
+func _use_airstrike() -> bool:
+        var targets: Array = []
+        for z in zombies:
+                if not z.dead:
+                        targets.append(z)
+        if targets.is_empty():
+                _announce("هدفی نیست!", "برای موج بعد نگهش دار")
+                return false
+        shake = 14.0
+        flash = 0.6
+        _announce("حملهٔ هوایی!", "بمبارانِ کلِ صفحه — بگذار آسمان کارش را بکند!")
+        for z in targets:
+                spawn_particles(z.position.x, z.position.y - 10, 14, Color("#ffb26e"), {"speed": 230, "life": 0.5, "size": 3, "grav": 320})
+                spawn_particles(z.position.x, z.position.y - 10, 6, Color(1, 0.941, 0.784, 0.95), {"speed": 170, "life": 0.35, "size": 2.4, "grav": 160})
+                zaps.append({"pts": [Vector2(z.position.x, z.position.y - 10)], "age": 0.0, "life": 0.28, "ring": true, "rr": 60.0})
+                hit_zombie(z, 900.0 if z.type == "boss" else 160.0, z.position.x, z.position.y - 10,
+                        1 if z.position.x >= TFTD.TOWER_X else -1, false, 3.0, "airstrike")
+        for i in range(5):
+                spawn_particles(120 + i * 170, 60, 3, Color(0.863, 0.902, 0.941, 0.7), {"speed": 300, "life": 0.4, "size": 2.2, "grav": 0})
+        return true
+
 func damage_tower(amount: float, src_x: float) -> void:
         if mode != "playing":
                 return
-        tower_hp = maxf(0.0, tower_hp - amount)
+        tower_hp = maxf(0.0, tower_hp - economy.tower_bite_damage(amount))
         flash = 1.0
         shake = minf(10.0, shake + 3)
         var side := -1 if src_x < TFTD.TOWER_X else 1
@@ -463,7 +1038,12 @@ func _game_over() -> void:
         flash = 1.0
         spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y + 40, 36, Color("#8a6f52"), {"speed": 260, "life": 0.9, "size": 3.5, "grav": 600})
         spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y + 40, 16, Color("#e04b3a"), {"speed": 200, "life": 0.7, "size": 3, "grav": 600})
+        if shop.panel_open():
+                shop._on_close()       # پنل فروشگاه روی صفحهٔ باخت نمی‌ماند
+        peddler.reset()
+        hud.hide_day_panel()
         hud.hide_announce()
+        shop.hide_bubble()
         hud.show_gameover(stats.kills, stats.maxCombo, wave)
 
 func _bump_combo() -> void:
@@ -474,6 +1054,7 @@ func _bump_combo() -> void:
         if TFTD.COMBO_MILESTONES.has(combo):
                 var m: Dictionary = TFTD.COMBO_MILESTONES[combo]
                 coins += m.bonus
+                economy.coins = coins
                 stats.earned += m.bonus
                 add_text(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 46, "+" + Gfx.fa_num(m.bonus), Color("#ffd873"), 15)
                 _announce(m.msg, "جایزهٔ کمبو: +" + Gfx.fa_num(m.bonus) + " سکه")
@@ -502,7 +1083,8 @@ func spawn_particles(x: float, y: float, n: int, color: Color, o: Dictionary = {
                         a = randf_range(0, TAU)
                 var sp := speed * randf_range(0.5, 1.15)
                 particles.append({
-                        "x": x, "y": y, "vx": cos(a) * sp, "vy": sin(a) * sp,
+                        "x": x, "y": y,
+                        "vx": o.get("vxf", cos(a) * sp), "vy": o.get("vyf", sin(a) * sp),
                         "age": 0.0, "life": life * randf_range(0.7, 1.2), "size": size * randf_range(0.7, 1.3),
                         "color": color, "grav": grav,
                 })
@@ -525,6 +1107,7 @@ func _clear_zombies() -> void:
         zombies = []
 
 func _update_hud() -> void:
+        coins = economy.coins
         var ratio := tower_hp / tower_max
         var txt := wave_label_text()
         if mode == "playing":
@@ -543,7 +1126,6 @@ func _process(delta: float) -> void:
         scenery.anim_time = anim_time
         tower_view.anim_time = anim_time
         player.anim_time = anim_time
-        turret.anim_time = anim_time
         fx_layer.queue_redraw()
 
         if paused:
@@ -572,7 +1154,10 @@ func _process(delta: float) -> void:
         combo_pop = maxf(0.0, combo_pop - dt)
         power_rapid = maxf(0.0, power_rapid - dt)
         power_freeze = maxf(0.0, power_freeze - dt)
+        adren_t = maxf(0.0, adren_t - dt)
         player.rapid_left = power_rapid
+        player.weapon_id = economy.current_weapon
+        player.gold_ammo = bool(economy.buffs.goldAmmo)
         if announce_t > 0:
                 announce_t -= dt
                 if announce_t <= 0:
@@ -581,6 +1166,11 @@ func _process(delta: float) -> void:
                 combo_t -= dt
                 if combo_t <= 0:
                         combo = 0
+        # شفای تدریجی کنسرو (۳٫۷۵ جون در ثانیه)
+        if regen > 0.0 and can_play():
+                var heal := minf(regen, 3.75 * dt)
+                regen -= heal
+                tower_hp = minf(tower_max, tower_hp + heal)
 
         # حرکت آرش روی بام
         if can_play():
@@ -596,7 +1186,7 @@ func _process(delta: float) -> void:
                 player.tick(dt, 0)
 
         update_aim()
-        if mouse_down and can_play():
+        if mouse_down and can_play() and placing.is_empty():
                 try_shoot()
 
         # شمارش معکوس موج اول
@@ -606,7 +1196,6 @@ func _process(delta: float) -> void:
                         start_wave(wave + 1)
 
         if mode == "playing":
-                # تولد زامبی‌ها از صف (خط ۱۹۴۱)
                 if spawn_queue.size() > 0:
                         spawn_timer -= dt
                         if spawn_timer <= 0:
@@ -615,7 +1204,6 @@ func _process(delta: float) -> void:
                                 spawn_timer = spawn_interval * randf_range(0.7, 1.3) * burst
                 elif zombies.all(func(z: Zombie) -> bool: return z.dead):
                         wave_complete()
-                # آتش و دود وقتی برج زخمی شده (خط ۱۹۶۹)
                 var ratio := tower_hp / tower_max
                 if ratio < 0.4 and randf() < dt * (15.0 if ratio < 0.2 else 7.0):
                         var spots := [
@@ -633,14 +1221,27 @@ func _process(delta: float) -> void:
         if can_play():
                 _update_zombies(dt)
                 _update_bullets(dt)
-                turret.tick(dt, zombies)
+                for t in turrets:
+                        t.tick(dt, zombies)
+                trap.tick(dt, zombies)
+                peddler.tick(dt)
                 _update_coins(dt)
                 _update_powerups(dt)
+                _update_zaps(dt)
                 for dd in decals:
                         dd.a -= dt / 18.0
                 decals = decals.filter(func(dd2) -> bool: return dd2.a > 0)
         _update_particles(dt)
         _update_texts(dt)
+
+        # ذخیرهٔ دوره‌ای در روز/وقفه — هر ۱۰ ثانیه (خط ۶۸۹۲ مرجع)
+        if mode == "day" or mode == "intermission":
+                _autosave_t += delta
+                if _autosave_t >= 10.0:
+                        _autosave_t = 0.0
+                        economy.save_game()
+        else:
+                _autosave_t = 0.0
 
         # همگام‌سازی وضعیت رندر
         scenery.dayness = dayness
@@ -655,7 +1256,8 @@ func _process(delta: float) -> void:
                 z.dayness = dayness
                 z.freeze_active = power_freeze > 0
                 z.queue_redraw()
-        turret.queue_redraw()
+        for t2 in turrets:
+                t2.queue_redraw()
         player.queue_redraw()
         # لرزش دوربین
         if shake > 0.2:
@@ -663,8 +1265,12 @@ func _process(delta: float) -> void:
         else:
                 shake_root.position = Vector2.ZERO
 
+func _update_zaps(dt: float) -> void:
+        for z in zaps:
+                z.age += dt
+        zaps = zaps.filter(func(z2) -> bool: return z2.age < z2.life)
+
 func _update_zombies(dt: float) -> void:
-        # رتبه‌بندی مهاجم‌ها (خط ۱۰۴۹)
         var rank := {"-1": 0, "1": 0}
         var attackers: Array = []
         for z in zombies:
@@ -687,33 +1293,67 @@ func _update_bullets(dt: float) -> void:
                 b.x += b.vx * dt
                 b.y += b.vy * dt
                 b.life -= dt
+                # رد برفی/دودی/شعله‌ای (خط ۹۵۴..۹۷۹)
+                if b.get("frost", false) and randf() < dt * 34.0:
+                        particles.append({"x": b.x, "y": b.y, "vx": randf_range(-12, 12), "vy": randf_range(-12, 12),
+                                "age": 0.0, "life": 0.3, "size": 1.3, "color": Color(0.804, 0.941, 1.0, 0.9), "grav": 30})
+                if b.get("missile", false) and randf() < dt * 55.0:
+                        particles.append({"x": b.x, "y": b.y, "vx": randf_range(-9, 9), "vy": randf_range(-9, 9),
+                                "age": 0.0, "life": randf_range(0.25, 0.5), "size": randf_range(2, 3.4),
+                                "color": Color(0.745, 0.667, 0.588, 0.5), "grav": -14})
+                if b.get("flame", false) and randf() < dt * 30.0:
+                        particles.append({"x": b.x, "y": b.y, "vx": randf_range(-8, 8), "vy": randf_range(-12, 2),
+                                "age": 0.0, "life": randf_range(0.12, 0.26), "size": randf_range(2.2, 3.8),
+                                "color": Color(1, 0.588, 0.235, 0.85) if randf() < 0.6 else Color(1, 0.863, 0.471, 0.8),
+                                "grav": -40, "glow": true})
                 if b.y > TFTD.GROUND_Y + 4:
                         b.dead = true
+                        if b.get("missile", false):
+                                missile_burst(b)
+                                continue
+                        if b.get("flame", false):
+                                spawn_particles(b.x, TFTD.GROUND_Y, 3, Color(1, 0.549, 0.235, 0.8), {"speed": 40, "life": 0.25, "size": 2.6, "grav": -30})
+                                continue
                         spawn_particles(b.x, TFTD.GROUND_Y, 4, Color("#6a5a43"), {"speed": 70, "life": 0.3, "size": 2, "grav": 300, "up": true})
                         continue
                 if b.x < -40 or b.x > TFTD.W + 40 or b.y < -40 or b.life <= 0:
                         b.dead = true
+                        if b.get("missile", false):
+                                missile_burst(b)
                         continue
                 var dir := 1 if b.vx >= 0 else -1
-                var src: String = b.get("tur", "player")
+                var src: String = b.get("tur", b.get("src", "player"))
                 for z: Zombie in zombies:
                         if z.dead:
                                 continue
                         var s := (z.radius / 15.0) * z.depth
-                        # سر = ضربهٔ بحرانی (خط ۹۹۱)
                         var hx: float = z.position.x + z.dir * 3.0 * s
                         var hy: float = z.position.y - 36.0 * s
                         var hr: float = 7.0 * s + b.r
                         if Vector2(b.x - hx, b.y - hy).length_squared() < hr * hr:
                                 b.dead = true
-                                hit_zombie(z, b.dmg, b.x, b.y, dir, true, b.knock, src)
+                                if b.get("missile", false):
+                                        missile_burst(b)
+                                        break
+                                hit_zombie(z, b.dmg, b.x, b.y, dir, bool(b.get("crit", false)), b.knock, src)
+                                if b.get("frost", false):
+                                        z.chill = maxf(z.chill, float(TFTD.TURRETS.frost.chill))
+                                if b.get("flame", false):
+                                        z.burn = maxf(z.burn, float(TFTD.TURRETS.flame.burn))
                                 break
                         var dx: float = z.position.x - b.x
                         var dy: float = (z.position.y - 20.0 * s) - b.y
                         var rr2: float = z.radius * z.depth + b.r + 3
                         if dx * dx + dy * dy < rr2 * rr2:
                                 b.dead = true
-                                hit_zombie(z, b.dmg, b.x, b.y, dir, false, b.knock, src)
+                                if b.get("missile", false):
+                                        missile_burst(b)
+                                        break
+                                hit_zombie(z, b.dmg, b.x, b.y, dir, bool(b.get("crit", false)), b.knock, src)
+                                if b.get("frost", false):
+                                        z.chill = maxf(z.chill, float(TFTD.TURRETS.frost.chill))
+                                if b.get("flame", false):
+                                        z.burn = maxf(z.burn, float(TFTD.TURRETS.flame.burn))
                                 break
         bullets = bullets.filter(func(b2) -> bool: return not b2.dead)
 
@@ -746,12 +1386,14 @@ func _update_coins(dt: float) -> void:
                         if d < 18:
                                 c.dead = true
                                 coins += 1
+                                economy.coins = coins
                                 stats.earned += 1
                                 _update_hud()
                                 continue
                 if c.t > 4:
                         c.dead = true
                         coins += 1
+                        economy.coins = coins
                         stats.earned += 1
         coins_arr = coins_arr.filter(func(c2) -> bool: return not c2.dead)
 
@@ -828,17 +1470,65 @@ func _unhandled_input(event: InputEvent) -> void:
                         mouse = get_global_mouse_position()
                         update_aim()
                         if event.pressed:
+                                if not placing.is_empty() and can_play():
+                                        handle_place_click()
+                                        return
                                 mouse_down = true
                                 if can_play():
                                         try_shoot()
                         else:
                                 mouse_down = false
+                elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+                        if not placing.is_empty():
+                                cancel_placement(true)
         elif event is InputEventScreenTouch:
                 mouse = get_global_mouse_position()
                 update_aim()
+                if event.pressed and not placing.is_empty() and can_play():
+                        handle_place_click()
+                        return
                 mouse_down = event.pressed
                 if event.pressed and can_play():
                         try_shoot()
         elif event is InputEventKey and event.pressed and not event.echo:
-                if event.keycode == KEY_ESCAPE or event.keycode == KEY_P:
+                var keycode: int = event.keycode
+                if keycode == KEY_ESCAPE:
+                        if not placing.is_empty():
+                                cancel_placement(true)
+                        elif shop.panel_open():
+                                shop._on_close()
+                        else:
+                                _on_pause_pressed()
+                        return
+                if keycode == KEY_P:
                         _on_pause_pressed()
+                        return
+                if keycode == KEY_F11:
+                        _toggle_fullscreen()
+                        return
+                if keycode == KEY_B and can_play():
+                        if shop.panel_open():
+                                shop._on_close()
+                        else:
+                                shop.open_panel("")
+                        return
+                # سلاح‌ها: ۱/۸/۹ (BUILD_DEFS مرجع)
+                if keycode == KEY_1:
+                        select_weapon("pistol")
+                elif keycode == KEY_8:
+                        select_weapon("shotgun")
+                elif keycode == KEY_9:
+                        select_weapon("mg")
+                # کوله‌پشتی: Q W E R Y U (خط ۱۱۴۴۶)
+                elif keycode == KEY_Q:
+                        use_item(0)
+                elif keycode == KEY_W:
+                        use_item(1)
+                elif keycode == KEY_E:
+                        use_item(2)
+                elif keycode == KEY_R:
+                        use_item(3)
+                elif keycode == KEY_Y:
+                        use_item(4)
+                elif keycode == KEY_U:
+                        use_item(5)

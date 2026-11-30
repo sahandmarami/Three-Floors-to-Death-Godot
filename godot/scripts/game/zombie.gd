@@ -22,6 +22,7 @@ var lane := 0
 var depth := 1.0
 var stagger := 0.0
 var chill := 0.0
+var burn := 0.0                   # ثانیهٔ باقی‌ماندهٔ آتش‌گیرندگی شعله‌افکن (خط ۲۰٫۰)
 var hit_flash := 0.0
 var dead := false
 var death_t := 0.0
@@ -88,6 +89,21 @@ func tick(dt: float, tower_x: float, base_half: float, rank_side: int) -> void:
         hit_flash = maxf(0.0, hit_flash - dt)
         stagger = maxf(0.0, stagger - dt)
         chill = maxf(0.0, chill - dt)
+
+        # آتش‌گیرندگی برجک شعله‌افکن: دمیج پیوسته + شعله روی بدن (خط ۱۰۶۶)
+        if burn > 0.0:
+                burn -= dt
+                hp -= float(TFTD.TURRETS.flame.burnDps) * dt
+                if world != null and randf() < dt * 14.0:
+                        world.spawn_particles(
+                                position.x + randf_range(-8, 8), position.y - randf_range(10, 38),
+                                1, Color(1, 0.588, 0.235, 0.9) if randf() < 0.5 else Color(1, 0.353, 0.157, 0.8),
+                                {"speed": 12, "life": randf_range(0.3, 0.55), "size": randf_range(1.8, 3.0),
+                                        "grav": -60, "glow": true, "vxf": randf_range(-7, 7), "vyf": -randf_range(26, 44)})
+                if hp <= 0:
+                        if world != null:
+                                world.kill_zombie(self)
+                        return
 
         var dx := tower_x - position.x
         var side := -1 if position.x < tower_x else 1

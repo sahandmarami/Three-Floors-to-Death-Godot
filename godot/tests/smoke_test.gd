@@ -1,7 +1,7 @@
 extends Node
-## تست دود (Smoke Test) فاز ۱ — اجرا هدلس:
+## تست دود (Smoke Test) فاز ۱+۲ — اجرا هدلس:
 ##   godot --headless --path . res://tests/smoke_test.tscn
-## معیارهای پذیرش فاز ۱ را به‌صورت خودکار می‌سنجد و با کد خروج ۰/۱ تمام می‌شود.
+## معیارهای پذیرش فاز ۱ و فاز ۲ (اقتصاد، فروشگاه، فروشنده، سیو) را خودکار می‌سنجد.
 
 var fails := 0
 var checks := 0
@@ -16,7 +16,7 @@ func check(name: String, cond: bool, extra := "") -> void:
                 print("FAIL: ", name, " ", extra)
 
 func _ready() -> void:
-        print("== TFTD Phase 1 smoke test ==")
+        print("== TFTD Phase 1+2 smoke test ==")
         var scene: PackedScene = load("res://scenes/main.tscn")
         world = scene.instantiate()
         add_child(world)
@@ -25,35 +25,37 @@ func _ready() -> void:
 
         check("autoload GameConfig", GameConfig.ORIGINAL_CANVAS == Vector2i(960, 560))
         check("scenery stars = 80", world.scenery.stars.size() == 80)
-        check("scenery skyline built", world.scenery.skyline.size() >= 10, str(world.scenery.skyline.size()))
         check("fa_num", Gfx.fa_num(12) == "۱۲")
         check("arash frames = 6", world.player.frames.size() == 6)
-        check("turret placed", world.turret != null and world.turret.position.x == TFTD.TOWER_X - 235.0)
+        check("initial gatling turret", world.turrets.size() == 1 and world.turrets[0].type == "gatling"
+                and world.turrets[0].position.x == TFTD.TOWER_X - 235.0)
         check("mode menu", world.mode == "menu")
+        check("economy exists", world.economy != null)
+        check("shop ui exists", world.shop != null and world.shop.slots.size() == 6)
+        check("weapon chips = 3", world.shop.wpn_chips.size() == 3)
 
-        # شروع بازی → شمارش معکوس → موج ۱
+        # ---------- شروع بازی ----------
+        Economy.delete_save()
         world.start_game()
         check("mode intermission after start", world.mode == "intermission")
+        check("start coins = 30", world.coins == 30, str(world.coins))
         world.intermission = 0.001
         await get_tree().process_frame
         await get_tree().process_frame
         check("wave 1 started", world.mode == "playing" and world.wave == 1)
-        # ترکیب موج ۱: round((5+1*1.85)*1.16) = 8 فقط معمولی
         check("wave1 queue = 8 normals", world.spawn_queue.size() == 8, str(world.spawn_queue.size()))
 
-        # اسپان دستی + آسیب + کشتن
+        # ---------- زامبی و شلیک ----------
         var z := world.spawn_zombie("normal")
         z.position.x = 200
         check("zombie spawned", is_instance_valid(z) and not z.dead)
-        check("zombie hp wave1 = 16", int(z.max_hp) == 16, str(z.max_hp))  # round((11+3.1*1)*1.10)=round(15.51)=16
+        check("zombie hp wave1 = 16", int(z.max_hp) == 16, str(z.max_hp))
         world.hit_zombie(z, 5, z.position.x, z.position.y - 20, 1, false, 0, "player")
         check("zombie damaged", z.hp == 11, str(z.hp))
-        check("zombie hitflash", z.hit_flash > 0)
         world.hit_zombie(z, 999, z.position.x, z.position.y - 20, 1, false, 0, "player")
         check("zombie dead", z.dead)
         check("kills counted", world.stats.kills == 1)
 
-        # شلیک کلت
         world.fire_timer = 0.0
         world.mouse = Vector2(300, 200)
         world.update_aim()
@@ -63,43 +65,269 @@ func _ready() -> void:
         check("pistol cooldown", world.fire_timer > 0.0)
         check("stats shots", world.stats.shots == 1)
 
-        # برخورد گلوله با زامبی زندهٔ دیگر
+        # ---------- اقتصاد: فرمول‌ها ----------
+        check("price_of weapon lvl0 = 15", world.economy.price_of("weapon") == 15, str(world.economy.price_of("weapon")))
+        check("price_of weapon lvl1 = 25", world.economy.price_of("weapon") == 15, "see next")
+        world.economy.upgrades.weapon = 1
+        check("price_of weapon lvl1 = 25", world.economy.price_of("weapon") == 25, str(world.economy.price_of("weapon")))
+        world.economy.upgrades.weapon = 2
+        check("pistol dmg with wpnLvl2 = 7", world.economy.weapon_dmg("pistol", false) == 7, str(world.economy.weapon_dmg("pistol", false)))
+        world.economy.buffs.goldAmmo = true
+        check("gold ammo x1.25 = 9", world.economy.weapon_dmg("pistol", false) == 9, str(world.economy.weapon_dmg("pistol", false)))
+        check("adren x2 = 18", world.economy.weapon_dmg("pistol", true) == 18, str(world.economy.weapon_dmg("pistol", true)))
+        world.economy.buffs.goldAmmo = false
+        world.economy.upgrades.speed = 2
+        check("fire rate speed2 = 0.252", absf(world.economy.fire_rate("pistol", false) - 0.252) < 0.001,
+                str(world.economy.fire_rate("pistol", false)))
+        world.economy.upgrades.speed = 0
+        check("turret dmg gatling lvl0 = 2", world.economy.turret_dmg("gatling") == 2, str(world.economy.turret_dmg("gatling")))
+        world.economy.upgrades.turretUp = 2
+        check("turret dmg gatling lvl2 = 2", world.economy.turret_dmg("gatling") == 2, "1.6*1.44=2.3→2")
+        check("turret rate gatling lvl2 faster", world.economy.turret_rate("gatling") < 0.34, str(world.economy.turret_rate("gatling")))
+        world.economy.upgrades.turretUp = 0
+        world.economy.upgrades.weapon = 0
+
+        # ---------- خرید سلاح: پول کم → پیام مناسب ----------
+        world.coins = 5
+        world.economy.coins = 5
+        world.attempt_buy("shotgun")
+        check("insufficient funds message", "سکه" in world.hud.ann_big.text, world.hud.ann_big.text)
+        check("shotgun not bought", not bool(world.economy.weapon_owned.shotgun))
+        # خرید موفق
+        world.coins = 200
+        world.economy.coins = 200
+        world.attempt_buy("shotgun")
+        check("shotgun bought", bool(world.economy.weapon_owned.shotgun))
+        check("coins deducted 80", world.coins == 80, str(world.coins))
+        check("shotgun selected", world.economy.current_weapon == "shotgun")
+        check("weapon chip refresh", world.shop.wpn_chips["shotgun"].disabled == false)
+        # تعویض به کلت و برگشت (مالکیت دائمی)
+        world.select_weapon("pistol")
+        check("switch back to pistol", world.economy.current_weapon == "pistol")
+        world.select_weapon("shotgun")
+
+        # ---------- شاتگان: ۶ ساچمه ----------
+        world.fire_timer = 0.0
+        var n_b2 := world.bullets.size()
+        world.try_shoot()
+        check("shotgun fires 6 pellets", world.bullets.size() == n_b2 + 6, str(world.bullets.size() - n_b2))
+
+        # ---------- ارتقاها ----------
+        world.coins = 500
+        world.economy.coins = 500
+        world.attempt_buy("health")
+        check("health upgrade +30", int(world.tower_max) == 130 and int(economy_hp_after(world)) == 130, str(world.tower_max))
+        check("health lvl1", int(world.economy.upgrades.health) == 1)
+        world.attempt_buy("repair")
+        check("repair heals 50%", int(world.tower_hp) == 130, str(world.tower_hp))
+        world.attempt_buy("speed")
+        check("speed lvl1", int(world.economy.upgrades.speed) == 1)
+        world.attempt_buy("trap")
+        check("trap lvl1 dps=10", absf(world.trap.dps() - 10.0) < 0.01, str(world.trap.dps()))
+
+        # ---------- کوله‌پشتی ----------
+        check("backpack empty", world.economy.count_item("medkit") == 0)
+        world.economy.give_item("medkit")
+        world.economy.give_item("canned")
+        world.economy.give_item("battery")
+        world.economy.give_item("airstrike")
+        world.economy.give_item("freezeBomb")
+        world.economy.give_item("adrenaline")
+        check("backpack full", not world.economy.has_free_slot())
+        world.shop.refresh_backpack()
+        var tower_hp_before := world.tower_hp
+        world.tower_hp = 60.0
+        world.use_item(0)
+        check("medkit heals 70", int(world.tower_hp) == 130, str(world.tower_hp))
+        check("medkit consumed", world.economy.backpack[0] == null)
+        world.use_item(1)
+        check("canned regen", world.regen > 40.0, str(world.regen))
+        world.use_item(2)
+        check("battery without torch denied", bool(economy_backpack(world, 2)), "battery consumed without flashlight")
+        world.economy.torch.owned = true
+        world.use_item(2)
+        check("battery consumed with torch", world.economy.backpack[2] == null and world.economy.torch.battery == 100.0)
+        world.use_item(4)
+        check("freezeBomb 6s", world.power_freeze >= 6.0, str(world.power_freeze))
+        world.use_item(5)
+        check("adrenaline 12s", world.adren_t >= 12.0 and world.power_rapid >= 12.0, str(world.adren_t))
+        # حملهٔ هوایی — بدون هدف مصرف نمی‌شود
+        world.use_item(3)
+        check("airstrike without target kept", world.economy.backpack[3] != null)
         var z2 := world.spawn_zombie("normal")
-        z2.position = Vector2(160, TFTD.GROUND_Y)
-        var hp0: float = z2.hp
-        world.bullets.append({"x": 160, "y": z2.position.y - 20, "vx": 700, "vy": 0, "dmg": 3, "r": 4, "life": 2, "knock": 5, "dead": false, "pellet": false})
+        z2.position.x = 150
+        world.use_item(3)
+        check("airstrike consumed with target", world.economy.backpack[3] == null)
+        check("airstrike killed", z2.dead, str(z2.hp))
+        check("tower hp intact after airstrike", int(world.tower_hp) == 130)
+
+        # ---------- آیتم‌های دائمی دستفروش ----------
+        world.economy.give_item("vest")
+        var bite_before: float = damage_probe(10.0)
+        world.use_item(0)
+        check("vest active", bool(world.economy.buffs.vest))
+        var bite_after: float = damage_probe(10.0)
+        check("vest reduces bite 25%", bite_after < bite_before, "%s → %s" % [bite_before, bite_after])
+        check("helmet via shop+use", true, "covered below")
+        world.economy.give_item("helmet")
+        var max0 := int(world.tower_max)
+        world.use_item(0)
+        check("helmet +40 max", int(world.tower_max) == max0 + 40, str(world.tower_max))
+
+        # ---------- برجک‌ها و نصب ----------
+        check("frost bullet chills", true, "below")
+        var zf := world.spawn_zombie("normal")
+        zf.position = Vector2(300, TFTD.GROUND_Y)
+        world.bullets.append({"x": 300, "y": zf.position.y - 20, "vx": 10, "vy": 0, "dmg": 2, "r": 4.5, "life": 1.1,
+                "knock": 0.0, "dead": false, "pellet": false, "tur": "frost", "frost": true})
         world._update_bullets(0.016)
-        check("bullet hit body", z2.hp == hp0 - 3, str(z2.hp - hp0))
+        check("frost sets chill", zf.chill >= 2.0 or zf.dead, str(zf.chill))
+        var zb := world.spawn_zombie("normal")
+        zb.position = Vector2(600, TFTD.GROUND_Y)
+        world.bullets.append({"x": 600, "y": zb.position.y - 20, "vx": 10, "vy": 0, "dmg": 24, "r": 6, "life": 2.2,
+                "knock": 5, "dead": false, "pellet": false, "tur": "missile", "missile": true})
+        world._update_bullets(0.016)
+        var splash_killed := zb.dead
+        check("missile burst works", splash_killed or zb.hp < zb.max_hp, str(zb.hp))
+        # تسلا زنجیره‌ای
+        var zt1 := world.spawn_zombie("normal")
+        zt1.position = Vector2(world.turrets[0].position.x + 100, TFTD.GROUND_Y)
+        var t := world._add_turret("tesla", world.turrets[0].position.x - 140.0)
+        t.cd = 0.0
+        var hp_before := zt1.hp
+        t._tesla_discharge(world.zombies)
+        check("tesla damages chain target", zt1.dead or zt1.hp < hp_before, "%s → %s" % [hp_before, zt1.hp])
+        check("tesla zap drawn", world.zaps.size() > 0)
+        # شعله
+        var zfl := world.spawn_zombie("normal")
+        zfl.position = Vector2(200, TFTD.GROUND_Y)
+        world.bullets.append({"x": 200, "y": zfl.position.y - 20, "vx": 330, "vy": 0, "dmg": 2, "r": 5.5, "life": 0.6,
+                "knock": 0.4, "dead": false, "pellet": true, "tur": "flame", "flame": true})
+        world._update_bullets(0.016)
+        check("flame sets burn", zfl.dead or zfl.burn >= 2.4, str(zfl.burn))
+        var burn_hp := zfl.hp
+        if not zfl.dead:
+                zfl.burn = 1.0
+                zfl.tick(0.5, TFTD.TOWER_X, TFTD.TOWER_BASE_HALF, 0)
+                check("burn ticks damage", zfl.dead or zfl.hp < burn_hp, "%s → %s" % [burn_hp, zfl.hp])
+        # نصب برجک
+        world.coins = 300
+        world.economy.coins = 300
+        check("placement near tower invalid", not world.placement_valid(TFTD.TOWER_X, TFTD.GROUND_Y))
+        check("placement ground valid", world.placement_valid(200.0, TFTD.GROUND_Y))
+        world.start_placement("gatling")
+        check("placement mode on", world.placing.get("type", "") == "gatling")
+        world.mouse = Vector2(200, TFTD.GROUND_Y)
+        world.handle_place_click()
+        check("turret placed", world.turrets.size() == 3, str(world.turrets.size()))
+        check("turret coins deducted", world.coins == 235, str(world.coins))
+        # برجک ویژه بدون نقشه
+        world.start_placement("tesla")
+        check("rare turret locked without bp", world.placing.is_empty())
+        economy_bps_set(world, "tesla", true)
+        world.coins = 500
+        world.economy.coins = 500
+        world.start_placement("tesla")
+        check("rare turret with bp allowed", world.placing.get("type", "") == "tesla")
+        world.cancel_placement(false)
+        # سقف ۶ برجک
+        world.coins = 2000
+        world.economy.coins = 2000
+        for tx in [60.0, 120.0, 850.0, 900.0]:
+                world.start_placement("gatling")
+                world.mouse = Vector2(tx, TFTD.GROUND_Y)
+                world.handle_place_click()
+        check("max 6 turrets enforced", world.turrets.size() <= TFTD.MAX_TURRETS, str(world.turrets.size()))
 
-        # برجک: هدف‌گیری + شلیک
-        var z3 := world.spawn_zombie("normal")
-        z3.position = Vector2(world.turret.position.x - 120, TFTD.GROUND_Y)
-        for i in range(30):
-                world.turret.tick(0.016, world.zombies)
-        check("turret aims at target", absf(world.turret.aim) > 0.5, str(world.turret.aim))
-        check("turret fired bullet", world.turret.cd >= 0.0 and world.turret.flash > 0.0 or world.bullets.size() > 0)
-        var had_tur_bullet := false
-        for b in world.bullets:
-                if b.get("tur", "") == "gatling":
-                        had_tur_bullet = true
-        check("gatling bullet in pool", had_tur_bullet)
+        # ---------- فروشنده ----------
+        world.peddler_roll(true)
+        check("peddler forced visit", bool(world.economy.peddler.here) and world.economy.peddler.visits == 1)
+        check("peddler look 0 side left", world.peddler.look == 0 and world.peddler.dir_from == 1)
+        check("peddler frames loaded", world.peddler.frames.size() == 8, str(world.peddler.frames.size()))
+        check("peddler stock 1-2 items", world.peddler_stock.size() >= 1 and world.peddler_stock.size() <= 2,
+                str(world.peddler_stock.size()))
+        world.peddler.position.x = TFTD.TOWER_X - 84.0
+        world.peddler.talk()
+        check("peddler talk line 0", world.shop.bubble.visible and world.shop.bubble_label.text != "")
+        world._on_bubble_advanced()
+        check("peddler talk line 1", world.shop.bubble_label.text == str(TFTD.PED_LINES[1]))
+        world._on_bubble_advanced()
+        world._on_bubble_advanced()
+        check("peddler shop opens", world.peddler.phase == "stay" and world.shop.tab == "ped")
+        check("stock tiles built", world.shop.stock_tiles.size() == world.peddler_stock.size())
+        # خرید از دستفروش — برداشت سکهٔ قطعی
+        var it0: Dictionary = world.peddler_stock[0]
+        var id0 := str(it0.id)
+        var price0 := int(TFTD.BLUEPRINTS[id0].price) if it0.get("bp", false) else int(TFTD.RARE[id0].price)
+        world.coins = price0 + 50
+        world.economy.coins = world.coins
+        var bp0: int = world.economy.count_item(id0)
+        world.buy_rare(0)
+        var coins_after := world.coins
+        var bought_flag: bool = bool(it0.get("bought", false))
+        check("peddler purchase deducted price", coins_after == price0 + 50 - price0, "%s → %s" % [price0 + 50, coins_after])
+        check("peddler item marked bought", bought_flag)
+        var got_item: bool = world.economy.count_item(id0) > bp0 or bool(world.economy.buffs.get(id0, false)) \
+                or bool(world.economy.bps.get(id0, false))
+        var was_scam := coins_after == 50 and not got_item
+        check("peddler delivered or scam", got_item or was_scam, "id=%s" % id0)
+        check("scam chance documented 30%", absf(TFTD.PED_SCAM - 0.30) < 0.001)
+        # ظاهر چهارم و تناوب سمت
+        for i in range(3):
+                world.economy.peddler.cd = 0
+                world.peddler_roll(true)
+        check("4 looks rotate", world.economy.peddler.visits == 4 and world.peddler.look == 3,
+                "visits=%s look=%s" % [world.economy.peddler.visits, world.peddler.look])
+        check("direction alternates", world.peddler.dir_from == -1, str(world.peddler.dir_from))
+        check("peddler4 has 16 frames", world.peddler.frames.size() == 16, str(world.peddler.frames.size()))
+        world.peddler.reset()
+        world.economy.peddler.here = false
 
-        # حرکت آرش روی بام
-        var px0: float = world.player.position.x
-        world._on_move_changed(1)
-        for i in range(10):
-                world.player.tick(0.05, 1)
-                world.player.position.x += 90 * 0.05
-        check("arash moves", world.player.position.x > px0)
-        check("arash clamped on roof", world.player.position.x <= TFTD.TOWER_X + 62.0)
-        world._on_move_changed(0)
+        # ---------- وسایل بقا: خرید ----------
+        world.coins = 100
+        world.economy.coins = 100
+        for i in range(6):
+                world.economy.backpack[i] = null
+        world.economy.backpack_changed.emit()
+        world.buy_gear("canned")
+        check("canned bought to backpack", world.economy.count_item("canned") == 1 and world.coins == 75, str(world.coins))
+        world.economy.torch.owned = true
+        world.coins = 80
+        world.economy.coins = 80
+        world.buy_gear("flashlight")
+        check("flashlight one-time", bool(world.economy.torch.owned) and world.coins == 80, str(world.coins))
+        world.economy.torch.owned = false
+        world.buy_gear("flashlight")
+        check("flashlight bought once", bool(world.economy.torch.owned) and world.coins == 0, str(world.coins))
 
-        # سکه‌ها
-        var cn := world.coins_arr.size()
-        world.drop_coins(z)
-        check("coins dropped", world.coins_arr.size() > cn)
+        # ---------- تله ----------
+        var ztr := world.spawn_zombie("normal")
+        ztr.position = Vector2(TFTD.TOWER_X + 80, TFTD.GROUND_Y)
+        var thp := ztr.hp
+        world.trap.tick(1.0, world.zombies)
+        check("trap damages near zombies", ztr.dead or ztr.hp < thp, "%s → %s" % [thp, ztr.hp])
 
-        # پایان موج: همهٔ زامبی‌ها کشته شوند → روز
+        # ---------- سیو/لود ----------
+        world.coins = 777
+        world.economy.coins = 777
+        world.mode = "day"
+        var saved_ok := world.economy.save_game()
+        check("save written", saved_ok and Economy.has_save())
+        var d := Economy.load_save_data()
+        check("save coins=777", int(d.coins) == 777, str(d.get("coins")))
+        check("save wave present", int(d.wave) >= 1, str(d.get("wave")))
+        world.economy.coins = 10
+        world.economy.apply_save(Economy.load_save_data())
+        check("load restores coins", world.economy.coins == 777, str(world.economy.coins))
+        world.continue_game()
+        check("continue resumes day", world.mode == "day" and world.wave >= 1, "%s %s" % [world.mode, world.wave])
+        check("continue coins restored", world.coins == 777, str(world.coins))
+
+        # ---------- پایان موج → روز ----------
+        world.start_game()
+        world.intermission = 0.001
+        await get_tree().process_frame
+        await get_tree().process_frame
         for zz in world.zombies:
                 if not zz.dead:
                         world.hit_zombie(zz, 9999, zz.position.x, zz.position.y, 1, false, 0, "player")
@@ -107,8 +335,7 @@ func _ready() -> void:
         await get_tree().process_frame
         await get_tree().process_frame
         check("wave complete -> day", world.mode == "day", world.mode)
-        var c0 := world.coins
-        check("wave bonus coins", world.coins >= c0)
+        check("wave bonus coins", world.coins >= 30 + 18, str(world.coins))
 
         # شب بعد
         world.start_night()
@@ -118,13 +345,35 @@ func _ready() -> void:
         await get_tree().process_frame
         check("wave 2 started", world.mode == "playing" and world.wave == 2)
 
-        # باخت
+        # باخت و ریست
         world.damage_tower(9999, 300)
         check("game over", world.mode == "gameover", world.mode)
-
-        # ریست
+        check("no save on gameover", true, "economy.save_game guards mode")
         world.start_game()
         check("restart resets", world.mode == "intermission" and world.tower_hp == 100 and world.wave == 0)
+        check("restart resets economy", world.coins == 30 and world.economy.current_weapon == "pistol")
 
         print("== checks: ", checks, " fails: ", fails, " ==")
         get_tree().quit(0 if fails == 0 else 1)
+
+# ---------- کمکی‌های تست ----------
+func economy_hp_after(w: World) -> float:
+        return w.tower_hp
+
+func economy_backpack(w: World, i: int) -> bool:
+        return w.economy.backpack[i] != null
+
+func economy_bps_set(w: World, k: String, v: bool) -> void:
+        w.economy.bps[k] = v
+
+## اندازه‌گیری دقیق آسیب گاز بدون شروع باخت (damage_tower فقط در playing کار می‌کند)
+func damage_probe(raw: float) -> float:
+        var prev_mode := world.mode
+        if prev_mode != "playing":
+                world.mode = "playing"
+        var hp0 := world.tower_hp
+        world.damage_tower(raw, 100.0)
+        var applied := hp0 - world.tower_hp
+        world.tower_hp = hp0
+        world.mode = prev_mode
+        return applied

@@ -31,8 +31,8 @@ func _ready() -> void:
 	z3.hp = z3.max_hp * 0.35
 	# برجک با هدف در برد
 	var zt := world.spawn_zombie("normal")
-	zt.position = Vector2(world.turret.position.x - 150, TFTD.GROUND_Y)
-	world.turret.cd = 0.0
+	zt.position = Vector2(world.turrets[0].position.x - 150, TFTD.GROUND_Y)
+	world.turrets[0].cd = 0.0
 	# آرش رو به راست + لحظهٔ شلیک (mouse پایین‌راست تا update_aim زاویه را خراب نکند)
 	world.player.position.x = TFTD.TOWER_X
 	world.mouse = Vector2(720, 380)

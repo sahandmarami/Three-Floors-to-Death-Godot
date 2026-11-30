@@ -3,7 +3,7 @@ extends Node2D
 ## آرش — شخصیت بازیکن با اسپرایت‌های کاربر: دقیقاً ۶ فریم Walk موجود (بدون فریم جدید).
 ## ایستادن = فریم ثابت sprite_001 (طبق قاعدهٔ کاربر: Idle تولید نمی‌شود).
 ## اسپرایت رو به راست است؛ با جهت هدف‌گیری آینه می‌شود.
-## اسلحهٔ کلت با همان هندسهٔ مرجع (خط ۴۳۳۲) می‌چرخد و شلیک/لگد/شعلهٔ دهانه دارد.
+## فاز ۲: اسلحه بر اساس سلاحِ در دست رسم می‌شود (کلت/شاتگان/مسلسل — هندسهٔ مرجع خط ۴۳۳۲).
 
 var frames: Array[Texture2D] = []
 var sprite: Sprite2D
@@ -12,6 +12,8 @@ var aim_angle := -PI / 2
 var recoil := 0.0
 var fire_flash := 0.0
 var rapid_left := 0.0
+var weapon_id := "pistol"          # سلاح در دست ( توسط World تنظیم می‌شود)
+var gold_ammo := false             # فشنگ‌های طلایی فعال؟
 var moving := false
 var walk_t := 0.0
 var dayness := 0.0
@@ -24,6 +26,13 @@ class Gun extends Node2D:
                 if p == null:
                         return
                 var OUT := Color(0.031, 0.047, 0.078, 0.55)
+                var wid := "pistol"
+                var barrel := 18.0
+                if p.get_parent() != null and "economy" in p.get_parent():
+                        var w: Node = p.get_parent()
+                        if w.economy != null:
+                                wid = w.economy.current_weapon
+                barrel = float(TFTD.WEAPONS[wid].barrel)
                 # تبدیل: بام → زانوی اسلحه (0,-17) → چرخش به سمت هدف → لگد
                 var M := Gfx.mtx(Vector2(0, -17), 0) * Gfx.mtx(Vector2.ZERO, p.aim_angle) * Gfx.mtx(Vector2(-p.recoil * 3, 0), 0)
                 draw_set_transform_matrix(M)
@@ -31,14 +40,32 @@ class Gun extends Node2D:
                 draw_line(Vector2(-1, -4.6), Vector2(4.5, 1.2), OUT, 5.2, true)
                 draw_line(Vector2(-1, -4.6), Vector2(4.5, 1.2), Color(0.239, 0.427, 0.71), 3.8, true)
                 draw_circle(Vector2(4.8, 1.4), 2, Color(0.941, 0.769, 0.604))
-                # بدنهٔ کلت (خط ۴۳۳۲)
-                draw_rect(Rect2(-4, -2.5, 9, 5), Color("#2b2f38"))
-                draw_rect(Rect2(5, -2, 13, 4), Color("#454b57"))
-                draw_rect(Rect2(-4.6, -0.8, 2.2, 2), Color("#c9a24e"))
+                if wid == "pistol":
+                        # بدنهٔ کلت (خط ۴۳۳۲)
+                        draw_rect(Rect2(-4, -2.5, 9, 5), Color("#2b2f38"))
+                        draw_rect(Rect2(5, -2, 13, 4), Color("#454b57"))
+                        draw_rect(Rect2(-4.6, -0.8, 2.2, 2), Color("#c9a24e"))
+                elif wid == "shotgun":
+                        # شاتگان: قنداق چوبی + لولهٔ بلند + پمپ
+                        draw_rect(Rect2(-5, -2.5, 11, 5), Color("#4a3b28"))
+                        draw_rect(Rect2(6, -2.2, barrel - 6, 4.4), Color("#3d444f"))
+                        draw_rect(Rect2(9, 1.6, 8, 2.2), Color("#6e5138"))
+                        draw_rect(Rect2(-5.6, -0.8, 2.4, 2), Color("#c9a24e"))
+                else:
+                        # مسلسل: بدنهٔ سنگین + خشاب جعبه‌ای + لولهٔ بلند
+                        draw_rect(Rect2(-5, -3, 11, 6), Color("#2b2f38"))
+                        draw_rect(Rect2(6, -2.4, barrel - 6, 4.8), Color("#454b57"))
+                        draw_rect(Rect2(0, 2.6, 7, 5), Color("#3a4150"))
+                        draw_rect(Rect2(barrel - 4, -2.8, 4, 5.6), Color("#20262b"))
+                        draw_rect(Rect2(-5.6, -0.8, 2.4, 2), Color("#c9a24e"))
                 # شعلهٔ دهانه
                 if p.fire_flash > 0:
                         var a := p.fire_flash / 0.07
-                        draw_circle(Vector2(18 + 12, 0), 5.0 * (0.6 + 0.4 * a), Color(1, 0.941, 0.667, a))
+                        var fx := barrel + 6
+                        var fc := Color(1, 0.941, 0.667, a)
+                        if p.gold_ammo:
+                                fc = Color(1, 0.86, 0.4, a)
+                        draw_circle(Vector2(fx, 0), 5.0 * (0.6 + 0.4 * a), fc)
                 draw_set_transform_matrix(Transform2D())
 
 func _ready() -> void:
@@ -82,4 +109,7 @@ func _draw() -> void:
         # حلقهٔ شلیک سریع (خط ۴۲۴۴)
         if rapid_left > 0:
                 var a := 0.4 + 0.3 * sin(anim_time * 10)
-                Gfx.ellipse_stroke(self, 0, 1, 14, 5, Color(1, 0.847, 0.451, a), 2)
+                var ring := Color(1, 0.847, 0.451, a)
+                if gold_ammo:
+                        ring = Color(1, 0.86, 0.4, a)
+                Gfx.ellipse_stroke(self, 0, 1, 14, 5, ring, 2)
