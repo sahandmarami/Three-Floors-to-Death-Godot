@@ -28,17 +28,17 @@ var root: Control
 var panel: PanelContainer
 var head_btn: Button
 var head_chev: UiKit.Glyph
-var night_btn: Button
+var night_btn: UiKit.TexBtn
 var tabs_box: GridContainer
 var grid: GridContainer
 var scroll: ScrollContainer
 var status_label: Label
 var tiles := {}                 # kind → Button (کاشی‌های فروشگاه)
-var stock_tiles: Array = []     # کالاهای دستفروش در پنل ({btn, ...})
-var ped_rows: Array = []        # ردیف‌های دیالوگ دستفروش
+var ped_rows: Array = []        # کارت‌های کالای دیالوگ دستفروش (v0.2.4)
 var tab := "up"
 var collapsed := true
 var _was_night := false
+var _ped_coins_sync := -1       # آخرین سکه‌های دیده‌شده در دیالوگ فروشنده — برای تازه‌سازی دکمهٔ خرید
 
 # حباب گفتگوی فروشنده
 var bubble: PanelContainer
@@ -55,6 +55,7 @@ var ped_dialog: Control
 var ped_panel: PanelContainer
 var ped_face: TextureRect
 var ped_stock_box: VBoxContainer
+var ped_scroll: ScrollContainer      # v0.2.4 — ارتفاع متناسب کارت‌ها
 
 # پیل بازگشایی دستفروش (شیار ۲ ستون چپ مرجع)
 var ped_reopen: Button
@@ -207,38 +208,16 @@ func _build_panel() -> void:
         head_btn.pressed.connect(toggle_panel)
         v.add_child(head_btn)
 
-        # دکمهٔ آیکونی «ماه» — دکمهٔ شناور پایین-راست (بخش ۵ v0.2.2):
-        # نوشتهٔ بزرگ «شب شود» حذف شد؛ آیکون واضح ماه + ابزارک قابل‌لمس، بدون متن دائمی
-        night_btn = Button.new()
-        night_btn.name = "BpNight"
-        night_btn.text = ""
-        night_btn.focus_mode = Control.FOCUS_NONE
-        night_btn.custom_minimum_size = Vector2(54, 54)
-        var nsb := StyleBoxFlat.new()
-        nsb.bg_color = UiKit.NIGHT_A.lerp(UiKit.NIGHT_B, 0.5)
-        nsb.set_corner_radius_all(27)
-        nsb.shadow_color = Color(0.94, 0.71, 0.24, 0.4)
-        nsb.shadow_size = 10
-        night_btn.add_theme_stylebox_override("normal", nsb)
-        var nh := nsb.duplicate()
-        nh.bg_color = UiKit.NIGHT_A.lightened(0.08)
-        night_btn.add_theme_stylebox_override("hover", nh)
-        var np := nsb.duplicate()
-        np.bg_color = UiKit.NIGHT_B.darkened(0.08)
-        night_btn.add_theme_stylebox_override("pressed", np)
-        var nv := CenterContainer.new()
-        nv.set_anchors_preset(Control.PRESET_FULL_RECT)
-        nv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        nv.add_child(_glyph("moon", 24, UiKit.INK, 1.15))
-        night_btn.add_child(nv)
+## دکمهٔ آیکونی «ماه» — v0.2.4: آیکون مربعی «شب» از شیت کاربر (بدون بازطراحی)
+        night_btn = UiKit.icon_tex_button("icon_night.png", 56, "BpNight")
         night_btn.tooltip_text = "شب شود — شروع موج بعد"
-        night_btn.pressed.connect(func() -> void: night_requested.emit())
         night_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
         night_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
         night_btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
         night_btn.offset_right = -14
         night_btn.offset_bottom = -14
         night_btn.visible = false
+        night_btn.pressed.connect(func() -> void: night_requested.emit())
         root.add_child(night_btn)
 
         # بدنهٔ بازشو: تب‌ها + کاشی‌ها + خط وضعیت
@@ -250,7 +229,7 @@ func _build_panel() -> void:
         tabs_box = GridContainer.new()
         tabs_box.name = "BpTabs"
         tabs_box.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        tabs_box.columns = 5
+        tabs_box.columns = 4                   # v0.2.4 — تب دستفروش حذف شد (فقط پنجرهٔ خودش)
         tabs_box.add_theme_constant_override("h_separation", 3)
         tabs_box.add_theme_constant_override("v_separation", 3)
         var tabs_pad := MarginContainer.new()
@@ -269,8 +248,8 @@ func _build_panel() -> void:
         scroll = ScrollContainer.new()
         scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
         scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-        # v0.2.3 بخش ۲ — عرض پنل ≈ ۴۰٪ صفحه (۳۸۴px)؛ ارتفاع با _fit_scroll متناسب کالاها
-        scroll.custom_minimum_size = Vector2(372, 0)
+        # v0.2.4 بخش ۵ — پنل کوچک‌تر: ۳۴۰px (۳۵٪ صفحه)؛ برج و شخصیت‌ها در پس‌زمینه دیده می‌شوند
+        scroll.custom_minimum_size = Vector2(328, 0)
         var scroll_pad := MarginContainer.new()
         scroll_pad.add_theme_constant_override("margin_left", 6)
         scroll_pad.add_theme_constant_override("margin_right", 6)
@@ -280,7 +259,7 @@ func _build_panel() -> void:
         body.add_child(scroll_pad)
         grid = GridContainer.new()
         grid.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        grid.columns = 3                       # v0.2.3 — ۳ ستونِ هم‌اندازه در عرض ۳۸۴
+        grid.columns = 2                       # v0.2.4 — ۲ ستون کارتِ بزرگ‌ترِ هم‌اندازه
         grid.add_theme_constant_override("h_separation", 6)
         grid.add_theme_constant_override("v_separation", 6)
         grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -325,7 +304,7 @@ func _tab_button(txt: String) -> Button:
         return b
 
 ## حالت جمع‌شده: فقط سربرگ به‌صورت قرص (CSS: #buildPanel.collapsed)
-## v0.2.3 بخش ۲ — عرض باز ≈ ۴۰٪ عرض صفحه (۳۸۴px در فضای ۹۶۰)
+## v0.2.4 بخش ۵ — عرض باز ۳۴۰px؛ سقف ارتفاع کاشی‌ها = دو ردیف، بقیه با اسکرول
 func _apply_collapsed() -> void:
         var body: VBoxContainer = null
         if panel.has_node("PV/Body"):
@@ -334,7 +313,7 @@ func _apply_collapsed() -> void:
                 body.visible = not collapsed
         head_chev.kind = "chev_up" if collapsed else "chev_down"
         head_chev.queue_redraw()
-        panel.custom_minimum_size.x = 170 if collapsed else 384
+        panel.custom_minimum_size.x = 170 if collapsed else 340
 
 func toggle_panel() -> void:
         collapsed = not collapsed
@@ -346,8 +325,6 @@ func open_panel(for_tab: String) -> void:
                 ped_dialog.visible = false
         if for_tab != "":
                 tab = for_tab
-        elif not bool(world.economy.peddler.here) and tab == "ped":
-                tab = "up"
         collapsed = false
         _apply_collapsed()
         panel.visible = true
@@ -378,8 +355,6 @@ func show_status(txt: String) -> void:
         status_label.visible = txt != ""
 
 func _on_tab(id: String) -> void:
-        if id == "ped" and not bool(world.economy.peddler.here):
-                return
         tab = id
         refresh()
 
@@ -424,24 +399,30 @@ func refresh_backpack() -> void:
         pass  # جایگزین شده با پنجرهٔ کوله‌پشتی — بدون نوشتهٔ دائمی پایین صفحه
 
 
-# ================= دیالوگ دستفروش (peddlerPanel مرجع — کارت مرکزی بنفش) =================
+# ================= دیالوگ دستفروش — بازطراحی کامل v0.2.4 (بخش ۳ درخواست) =================
+## چیدمان جمع‌وجورِ سمت راست:
+##   سربرگ: تصویر فروشنده در قاب مشخص + نام فروشنده + دکمهٔ بستن (آیکون شیت)
+##   کارت هر کالا: تصویر کالا دقیقاً وسط + نام + توضیحات خوانا + قیمت مشخص +
+##                 دکمهٔ «خرید» تصویری داخل محدودهٔ کارت (نه نوار جدا) +
+##                 پیام وضعیت (خریداری شد / سکهٔ کافی نداری / کوله پر است)
+## پنجره بخش زیادی از برج و شخصیت‌ها را نمی‌پوشاند (۳۳۰px، لبهٔ راست).
 func _build_ped_dialog() -> void:
         ped_dialog = Control.new()
         ped_dialog.name = "PeddlerBox"
         ped_dialog.set_anchors_preset(Control.PRESET_FULL_RECT)
-        ped_dialog.mouse_filter = Control.MOUSE_FILTER_STOP
+        ped_dialog.mouse_filter = Control.MOUSE_FILTER_PASS
         ped_dialog.visible = false
         var dim := ColorRect.new()
         dim.color = UiKit.PED_DIM
         dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-        dim.mouse_filter = Control.MOUSE_FILTER_STOP
+        dim.mouse_filter = Control.MOUSE_FILTER_PASS
         ped_dialog.add_child(dim)
         root.add_child(ped_dialog)
 
         ped_panel = PanelContainer.new()
         var sb := StyleBoxFlat.new()
         sb.bg_color = UiKit.PED_A.lerp(UiKit.PED_B, 0.4)
-        sb.set_corner_radius_all(22)
+        sb.set_corner_radius_all(20)
         sb.border_color = UiKit.PED_BORDER
         sb.set_border_width_all(1)
         sb.content_margin_left = 10
@@ -451,7 +432,6 @@ func _build_ped_dialog() -> void:
         sb.shadow_color = Color(0, 0, 0, 0.7)
         sb.shadow_size = 18
         ped_panel.add_theme_stylebox_override("panel", sb)
-        # v0.2.3 بخش ۲ — پنجرهٔ جمع‌وجور در سمت راست: فروشنده و محیط بازی دیده می‌شوند
         ped_panel.custom_minimum_size = Vector2(330, 0)
         ped_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
         ped_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -460,18 +440,18 @@ func _build_ped_dialog() -> void:
         ped_dialog.add_child(ped_panel)
 
         var v := VBoxContainer.new()
-        v.add_theme_constant_override("separation", 4)
+        v.add_theme_constant_override("separation", 6)
         ped_panel.add_child(v)
 
-        # سربرگ: RTL مثل مرجع — چهرهٔ دایره‌ای راست، نام وسط، X دایره‌ای چپ
+        # ---------- سربرگ: قاب تصویر + نام فروشنده + بستن ----------
         var head := HBoxContainer.new()
         head.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        head.add_theme_constant_override("separation", 8)
+        head.add_theme_constant_override("separation", 9)
         v.add_child(head)
         var face_frame := PanelContainer.new()
         var fsb := StyleBoxFlat.new()
         fsb.bg_color = Color("#0a0818")
-        fsb.set_corner_radius_all(32)
+        fsb.set_corner_radius_all(14)
         fsb.border_color = Color("#4a3a6a")
         fsb.set_border_width_all(2)
         fsb.content_margin_left = 3
@@ -479,68 +459,42 @@ func _build_ped_dialog() -> void:
         fsb.content_margin_top = 3
         fsb.content_margin_bottom = 3
         face_frame.add_theme_stylebox_override("panel", fsb)
-        face_frame.custom_minimum_size = Vector2(64, 64)
+        face_frame.custom_minimum_size = Vector2(66, 66)
         ped_face = TextureRect.new()
         ped_face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
         ped_face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         ped_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
         face_frame.add_child(ped_face)
         head.add_child(face_frame)
-        var title := _rtl(_label("دستفروشِ\nمرموز", 15, Color("#e4d9ff"), font_bold))
-        title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-        head.add_child(title)
-        var close_b := _button("", 15, Color(0, 0, 0, 0.35), Color("#d8c9ff"))
-        close_b.custom_minimum_size = Vector2(40, 40)
-        var csb2 := StyleBoxFlat.new()
-        csb2.bg_color = Color(0, 0, 0, 0.35)
-        csb2.set_corner_radius_all(20)
-        csb2.border_color = Color("#4a3a6a")
-        csb2.set_border_width_all(1)
-        close_b.add_theme_stylebox_override("normal", csb2)
-        var chb := csb2.duplicate()
-        chb.border_color = UiKit.GOLD
-        close_b.add_theme_stylebox_override("hover", chb)
-        var cg_wrap2 := CenterContainer.new()
-        cg_wrap2.set_anchors_preset(Control.PRESET_FULL_RECT)
-        cg_wrap2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        cg_wrap2.add_child(_glyph("close", 15, Color("#d8c9ff")))
-        close_b.add_child(cg_wrap2)
+
+        var ped_titles := VBoxContainer.new()
+        ped_titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        ped_titles.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        ped_titles.add_theme_constant_override("separation", 1)
+        head.add_child(ped_titles)
+        var title := _rtl(_label("دستفروشِ مرموز", 16, Color("#e4d9ff"), font_black))
+        ped_titles.add_child(title)
+        var ped_name := _rtl(_label("...", 12, Color("#cbbfa8"), font_semi))
+        ped_name.name = "PedName"
+        ped_titles.add_child(ped_name)
+
+        var close_b := UiKit.icon_tex_button("icon_close.png", 42, "PedClose")
+        close_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         close_b.pressed.connect(close_ped_dialog)
         head.add_child(close_b)
 
-        var note := _rtl(_label("«فقط امروز اینجام...»", 12, Color("#cbbfa8"), font_med))
-        note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-        v.add_child(note)
-
+        # ---------- کارت‌های کالا — با اسکرول در صورت نیاز ----------
+        ped_scroll = ScrollContainer.new()
+        ped_scroll.name = "PedScroll"
+        ped_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+        ped_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+        v.add_child(ped_scroll)
         ped_stock_box = VBoxContainer.new()
         ped_stock_box.add_theme_constant_override("separation", 7)
-        v.add_child(ped_stock_box)
+        ped_scroll.add_child(ped_stock_box)
 
-## ردیف کالای دستفروش (pd-item — چیدمان ستونی خوانا)
-func _make_ped_row(i: int) -> Button:
-        var b := Button.new()
-        b.text = ""
-        b.focus_mode = Control.FOCUS_NONE
-        b.text_direction = Control.TEXT_DIRECTION_RTL
-        var sb := StyleBoxFlat.new()
-        sb.bg_color = UiKit.PED_ITEM_A.lerp(UiKit.PED_ITEM_B, 0.4)
-        sb.set_corner_radius_all(10)
-        sb.border_color = UiKit.PED_ITEM_BORDER
-        sb.set_border_width_all(1)
-        sb.content_margin_left = 9
-        sb.content_margin_right = 9
-        sb.content_margin_top = 7
-        sb.content_margin_bottom = 7
-        b.add_theme_stylebox_override("normal", sb)
-        var h := sb.duplicate()
-        h.border_color = UiKit.GOLD
-        b.add_theme_stylebox_override("hover", h)
-        var p := sb.duplicate()
-        p.bg_color = sb.bg_color.darkened(0.12)
-        b.add_theme_stylebox_override("pressed", p)
-        b.add_theme_stylebox_override("disabled", sb)
-
+## کارت کالای دستفروش — خرید فقط از دکمهٔ تصویری داخل کارت
+func _make_ped_card(i: int) -> PanelContainer:
         var it: Dictionary = world.peddler_stock[i]
         var id := str(it.id)
         var def: Dictionary = TFTD.BLUEPRINTS[id] if it.get("bp", false) else TFTD.RARE[id]
@@ -549,83 +503,113 @@ func _make_ped_row(i: int) -> Button:
         if tex_path == "":
                 vec = ("bp" + id) if it.get("bp", false) else id
 
-        var hh := HBoxContainer.new()
-        hh.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        hh.set_anchors_preset(Control.PRESET_FULL_RECT)
-        hh.offset_left = 9
-        hh.offset_right = -9
-        hh.offset_top = 7
-        hh.offset_bottom = -7
-        hh.add_theme_constant_override("separation", 9)
-        hh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        var card := PanelContainer.new()
+        var sb := StyleBoxFlat.new()
+        sb.bg_color = UiKit.PED_ITEM_A.lerp(UiKit.PED_ITEM_B, 0.4)
+        sb.set_corner_radius_all(12)
+        sb.border_color = UiKit.PED_ITEM_BORDER
+        sb.set_border_width_all(1)
+        sb.content_margin_left = 10
+        sb.content_margin_right = 10
+        sb.content_margin_top = 9
+        sb.content_margin_bottom = 9
+        card.add_theme_stylebox_override("panel", sb)
 
-        # آیکون کالا
-        var holder := Control.new()
-        holder.custom_minimum_size = Vector2(46, 46)
-        holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        var cv := VBoxContainer.new()
+        cv.add_theme_constant_override("separation", 4)
+        cv.alignment = BoxContainer.ALIGNMENT_CENTER
+        card.add_child(cv)
+
+        # تصویر کالا — دقیقاً وسط کارت
+        var ic_holder := CenterContainer.new()
+        ic_holder.custom_minimum_size = Vector2(0, 56)
+        ic_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        cv.add_child(ic_holder)
         if tex_path != "":
                 var ic := TextureRect.new()
                 ic.texture = _tex(tex_path)
                 ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
                 ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-                ic.set_anchors_preset(Control.PRESET_FULL_RECT)
+                ic.custom_minimum_size = Vector2(56, 56)
                 ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-                holder.add_child(ic)
+                ic_holder.add_child(ic)
         else:
                 var vi := VecIcon.new()
                 vi.kind = vec
-                vi.set_anchors_preset(Control.PRESET_FULL_RECT)
+                vi.custom_minimum_size = Vector2(56, 56)
                 vi.mouse_filter = Control.MOUSE_FILTER_IGNORE
-                holder.add_child(vi)
-        hh.add_child(holder)
+                ic_holder.add_child(vi)
 
-        # نام + توضیح + قرص قیمت
-        var info := VBoxContainer.new()
-        info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        info.add_theme_constant_override("separation", 2)
-        info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        var nm := _rtl(_label(str(def.name), 12, Color(str(def.color)) if def.has("color") else Color("#eef1fa"), font_bold))
-        nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-        info.add_child(nm)
-        var sub := _rtl(_label(str(def.get("desc", "")), 10, Color("#bcb1e0"), font_med))
-        sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-        sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-        info.add_child(sub)
-        var price_row := HBoxContainer.new()
-        price_row.add_theme_constant_override("separation", 0)
-        var pill := UiKit.cap_pill()
-        var pl := _rtl(_label("", 11, UiKit.GOLD, font_bold))
-        pl.name = "price"
-        pill.add_child(pl)
-        var pr := MarginContainer.new()
-        pr.add_theme_constant_override("margin_top", 5)
-        pr.add_child(pill)
-        price_row.add_child(pr)
-        price_row.alignment = BoxContainer.ALIGNMENT_END  # قرص قیمت پایین-چپ ردیف (RTL: END=چپ)
-        info.add_child(price_row)
-        hh.add_child(info)
+        # نام کالا
+        var nm := _rtl(_label(str(def.name), 13, Color(str(def.color)) if def.has("color") else Color("#eef1fa"), font_bold))
+        nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        cv.add_child(nm)
 
-        # نشان «تازه!» برای نقشهٔ ساخت (pd-bp مرجع)
+        # نشان «تازه!» برای نقشهٔ ساخت
         if it.get("bp", false):
+                var badge_row := HBoxContainer.new()
+                badge_row.alignment = BoxContainer.ALIGNMENT_CENTER
                 var new_b := PanelContainer.new()
                 var nsb := StyleBoxFlat.new()
                 nsb.bg_color = Color("#7be389")
                 nsb.set_corner_radius_all(5)
-                nsb.content_margin_left = 4
-                nsb.content_margin_right = 4
+                nsb.content_margin_left = 5
+                nsb.content_margin_right = 5
                 nsb.content_margin_top = 0
                 nsb.content_margin_bottom = 1
                 new_b.add_theme_stylebox_override("panel", nsb)
-                new_b.add_child(_rtl(_label("تازه!", 8, Color("#0d2a12"), font_bold)))
-                info.add_child(new_b)
+                new_b.add_child(_rtl(_label("نقشهٔ ساخت — تازه!", 9, Color("#0d2a12"), font_bold)))
+                badge_row.add_child(new_b)
+                cv.add_child(badge_row)
 
-        b.add_child(hh)
-        b.custom_minimum_size = Vector2(0, 72)
-        b.pressed.connect(func() -> void: peddler_buy_requested.emit(i))
-        b.set_meta("price_label", pl)
-        b.set_meta("def", def)
-        b.set_meta("idx", i)
-        return b
+        # توضیحات خوانا
+        var desc := _rtl(_label(str(def.get("desc", "")), 11, Color("#c9bfe8"), font_med))
+        desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        desc.custom_minimum_size.x = 280
+        cv.add_child(desc)
+
+        # قیمت مشخص — قرص طلایی با سکه
+        var price_row := HBoxContainer.new()
+        price_row.alignment = BoxContainer.ALIGNMENT_CENTER
+        var pill := UiKit.cap_pill()
+        var pw := HBoxContainer.new()
+        pw.add_theme_constant_override("separation", 5)
+        pw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        var coin_dot := UiKit.Glyph.new()
+        coin_dot.kind = "coin"
+        coin_dot.col = Color.WHITE
+        coin_dot.custom_minimum_size = Vector2(13, 13)
+        coin_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        pw.add_child(coin_dot)
+        var pl := _rtl(_label("", 13, UiKit.GOLD, font_bold))
+        pl.name = "price"
+        pw.add_child(pl)
+        pill.add_child(pw)
+        price_row.add_child(pill)
+        cv.add_child(price_row)
+
+        # دکمهٔ خرید تصویری — داخل محدودهٔ کارت، وسط‌چین
+        var buy_row := HBoxContainer.new()
+        buy_row.alignment = BoxContainer.ALIGNMENT_CENTER
+        var buy := UiKit.tex_button("btn_buy.png", 44, "PedBuy" + str(i))
+        buy.pressed.connect(func() -> void: peddler_buy_requested.emit(i))
+        buy_row.add_child(buy)
+        cv.add_child(buy_row)
+
+        # پیام وضعیت (غیرفعالی/خریداری‌شده)
+        var st_lbl := _rtl(_label("", 10.5, Color("#ffb9a8"), font_semi))
+        st_lbl.name = "status"
+        st_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        st_lbl.custom_minimum_size.y = 14
+        cv.add_child(st_lbl)
+
+        card.set_meta("price_label", pl)
+        card.set_meta("buy_btn", buy)
+        card.set_meta("status", st_lbl)
+        card.set_meta("def", def)
+        card.set_meta("idx", i)
+        return card
 
 func open_ped_dialog() -> void:
         if world == null or world.peddler_stock.is_empty():
@@ -634,22 +618,48 @@ func open_ped_dialog() -> void:
         collapsed = true
         _apply_collapsed()
         panel.visible = false
-        tab = "ped"
         for c in ped_stock_box.get_children():
                 ped_stock_box.remove_child(c)
                 c.queue_free()
         ped_rows = []
         for i in range(world.peddler_stock.size()):
-                var row := _make_ped_row(i)
-                ped_stock_box.add_child(row)
-                ped_rows.append(row)
+                var card := _make_ped_card(i)
+                ped_stock_box.add_child(card)
+                ped_rows.append(card)
         _refresh_ped_rows()
-        # چهرهٔ فروشنده از اسپرایت‌های موجود کاربر
+        # نام و چهرهٔ فروشنده از اسپرایت‌های موجود کاربر
         if world.peddler != null and world.peddler.frames.size() > 0:
                 ped_face.texture = world.peddler.frames[0]
+        _set_ped_name(world.peddler.look_name() if world.peddler != null else "...")
+        _ped_coins_sync = int(world.coins)
+        _fit_ped_scroll()
         ped_dialog.visible = true
-        # کاشی‌های تب «دستفروش» پنل هم همگام می‌مانند (خرید از هر دو مسیر)
-        refresh()
+
+## ارتفاع ناحیهٔ کارت‌ها متناسب محتوا — تا دو کارت کامل؛ بیشتر از آن با اسکرول
+func _fit_ped_scroll() -> void:
+        await get_tree().process_frame
+        if ped_scroll == null or not is_instance_valid(ped_scroll):
+                return
+        var total := 0.0
+        var n := 0
+        for c in ped_stock_box.get_children():
+                total += c.get_combined_minimum_size().y
+                n += 1
+        total += maxf(0, n - 1) * 7.0
+        ped_scroll.custom_minimum_size.y = clampf(total, 90.0, 352.0)
+
+## یافتن برچسب نام سربرگ و تنظیم نام ظاهر فروشنده
+func _set_ped_name(nm: String) -> void:
+        var v := ped_panel.get_child(0) if ped_panel.get_child_count() > 0 else null
+        if v == null:
+                return
+        var head := v.get_child(0) if v.get_child_count() > 0 else null
+        if head == null or head.get_child_count() < 2:
+                return
+        var titles := head.get_child(1)
+        for t in titles.get_children():
+                if t.name == "PedName":
+                        t.text = nm
 
 func close_ped_dialog() -> void:
         ped_dialog.visible = false
@@ -657,18 +667,48 @@ func close_ped_dialog() -> void:
 func ped_dialog_open() -> bool:
         return ped_dialog != null and ped_dialog.visible
 
+## تازه‌سازی کارت‌ها — قیمت/وضعیت + فعال‌بودن دکمهٔ خرید (بخش ۳ و ۴):
+##   · خریداری‌شده → غیرفعال + «خریداری شد»
+##   · سکهٔ ناکافی → غیرفعال + پیام مناسب
+##   · کالای کوله‌ای و کولهٔ پر → غیرفعال + «کوله‌پشتی پر است»
 func _refresh_ped_rows() -> void:
         for i in range(ped_rows.size()):
+                var card: PanelContainer = ped_rows[i]
                 var it: Dictionary = world.peddler_stock[i] if i < world.peddler_stock.size() else {}
                 if it.is_empty():
                         continue
-                var def: Dictionary = ped_rows[i].get_meta("def")
-                var pl: Label = ped_rows[i].get_meta("price_label")
+                var def: Dictionary = card.get_meta("def")
+                var pl: Label = card.get_meta("price_label")
+                var buy: UiKit.TexBtn = card.get_meta("buy_btn")
+                var st_lbl: Label = card.get_meta("status")
                 var bought: bool = it.get("bought", false)
-                pl.text = "خریداری شد" if bought else Gfx.fa_num(int(def.price)) + " سکه"
-                pl.add_theme_color_override("font_color", UiKit.GREEN_OK if bought else UiKit.GOLD)
-                ped_rows[i].disabled = bought
-                ped_rows[i].modulate = Color(0.6, 0.6, 0.65, 0.9) if bought else Color.WHITE
+                var price := int(def.price)
+                pl.text = Gfx.fa_num(price)
+                st_lbl.text = ""
+                var can := true
+                if bought:
+                        can = false
+                        pl.add_theme_color_override("font_color", UiKit.GREEN_OK)
+                        st_lbl.text = "این کالا خریداری شد"
+                        st_lbl.add_theme_color_override("font_color", UiKit.GREEN_OK)
+                elif int(world.coins) < price:
+                        can = false
+                        pl.add_theme_color_override("font_color", UiKit.PRICE_RED)
+                        st_lbl.text = "سکهٔ کافی نداری — قیمت: " + Gfx.fa_num(price)
+                        st_lbl.add_theme_color_override("font_color", Color("#ffb9a8"))
+                elif not it.get("bp", false) and is_consumable(str(it.id)) and not world.economy.has_free_slot():
+                        can = false
+                        st_lbl.text = "کوله‌پشتی پر است — اول جا خالی کن"
+                        st_lbl.add_theme_color_override("font_color", Color("#ffd77a"))
+                else:
+                        pl.add_theme_color_override("font_color", UiKit.GOLD)
+                buy.set_enabled(can)
+                buy.tooltip_text = "خرید " + str(def.name)
+                card.modulate = Color(0.72, 0.72, 0.76, 0.94) if bought else Color.WHITE
+
+## فقط مصرف‌شدنی‌های کوله‌ای به جای خالی نیاز دارند (نقشه/جلیقه/کلاه/طلایی نه)
+func is_consumable(id: String) -> bool:
+        return id in ["airstrike", "freezeBomb", "adrenaline", "battery", "canned", "medkit"]
 
 # ================= پیل بازگشایی دستفروش — آیکون‌محور (بخش ۵) =================
 ## نوشتهٔ دائمی «دستفروش مرموز» حذف شد — فقط آیکون کیسهٔ دایره‌ای (شیار ۳ ستون چپ مرجع)
@@ -714,45 +754,47 @@ class VecIcon extends Control:
                         return
                 draw_set_transform(Vector2(size.x / 2.0, size.y / 2.0))
                 var c := self
-                if kind == "battery":
+                # v0.2.4 — مقایسهٔ بدون حساسیت به حروف (پیشوند bp + شناسه)
+                var k := kind.to_lower()
+                if k == "battery":
                         c.draw_rect(Rect2(-11, -6, 20, 12), Color("#3a4150"))
                         c.draw_rect(Rect2(9, -3, 4, 6), Color("#7be389"))
                         c.draw_rect(Rect2(-8, -3.5, 12, 7), Color("#7be389"))
-                elif kind == "canned":
+                elif k == "canned":
                         c.draw_rect(Rect2(-9, -9, 18, 18), Color("#9aa4ae"))
                         c.draw_rect(Rect2(-9, -9, 18, 4.5), Color("#c6ced6"))
                         c.draw_rect(Rect2(-9, -3, 18, 6), Color("#e8a13c"))
                         c.draw_rect(Rect2(-9, -3, 18, 6), Color(0, 0, 0, 0.18), false, 1.0)
                         c.draw_rect(Rect2(-9, -9, 18, 18), Color("#5d6570"), false, 1.2)
-                elif kind == "tesla" or kind == "bpTesla":
+                elif k == "tesla" or k == "bptesla":
                         c.draw_rect(Rect2(-10, 2, 20, 10), Color("#2c3440"))
-                        for k in range(4):
-                                c.draw_line(Vector2(-7, -k * 3), Vector2(7, -k * 3), Color("#b0793c"), 2.0, true)
+                        for k2 in range(4):
+                                c.draw_line(Vector2(-7, -k2 * 3), Vector2(7, -k2 * 3), Color("#b0793c"), 2.0, true)
                         c.draw_circle(Vector2.ZERO, 7, Color(0.753, 0.302, 1.0, 0.4))
                         c.draw_circle(Vector2.ZERO, 4.5, Color("#c04dff"))
                         c.draw_circle(Vector2.ZERO, 2, Color("#e8c3ff"))
-                elif kind == "missile" or kind == "bpMissile":
+                elif k == "missile" or k == "bpmissile":
                         c.draw_rect(Rect2(-9, 4, 18, 8), Color("#3a4150"))
                         c.draw_set_transform(Vector2(c.size.x / 2.0, c.size.y / 2.0 - 2), -0.6)
                         Gfx.rr_fill(c, -4, -8, 8, 16, 3, Color("#c9542e"))
                         c.draw_circle(Vector2(0, -8), 2.6, Color("#ffd873"))
                         Gfx.rr_fill(c, -7, 4, 4, 5, 1.5, Color("#e8b54a"))
-                elif kind == "flame" or kind == "bpFlame":
+                elif k == "flame" or k == "bpflame":
                         c.draw_rect(Rect2(-10, 2, 20, 10), Color("#6e2a22"))
                         c.draw_circle(Vector2(0, -4), 6, Color(1, 0.5, 0.15, 0.5))
                         c.draw_circle(Vector2(0, -6), 4, Color("#ffb347"))
                         c.draw_circle(Vector2(0, -8), 2.4, Color("#ffe9a8"))
                 draw_set_transform_matrix(Transform2D())
 
-# ================= کاشی فروشگاه — v0.2.3 بخش ۲: کارتِ هم‌اندازه، آیکون مرکز،
-# نام و قیمت زیر آیکون با فاصلهٔ مشخص (۳ ستون در عرض ۳۸۴)
+# ================= کاشی فروشگاه — v0.2.4 بخش ۵: کارتِ هم‌اندازه، آیکون دقیقاً مرکز،
+# نام و قیمت زیر آیکون با فاصلهٔ مشخص (۲ ستون در عرض ۳۴۰)
 func _make_tile(kind: String, tex_path: String, vec_kind: String) -> Button:
         var b := Button.new()
         b.name = "tile_" + kind
         b.text = ""
         b.focus_mode = Control.FOCUS_NONE
         b.text_direction = Control.TEXT_DIRECTION_RTL
-        b.custom_minimum_size = Vector2(116, 134)
+        b.custom_minimum_size = Vector2(154, 136)
         b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         var sb := StyleBoxFlat.new()
         sb.bg_color = UiKit.TILE_A.lerp(UiKit.TILE_B, 0.42)
@@ -878,22 +920,17 @@ func _make_tile(kind: String, tex_path: String, vec_kind: String) -> Button:
         return b
 
 # ================= منطق تب‌ها =================
+## v0.2.4 — تب «دستفروش» حذف شد: کالاهای فروشنده فقط در پنجرهٔ خودش دیده می‌شوند؛
+## هیچ کالای خریداری‌نشده‌ای از پیشنهادهای فروشنده در فروشگاه اصلی ظاهر نمی‌شود.
 func refresh() -> void:
-        # تب دستفروش فقط وقتی فروشنده اینجاست
-        tabs_box.get_node("tab_ped").visible = bool(world.economy.peddler.here)
         for t in TFTD.BP_TABS:
                 var b: Button = tabs_box.get_node("tab_" + str(t.id))
                 var on := tab == str(t.id)
                 var sb: StyleBoxFlat = b.get_theme_stylebox("normal").duplicate()
                 if on:
-                        if tab == "ped":
-                                sb.bg_color = Color("#6a52a0").lerp(Color("#4a3a72"), 0.4)
-                                sb.border_color = Color("#a98ae0")
-                                b.add_theme_color_override("font_color", Color.WHITE)
-                        else:
-                                sb.bg_color = UiKit.NIGHT_A.lerp(UiKit.NIGHT_B, 0.5)
-                                sb.border_color = UiKit.NIGHT_A
-                                b.add_theme_color_override("font_color", UiKit.INK)
+                        sb.bg_color = UiKit.NIGHT_A.lerp(UiKit.NIGHT_B, 0.5)
+                        sb.border_color = UiKit.NIGHT_A
+                        b.add_theme_color_override("font_color", UiKit.INK)
                 else:
                         sb.bg_color = UiKit.TAB_A.lerp(UiKit.TAB_B, 0.4)
                         sb.border_color = UiKit.TAB_BORDER
@@ -903,74 +940,31 @@ func refresh() -> void:
                 grid.remove_child(c)
                 c.queue_free()
         tiles.clear()
-        stock_tiles.clear()
-        if tab == "ped":
-                _build_stock_tiles()
-        else:
-                for d in TFTD.BUILD_DEFS:
-                        if str(d.tab) != tab:
-                                continue
-                        var kind := str(d.kind)
-                        var tex_path: String = str(TFTD.TILE_TEX.get(kind, ""))
-                        var vec := ""
-                        if tex_path == "":
-                                vec = kind
-                        var b := _make_tile(kind, tex_path, vec)
-                        grid.add_child(b)
-                        tiles[kind] = b
-                        b.pressed.connect(_on_tile.bind(kind))
+        for d in TFTD.BUILD_DEFS:
+                if str(d.tab) != tab:
+                        continue
+                var kind := str(d.kind)
+                var tex_path: String = str(TFTD.TILE_TEX.get(kind, ""))
+                var vec := ""
+                if tex_path == "":
+                        vec = kind
+                var b := _make_tile(kind, tex_path, vec)
+                grid.add_child(b)
+                tiles[kind] = b
+                b.pressed.connect(_on_tile.bind(kind))
         _refresh_tile_texts()
         _fit_scroll()
 
-## ارتفاع ناحیهٔ کاشی‌ها متناسب محتوا — v0.2.3: ۳ ستون؛ سقف = دو ردیف کارت،
+## ارتفاع ناحیهٔ کاشی‌ها متناسب محتوا — ۲ ستون؛ سقف = دو ردیف کارت،
 ## بقیه با اسکرول (نه بزرگ‌شدن پنل) تا برج و شخصیت‌ها دیده شوند
 func _fit_scroll() -> void:
-        var rows := int(ceil(grid.get_child_count() / 3.0))
-        scroll.custom_minimum_size.y = clampf(rows * 134.0 + maxf(0, rows - 1) * 6.0 + 8.0, 0.0, 276.0)
-
-func _build_stock_tiles() -> void:
-        var stock: Array = world.peddler_stock
-        for i in range(stock.size()):
-                var it: Dictionary = stock[i]
-                var id := str(it.id)
-                var def: Dictionary = TFTD.BLUEPRINTS[id] if it.get("bp", false) else TFTD.RARE[id]
-                var tex_path: String = str(TFTD.TILE_TEX.get(id, ""))
-                var vec := ""
-                if tex_path == "":
-                        vec = ("bp" + id) if it.get("bp", false) else id
-                var b := _make_tile(id, tex_path, vec)
-                var nm: Label = b.get_meta("name_label")
-                nm.text = str(def.name)
-                nm.add_theme_color_override("font_color", Color(str(def.color)))
-                var pr: Label = b.get_meta("price_label")
-                pr.text = ("خریداری شد" if it.get("bought", false) else Gfx.fa_num(int(def.price)))
-                pr.add_theme_color_override("font_color", UiKit.GREEN_OK if it.get("bought", false) else UiKit.GOLD)
-                grid.add_child(b)
-                var idx := i
-                b.pressed.connect(func() -> void: peddler_buy_requested.emit(idx))
-                stock_tiles.append({"btn": b, "def": def})
+        var rows := int(ceil(grid.get_child_count() / 2.0))
+        scroll.custom_minimum_size.y = clampf(rows * 136.0 + maxf(0, rows - 1) * 6.0 + 8.0, 0.0, 278.0)
 
 ## متن نام/قیمت/وضعیت همهٔ کاشی‌های فروشگاه (هم‌ارز tileStatus مرجع — خط ۲۰۰۹۲)
-## v0.2.3 — توضیح اولین کالای زبانه به‌صورت پیش‌فرض در خط وضعیت می‌ماند (خوانا روی موبایل)
+## توضیح اولین کالای زبانه به‌صورت پیش‌فرض در خط وضعیت می‌ماند (خوانا روی موبایل)
 func _refresh_tile_texts() -> void:
         var eco: Economy = world.economy
-        if tab == "ped":
-                var stock: Array = world.peddler_stock
-                for i in range(stock_tiles.size()):
-                        var it: Dictionary = stock[i] if i < stock.size() else {}
-                        if it.is_empty():
-                                continue
-                        var def: Dictionary = TFTD.BLUEPRINTS[str(it.id)] if it.get("bp", false) else TFTD.RARE[str(it.id)]
-                        var b: Button = stock_tiles[i].btn
-                        var nm: Label = b.get_meta("name_label")
-                        nm.text = str(def.name)
-                        var pr: Label = b.get_meta("price_label")
-                        var bought: bool = it.get("bought", false)
-                        pr.text = "خریداری شد" if bought else Gfx.fa_num(int(def.price))
-                        pr.add_theme_color_override("font_color", UiKit.GREEN_OK if bought else UiKit.GOLD)
-                        if i == 0:
-                                show_status(str(def.desc) if not bought else "این کالا خریداری شد — کالای بعدی را ببین")
-                return
         var touch: bool = world != null and world.hud != null and world.hud.touch_mode
         for d in TFTD.BUILD_DEFS:
                 var kind := str(d.kind)
@@ -1106,15 +1100,19 @@ func deny_tile(kind: String) -> void:
                 _deny_anim(b)
 
 func deny_stock(idx: int) -> void:
-        if idx >= 0 and idx < stock_tiles.size():
-                _deny_anim(stock_tiles[idx].btn)
+        # v0.2.4 — کارت کالای دستفروش را قرمز/لرزش می‌کند (پنل تکی برای هر کالا)
         if idx >= 0 and idx < ped_rows.size():
-                _deny_anim(ped_rows[idx])
+                _deny_anim_card(ped_rows[idx])
 
 func _deny_anim(b: Button) -> void:
         b.modulate = Color(1, 0.45, 0.4)
         var tw := create_tween()
         tw.tween_property(b, "modulate", Color(1, 1, 1), 0.5)
+
+func _deny_anim_card(card: Control) -> void:
+        card.modulate = Color(1, 0.45, 0.4)
+        var tw := create_tween()
+        tw.tween_property(card, "modulate", Color(1, 1, 1), 0.5)
 
 ## لرزش پنل هنگام کلک فروشنده (pdScam مرجع)
 func scam_shake() -> void:
@@ -1158,6 +1156,10 @@ func _process(_delta: float) -> void:
         var ped: Peddler = world.peddler
         ped_reopen.visible = (m == "day" and bool(world.economy.peddler.here)
                 and ped.phase == "stay" and not ped_dialog.visible)
+        # تازه‌سازی دکمهٔ خرید دیالوگ فروشنده وقتی سکه‌ها عوض شد (غیرفعالی به‌موقع)
+        if ped_dialog.visible and int(world.coins) != _ped_coins_sync:
+                _ped_coins_sync = int(world.coins)
+                _refresh_ped_rows()
 
 ## بستن همهٔ رابط‌های شناور (شروع دوبارهٔ بازی)
 func hide_overlays_close() -> void:

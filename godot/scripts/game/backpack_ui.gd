@@ -94,24 +94,8 @@ func _build() -> void:
         title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
         head.add_child(title)
-        var close_b := Button.new()
-        close_b.text = ""
-        close_b.focus_mode = Control.FOCUS_NONE
-        close_b.custom_minimum_size = Vector2(40, 40)
-        var csb := StyleBoxFlat.new()
-        csb.bg_color = Color(0, 0, 0, 0.35)
-        csb.set_corner_radius_all(20)
-        csb.border_color = Color("#46609e")
-        csb.set_border_width_all(1)
-        close_b.add_theme_stylebox_override("normal", csb)
-        var ch := csb.duplicate()
-        ch.border_color = UiKit.GOLD
-        close_b.add_theme_stylebox_override("hover", ch)
-        var cg_wrap := CenterContainer.new()
-        cg_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
-        cg_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        cg_wrap.add_child(UiKit.new_close(15, Color("#d8e2f5")))
-        close_b.add_child(cg_wrap)
+        # v0.2.4 — دکمهٔ بستن با آیکون مربعی شیت کاربر
+        var close_b := UiKit.icon_tex_button("icon_close.png", 40, "BackpackClose")
         close_b.pressed.connect(close_panel)
         head.add_child(close_b)
 

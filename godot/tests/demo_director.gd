@@ -1,10 +1,11 @@
 extends Node
-## کارگردان دموی v0.2.3 — فقط وقتی متغیر محیطی TFTD_DEMO تنظیم شده باشد فعال می‌شود.
+## کارگردان دموی v0.2.4 — فقط وقتی متغیر محیطی TFTD_DEMO تنظیم شده باشد فعال می‌شود.
 ## یک بازی واقعی را با مسیرهای واقعی ورودی اجرا می‌کند و همهٔ اصلاحات نسخه را نشان می‌دهد:
-##   منوی متحرک → کات‌سین سینمایی افتتاحیه (۴ صحنهٔ داستانی) → موج ۱ →
-##   گفت‌وگوی داستانی صبح (afterWave) → پیام آموزشی شب → ملاقات ۱ فروشنده (M1) →
-##   فروشگاه دستفروش → کوله‌پشتی → فروشگاه ساخت‌وساز جمع‌وجور → توقف → ماه →
-##   موج شب ۲ + شلیک دفاعی ارشان → رادیو → کات‌سین مرگ با زامبی‌های واقعی → باخت → منو.
+##   منوی تصویری جدید → کات‌سین افتتاحیه → موج ۱ → گفت‌وگوی داستانی صبح →
+##   پیام آموزشی شب → ملاقات ۱ فروشنده (M1) → پنجرهٔ جدید فروشنده (خرید داخل کارت +
+##   غیرفعالیِ بی‌پولی) → کوله‌پشتی → فروشگاه کوچک ۳۵٪ → منوی توقف تصویری → ماه →
+##   موج شب ۲ → سناریوی رادیو/فروشنده (۱: فروشنده حین رادیو ظاهر نمی‌شود؛
+##   ۲: رادیوی در صف تا پایان تعامل فروشنده) → کات‌سین مرگ → باخت → منو.
 ## برای ساخت ویدئو: با Movie Maker گودو ضبط می‌شود (صدا داخل AVI) و با ffmpeg MP4 می‌شود.
 
 var world: World
@@ -30,21 +31,23 @@ func _process(delta: float) -> void:
                         get_tree().quit(0)
 
 const STEPS := {
-        0: 5.0,      # منو با پس‌زمینهٔ متحرک
-        1: 40.0,     # کات‌سین افتتاحیه — صحنه‌های داستانی + دیالوگ صداگذاری‌شده
+        0: 5.0,      # منو با دکمه‌های تصویری جدید + پس‌زمینهٔ متحرک
+        1: 40.0,     # کات‌سین افتتاحیه — صحنه‌های داستانی
         2: 17.0,     # موج ۱ — جنگ واقعی
-        3: 7.5,      # روز + گفت‌وگوی داستانی afterWave (شب ۱)
+        3: 7.5,      # روز + گفت‌وگوی داستانی afterWave
         4: 4.5,      # پیام آموزشی شب (فقط یک‌بار)
-        5: 10.5,     # ملاقات ۱ فروشنده — شنل‌پوش + دیالوگ M1
-        6: 7.0,      # فروشگاه دستفروش + خرید واقعی
-        7: 4.5,      # پنجرهٔ کوله‌پشتی
-        8: 9.0,      # فروشگاه ساخت‌وساز جمع‌وجور (۴۰٪ عرض) + ارتقا
-        9: 4.5,      # منوی توقف
-        10: 5.5,     # آیکون ماه + شروع شب
-        11: 16.0,    # موج شب ۲ — مکث گله + شلیک دفاعی ارشان
-        12: 7.0,     # رادیو — معمای کوک بی‌سیم
-        13: 9.5,     # کات‌سین مرگ — زامبی‌های واقعی بازی
-        14: 5.0,     # صفحهٔ باخت → بازگشت به منو
+        5: 10.5,     # ملاقات ۱ فروشنده — شنل‌پوش + دیالوگ کامل M1 (سه خط)
+        6: 9.0,      # پنجرهٔ جدید فروشنده: بی‌پولی (دکمه غیرفعال) → خرید واقعی
+        7: 4.5,      # پنجرهٔ کوله‌پشتی — کالای خریداری‌شده داخل کوله
+        8: 9.0,      # فروشگاه کوچک ۳۵٪ (۲ ستون، بدون تب دستفروش)
+        9: 4.5,      # منوی توقف با دکمه‌های تصویری
+        10: 5.5,     # آیکون شب + شروع شب
+        11: 14.0,    # موج شب ۲ — مکث گله + شلیک دفاعی ارشان
+        12: 9.0,     # سناریو ۱ (الف): رادیو باز → فروشنده حین رادیو ظاهر نمی‌شود
+        13: 11.0,    # سناریو ۱ (ب): رادیو بسته → فاصلهٔ کوتاه → فروشنده وارد می‌شود
+        14: 11.0,    # سناریو ۲: حین تعامل با فروشنده، رادیو در صف؛ پس از رفتن او باز می‌شود
+        15: 9.5,     # کات‌سین مرگ — زامبی‌های واقعی بازی
+        16: 5.0,     # صفحهٔ باخت → بازگشت به منو
 }
 
 func _once(key: String) -> bool:
@@ -64,12 +67,12 @@ func _defer_shot(name_: String) -> void:
 func _drive(s: int, st: float) -> void:
         match s:
                 0:
-                        # منو — پس‌زمینهٔ هنری متحرک (پارالاکس/ابر/ماه/آتش‌ها)
+                        # منو — دکمه‌های تصویری شیت + پس‌زمینهٔ هنری متحرک
                         world.mouse = Vector2(480, 300)
                         if st > 1.2 and _once("shot_menu1"):
-                                _shot("s01_menu_a")
+                                _shot("s01_menu_new_buttons")
                         if st > 4.2 and _once("shot_menu2"):
-                                _shot("s01_menu_b")
+                                _shot("s01b_menu_hover")
                 1:
                         # کات‌سین افتتاحیه — ۴ صحنهٔ مرجع؛ زیرنویس با لمسِ خودکار جلو می‌رود
                         if _once("start"):
@@ -88,7 +91,7 @@ func _drive(s: int, st: float) -> void:
                         if st > 39.0 and world.intro_active:
                                 world._on_intro_finished()   # ضمانت پیشروی دمو
                 2:
-                        # موج ۱: نشانه‌گیری واقعی + شلیک + حرکت — HUD بدون نوشتهٔ اضافی
+                        # موج ۱: نشانه‌گیری واقعی + شلیک + حرکت
                         _aim_nearest()
                         world.mouse_down = true
                         world.move_dir = -1 if fmod(st, 2.4) < 1.2 else 1
@@ -98,7 +101,7 @@ func _drive(s: int, st: float) -> void:
                                 if _once("force_day"):
                                         _finish_wave_fast()
                 3:
-                        # صبح + گفت‌وگوی داستانی afterWave (شب ۱ مرجع — w44n1a/b)
+                        # صبح + گفت‌وگوی داستانی afterWave (شب ۱ مرجع)
                         world.mouse_down = false
                         world.move_dir = 0
                         if st > 1.6 and fmod(st, 1.1) < 0.03:
@@ -112,7 +115,7 @@ func _drive(s: int, st: float) -> void:
                                 world.hud.night_hint_overlay.visible = false
                                 world._on_night_hint_ack()
                 5:
-                        # ملاقات ۱ فروشنده — شنل‌پوش + دیالوگ داستانی M1 (بخش ۵)
+                        # ملاقات ۱ فروشنده — شنل‌پوش + دیالوگ کامل M1 (هر سه خط)
                         if _once("ped_m1"):
                                 world.peddler.meeting = "m1"
                                 world.peddler_roll(true)
@@ -125,17 +128,23 @@ func _drive(s: int, st: float) -> void:
                         if st > dur_left(5) - 0.6 and _once("shot_peddler"):
                                 _shot("s06b_peddler_shop_dialog")
                 6:
-                        # فروشگاه دستفروش باز + خرید واقعی (پنجرهٔ جمع‌وجور سمت راست)
-                        if _once("grant_coins"):
+                        # پنجرهٔ جدید فروشنده: اول بی‌پولی (دکمهٔ خرید غیرفعال + پیام) بعد خرید واقعی
+                        if _once("zero_coins"):
+                                world.coins = 0
+                                world.economy.coins = 0
+                                world.shop._refresh_ped_rows()
+                        if st > 1.4 and _once("shot_nopay"):
+                                _shot("s07_peddler_buy_disabled")
+                        if st > 2.6 and _once("grant_coins"):
                                 world.coins = maxi(world.coins, 520)
                                 world.economy.coins = world.coins
-                                world._update_hud()
-                        if st > 1.6 and _once("buy_rare"):
+                                world.shop._refresh_ped_rows()
+                        if st > 4.2 and _once("buy_rare"):
                                 world.buy_rare(0)
-                        if st > 3.4 and _once("shot_pedshop"):
-                                _shot("s07_peddler_compact")
+                        if st > 6.4 and _once("shot_pedshop"):
+                                _shot("s07b_peddler_bought_state")
                 7:
-                        # پنجرهٔ کوله‌پشتی از دکمهٔ نوار بالا
+                        # پنجرهٔ کوله‌پشتی از دکمهٔ نوار بالا — کالای خریداری‌شده داخل کوله
                         if _once("bp_items"):
                                 if world.economy.count_item("medkit") == 0:
                                         world.economy.give_item("medkit")
@@ -144,15 +153,13 @@ func _drive(s: int, st: float) -> void:
                                 world.economy.backpack_changed.emit()
                         if _once("open_bp"):
                                 world._toggle_backpack()
-                        if st > 1.6 and _once("use_medkit_bp"):
-                                world.use_item_by_id("medkit")
-                        if st > 2.6 and _once("shot_bp"):
+                        if st > 1.6 and _once("shot_bp"):
                                 _shot("s08_backpack")
-                        if st > dur_left(7) - 0.3 and _once("close_bp"):
+                        if st > 3.0 and _once("close_bp"):
                                 if world.bp_ui.panel_open():
                                         world._toggle_backpack()
                 8:
-                        # فروشگاه ساخت‌وساز: شاتگان + ارتقا + کنسرو — پنل ۴۰٪ با اسکرول
+                        # فروشگاه کوچک: شاتگان + ارتقا — ۲ ستون در ۳۴۰px
                         if _once("open_shop"):
                                 world.shop.open_panel("wpn")
                         if st > 1.0 and _once("grant_shop_coins"):
@@ -165,12 +172,10 @@ func _drive(s: int, st: float) -> void:
                                 world.shop.open_panel("up")
                         if st > 4.0 and _once("buy_upgrade"):
                                 world.attempt_buy("weapon")
-                        if st > 5.0 and _once("tab_tur"):
-                                world.shop.open_panel("tur")
                         if st > dur_left(8) - 1.2 and _once("shot_shop"):
-                                _shot("s09_shop_compact")
+                                _shot("s09_shop_compact_v024")
                 9:
-                        # منوی توقف — نمایش پنل m27
+                        # منوی توقف — دکمه‌های تصویری شیت
                         world.mouse_down = false
                         world.move_dir = 0
                         if _once("close_shop") and world.shop.panel_open():
@@ -178,65 +183,103 @@ func _drive(s: int, st: float) -> void:
                         if _once("pause_on") and not world.paused:
                                 world._on_pause_pressed()
                         if st > 2.8 and _once("shot_pause"):
-                                _shot("s10_pause_menu")
+                                _shot("s10_pause_menu_tex")
                 10:
-                        # بستن توقف + آیکون ماه + شروع شب
+                        # بستن توقف + آیکون شب + شروع شب
                         if _once("pause_off") and world.paused:
                                 world._on_pause_pressed()
                         if st > 1.2 and _once("shot_moon"):
-                                _shot("s11_moon_button")
+                                _shot("s11_night_icon_button")
                         if st > 3.2 and _once("night") and world.mode == "day":
                                 world.start_night()
                 11:
-                        # موج شب ۲: مکث گله + شلیک دفاعی ارشان در صحنه
+                        # موج شب ۲: مکث گله + شلیک دفاعی ارشان
                         _aim_nearest()
                         world.mouse_down = true
                         if st > 3.0 and _once("use_adren"):
                                 _use_item_id("adrenaline")
                         if st > 6.0 and _once("shot_listen"):
                                 _shot("s12_horde_listen")
-                        if st > 11.0 and _once("shot_night"):
-                                _shot("s12b_arshan_defense")
                         if st > dur_left(11) - 1.2 or world.mode == "day":
                                 if _once("finish_wave2"):
+                                        _shot("s12b_arshan_defense")
                                         _finish_wave_fast()
                 12:
-                        # رادیو — معمای «کوک بی‌سیم» (موج ≥۴)
+                        # سناریو ۱ (الف) — رادیو باز است؛ زمان فروشنده می‌رسد؛ فروشنده ظاهر نمی‌شود
                         world.mouse_down = false
                         world.move_dir = 0
                         if _once("bump_wave"):
                                 world.wave = maxi(world.wave, 4)
+                                world.economy.saved_wave = maxi(int(world.economy.saved_wave), 4)
+                        # فروشندهٔ خودکارِ صبح کنار می‌رود تا سناریو از حالت آزاد شروع شود
+                        if _once("clear_morning_ped"):
+                                world.peddler.meeting = ""
+                                world.peddler.reset()
+                                world.events.reset_all()
+                                world.economy.peddler.here = false
+                                # خطوط afterWave شب ۲ برای اجرای تمیزِ دمو علامت‌خورده می‌شوند
+                                # (این دیالوگ‌ها در بازی واقعی پس از رادیو در صف می‌مانند)
+                                for sid in StorySys.AFTER_WAVE.get(2, []):
+                                        world.story._seen[str(sid)] = true
+                                world.story._queued_play = {}
                         if st > 0.8 and _once("open_radio"):
                                 world._open_radio()
-                        if st > 1.6 and _once("radio_tune"):
+                        if st > 1.8 and _once("radio_tune"):
                                 world.radio.slider.value = 104.3
                                 world.radio._on_freq(104.3)
-                        if st > 3.2 and _once("shot_radio"):
-                                _shot("s13_radio")
-                        if st > 4.6 and _once("radio_lock"):
-                                world.radio._on_lock()
+                        if st > 3.0 and _once("ped_during_radio"):
+                                world.peddler_roll(true)     # زمان رسیدن فروشنده حین رادیو
+                        if st > 5.0 and _once("shot_radio_block"):
+                                _shot("s13_radio_active_no_merchant")
                         if st > dur_left(12) - 0.4 and _once("radio_close"):
                                 if world.radio.panel_open():
                                         world.radio.close_panel()
                 13:
-                        # کات‌سین مرگ — زامبی‌های واقعی بازی بالا می‌آیند و هجوم می‌آورند
+                        # سناریو ۱ (ب) — رادیو بسته شد؛ پس از مهلت آرام فروشنده با همان کالا وارد می‌شود
+                        if world.peddler.phase == "enter" and _once("ped_wait3"):
+                                world.peddler.position.x = TFTD.TOWER_X - 84.0
+                        if world.peddler.phase == "talk" and st > 0.6 and fmod(st, 1.2) < 0.03:
+                                world.subs.advance()
+                        if st > 3.0 and _once("shot_ped_after_radio"):
+                                _shot("s13b_merchant_entered_after_radio")
+                        if st > 5.0 and _once("open_ped_dlg2"):
+                                if not world.shop.ped_dialog_open() and world.peddler.phase == "stay":
+                                        world.shop.open_ped_dialog()
+                        if st > dur_left(13) - 0.8 and _once("shot_peddlg2"):
+                                _shot("s13c_peddler_window_after_radio")
+                14:
+                        # سناریو ۲ — حین تعامل با فروشنده: درخواست رادیو در صف می‌ماند؛
+                        # پس از پایان تعامل و رفتن فروشنده، رادیو خودکار باز می‌شود
+                        if st > 0.8 and _once("radio_try2"):
+                                world._open_radio()          # باید در صف برود، نه باز شود
+                        if st > 1.8 and _once("shot_queue2"):
+                                _shot("s14_radio_queued_merchant_active")
+                        if st > 3.0 and _once("ped_leave"):
+                                world.shop.close_ped_dialog()
+                                world.peddler.leave()
+                        if st > 8.6 and _once("shot_radio_after"):
+                                _shot("s14b_radio_opened_after_merchant_left")
+                15:
+                        # کات‌سین مرگ — زامبی‌های واقعی بازی
                         world.mouse_down = false
                         world.move_dir = 0
+                        if _once("close_radio") and world.radio.panel_open():
+                                world.radio.close_panel()
                         if _once("kill_tower") and world.mode in ["day", "playing"]:
                                 world.mode = "playing"
                                 world.tower_hp = 3.0
                                 world.damage_tower(9999.0, 200.0)
                         if world.cine != null:
                                 if world.cine.t > 1.0 and _once("shot_cine0"):
-                                        _shot("s14_defeat_climb")
+                                        _shot("s15_defeat_climb")
                                 if world.cine.t > 2.4 and _once("shot_cine1"):
-                                        _shot("s14b_defeat_floors")
+                                        _shot("s15b_defeat_floors")
                                 if world.cine.t > 4.3 and _once("shot_cine2"):
-                                        _shot("s14c_defeat_roof")
-                14:
+                                        _shot("s15c_defeat_roof")
+                16:
                         # صفحهٔ باخت → بازگشت به منو
                         if world.mode == "gameover" and st > 1.6 and _once("shot_gameover"):
-                                _shot("s15_gameover")
+                                _shot("s16_gameover_tex_buttons")
                         if st > 3.4 and _once("to_menu"):
                                 world._on_exit_to_menu()
 

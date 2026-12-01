@@ -38,13 +38,12 @@ var hp_fill: ColorRect
 var hp_text: Label
 var ann_big: Label
 var ann_sub: Label
-var continue_btn: Button
+var continue_btn: TextureButton        # v0.2.4 — دکمهٔ تصویری شیت (TexBtn)
 var continue_sub: Label
 var version_label: Label
 var toast_panel: PanelContainer
 var mute_btn: Button
 var mute_glyph: UiKit.Glyph
-var pause_glyph: UiKit.Glyph
 var arrows_box: HBoxContainer
 var btn_left: Button
 var btn_right: Button
@@ -62,7 +61,9 @@ var over_subtitle: Label
 var win_stats: Label
 var win_stat_nums: Array = []
 var win_stat_lbls: Array = []
-var backpack_btn: Button
+var backpack_btn: UiKit.TexBtn        # v0.2.4 — آیکون کوله از شیت
+var shop_top_btn: UiKit.TexBtn          # v0.2.4 — دکمهٔ فروشگاه نوار بالا (سبد خرید)
+var pause_tex_btn: UiKit.TexBtn         # v0.2.4 — توقف/ادامه با آیکون شیت
 var radio_btn: Button
 
 var _ann_card: PanelContainer
@@ -126,11 +127,6 @@ func _glyph(kind: String, px: float, col: Color, weight := 1.0) -> UiKit.Glyph:
         g.custom_minimum_size = Vector2(px, px)
         g.mouse_filter = Control.MOUSE_FILTER_IGNORE
         return g
-
-## دکمهٔ فهرستی با آیکون — v0.2.3: استاندارد مشترک UiKit (گروه آیکون+متن وسط کادر)
-func _icon_text_btn(kind: String, txt: String, size: int, col: Color,
-                variation: String, icon_px := 20.0) -> Button:
-        return UiKit.icon_text_button(txt, kind, col, size, icon_px, variation, 54.0)
 
 func _card(radius: int, border: Color, width_max: float, pad := Vector2(20, 16)) -> PanelContainer:
         var p := PanelContainer.new()
@@ -279,35 +275,56 @@ func _build() -> void:
         coin_pill.add_child(coin_box)
         right_group.add_child(coin_pill)
 
-        # گروه چپ (لبهٔ چپ فیزیکی، LTR تا لنگر قرینه نشود):
-        # از لبهٔ چپ [کوله‌پشتی] سپس [صدا ۴۰×۴۰] سپس [توقف ۴۶×۴۶] — بخش ۴ v0.2.2
+        # گروه چپ (لبهٔ چپ فیزیکی، LTR تا لنگر قرینه نشود) — v0.2.4 بخش ۲:
+        # [فروشگاه(سبد خرید)] [موجودی(کوله‌پشتی)] [صدا] [توقف] — همه ۴۶×۴۶، فاصلهٔ ۸ یکسان،
+        # هم‌ترازی عمودی یکسان (SHRINK_CENTER) — آیکون‌های مربعیِ شیت کاربر
         var left_group := HBoxContainer.new()
         left_group.name = "HudLeft"
         left_group.add_theme_constant_override("separation", 8)
+        left_group.alignment = BoxContainer.ALIGNMENT_BEGIN
         left_group.set_anchors_preset(Control.PRESET_TOP_LEFT)
         left_group.offset_left = 14
         left_group.offset_top = 0
         left_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
         topbar.add_child(left_group)
 
-        # دکمهٔ آیکونی کوله‌پشتی در نوار بالا (بخش ۴ — پنجرهٔ موجودی)
-        # v0.2.3 — آیکون به‌صورت گروه مرکزی داخل دکمه (بدون چسبیدن به لبه)
-        backpack_btn = UiKit.icon_button(46, 15, false)
-        backpack_btn.add_child(UiKit.centered(_glyph("backpack", 20, UiKit.GOLD)))
+        # دکمهٔ فروشگاه — آیکون سبد خرید شیت؛ باز/بسته کردن پنل ساخت‌وساز
+        shop_top_btn = UiKit.icon_tex_button("icon_cart.png", 46, "ShopTopBtn")
+        shop_top_btn.tooltip_text = "فروشگاه و ساخت‌وساز (B)"
+        shop_top_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        shop_top_btn.pressed.connect(func() -> void:
+                if world != null and world.shop != null:
+                        world.audio.click()
+                        world.shop.toggle_from_key())
+        left_group.add_child(shop_top_btn)
+
+        # دکمهٔ آیکونی کوله‌پشتی — آیکون شیت
+        backpack_btn = UiKit.icon_tex_button("icon_backpack.png", 46, "BackpackBtn")
+        backpack_btn.tooltip_text = "کوله‌پشتی"
+        backpack_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         backpack_btn.pressed.connect(func() -> void: backpack_pressed.emit())
         left_group.add_child(backpack_btn)
 
-        mute_btn = UiKit.icon_button(40, 13, false)
-        mute_glyph = _glyph("sound_on", 19, Color("#e8ecf5"))
+        # صدا — گلیف برداری داخل قاب هم‌سبکِ آیکون‌های شیت (هم‌اندازه و هم‌تراز بقیه)
+        mute_btn = UiKit.icon_button(46, 12, false)
+        mute_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        var msb := UiKit.icon_frame_style()
+        mute_btn.add_theme_stylebox_override("normal", msb)
+        mute_btn.add_theme_stylebox_override("hover", UiKit.icon_frame_style())
+        var mp := UiKit.icon_frame_style()
+        mp.bg_color = Color("#0a1428")
+        mute_btn.add_theme_stylebox_override("pressed", mp)
+        mute_glyph = _glyph("sound_on", 22, Color("#eaf2ff"))
         mute_btn.add_child(UiKit.centered(mute_glyph))
         mute_btn.pressed.connect(_toggle_mute)
         left_group.add_child(mute_btn)
 
-        var pause_btn := UiKit.icon_button(46, 15, true)
-        pause_glyph = _glyph("pause", 21, Color("#e8ecf5"))
-        pause_btn.add_child(UiKit.centered(pause_glyph))
-        pause_btn.pressed.connect(func() -> void: pause_pressed.emit())
-        left_group.add_child(pause_btn)
+        # توقف — آیکون شیت؛ هنگام توقف به آیکون «شروع» تبدیل می‌شود
+        pause_tex_btn = UiKit.icon_tex_button("icon_pause.png", 46, "PauseTopBtn")
+        pause_tex_btn.tooltip_text = "توقف بازی (P)"
+        pause_tex_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        pause_tex_btn.pressed.connect(func() -> void: pause_pressed.emit())
+        left_group.add_child(pause_tex_btn)
 
         # ---------- دکمهٔ دایره‌ای رادیو — ستون چپ، شیار ۱ (mystBtn مرجع) ----------
         radio_btn = Button.new()
@@ -483,71 +500,40 @@ func _build_menu(root: Control) -> void:
         col.add_child(sp)
 
         var btns := VBoxContainer.new()
-        btns.add_theme_constant_override("separation", 13)
+        btns.name = "MenuBtns"
+        btns.add_theme_constant_override("separation", 12)
         col.add_child(btns)
 
-        # دکمهٔ اصلی «شروع داستان» — m23-primary
-        var start_btn := UiKit.gold_button("", 26, 18, 78)
-        start_btn.name = "BtnStart"
-        _add_menu_btn_content(start_btn, "sword", "شروع داستان", "بازی جدید از شب اول",
-                26, Color("#4a3005"), UiKit.INK, font_black)
+        # ---------- v0.2.4 — دکمه‌های تصویری شیت کاربر (متن حک‌شده، بدون Label) ----------
+        # «شروع داستان» — دکمهٔ اصلی
+        var start_btn := UiKit.tex_button("btn_start_story.png", 96, "BtnStart")
         start_btn.pressed.connect(func() -> void: start_pressed.emit())
         btns.add_child(start_btn)
 
-        # «ادامه‌ی بازی» — m23-cont (مثل مرجع: نمایان ولی غیرفعال بدون سیو)
-        continue_btn = Button.new()
-        continue_btn.text = ""
-        continue_btn.text_direction = Control.TEXT_DIRECTION_RTL
-        continue_btn.focus_mode = Control.FOCUS_NONE
-        continue_btn.custom_minimum_size = Vector2(0, 78)
-        var csb := StyleBoxFlat.new()
-        csb.bg_color = UiKit.BLUE_A.lerp(UiKit.BLUE_B, 0.5)
-        csb.set_corner_radius_all(18)
-        csb.border_color = Color("#3f7a4c")
-        csb.set_border_width_all(2)
-        csb.content_margin_left = 18
-        csb.content_margin_right = 18
-        csb.content_margin_top = 10
-        csb.content_margin_bottom = 10
-        continue_btn.add_theme_stylebox_override("normal", csb)
-        var ch := csb.duplicate()
-        ch.bg_color = UiKit.BLUE_A.lightened(0.08)
-        continue_btn.add_theme_stylebox_override("hover", ch)
-        var cp := csb.duplicate()
-        cp.bg_color = UiKit.BLUE_A.darkened(0.12)
-        continue_btn.add_theme_stylebox_override("pressed", cp)
-        var cd := csb.duplicate()
-        cd.bg_color = Color(csb.bg_color.r, csb.bg_color.g, csb.bg_color.b, 0.5)
-        cd.border_color = Color("#3f7a4c").darkened(0.3)
-        continue_btn.add_theme_stylebox_override("disabled", cd)
-        continue_btn.add_theme_color_override("font_color", Color("#eaf0ff"))
-        continue_btn.add_theme_color_override("font_disabled_color", Color(0.92, 0.94, 1.0, 0.55))
+        # «ادامه‌ی بازی» — نمایان ولی غیرفعال بدون سیو (مثل مرجع)
+        continue_btn = UiKit.tex_button("btn_continue.png", 96, "BtnContinue")
         continue_sub = _rtl(_label("سیوی نیست", 12, Color("#9fc3a8"), font_semi))
-        _add_menu_btn_content(continue_btn, "play", "ادامه‌ی بازی", "", 21,
-                Color("#9fc3a8"), Color("#eaf0ff"), font_black, continue_sub)
+        continue_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        continue_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
         continue_btn.pressed.connect(func() -> void: continue_pressed.emit())
         btns.add_child(continue_btn)
+        btns.add_child(continue_sub)
 
-        # ردیف کوچک: تنظیمات + درباره + خروج
+        # ردیف کوچک: تنظیمات + درباره + خروج — هم‌ارتفاع، حفظ نسبت تصویر
         var row := HBoxContainer.new()
-        row.add_theme_constant_override("separation", 13)
+        row.alignment = BoxContainer.ALIGNMENT_CENTER
+        row.add_theme_constant_override("separation", 10)
         btns.add_child(row)
-        var set_btn := UiKit.sec_button("", 17, 16, 60)
-        set_btn.custom_minimum_size.x = 132
-        _add_menu_btn_content(set_btn, "gear", "تنظیمات", "", 17, Color.WHITE, Color("#e6ecfb"), font_black)
-        set_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        var set_btn := UiKit.tex_button("btn_settings.png", 40, "BtnSettings")
+        set_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         set_btn.pressed.connect(func() -> void: _open_settings("menu"))
         row.add_child(set_btn)
-        var about_btn := UiKit.sec_button("", 17, 16, 60)
-        about_btn.custom_minimum_size.x = 132
-        _add_menu_btn_content(about_btn, "info", "درباره", "", 17, Color.WHITE, Color("#e6ecfb"), font_black)
-        about_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        var about_btn := UiKit.tex_button("btn_about.png", 40, "BtnAbout")
+        about_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         about_btn.pressed.connect(func() -> void: _open_about("menu"))
         row.add_child(about_btn)
-        var exit_btn := UiKit.danger_button("", 17, 16, 60)
-        exit_btn.custom_minimum_size.x = 132
-        _add_menu_btn_content(exit_btn, "close", "خروج", "", 17, UiKit.DANGER_TXT, UiKit.DANGER_TXT, font_black)
-        exit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        var exit_btn := UiKit.tex_button("btn_exit.png", 40, "BtnExit")
+        exit_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         exit_btn.pressed.connect(func() -> void:
                 ask_confirm("خروج از بازی؟", "پیشرفتِ ذخیره‌شده حفظ می‌شود و دفعهٔ بعد می‌توانی ادامه بدهی.", false,
                         func() -> void: exit_requested.emit()))
@@ -580,7 +566,7 @@ func _build_menu(root: Control) -> void:
         menu_overlay.add_child(dev)
 
         # پایین-راست: چیپ نسخه (#ver42 مرجع) — فقط در منو
-        var ver := _label("v0.2.3 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
+        var ver := _label("v0.2.4 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
         ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
         ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
         ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -588,51 +574,6 @@ func _build_menu(root: Control) -> void:
         ver.offset_bottom = -14
         ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
         menu_overlay.add_child(ver)
-
-## محتوای دکمه‌های بزرگ منو — v0.2.3: گروهِ آیکون+متن به‌صورت یک واحد وسط کادر؛
-## متن‌ها هم داخل گروه مرکزچین‌اند (هیچ لبه‌چسبی/کجی)، فاصلهٔ ثابت استاندارد
-func _add_menu_btn_content(b: Button, icon: String, txt: String, small: String,
-                txt_size: int, small_col: Color, txt_col: Color,
-                txt_font: FontFile, small_label: Label = null) -> void:
-        var h := HBoxContainer.new()
-        h.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        h.set_anchors_preset(Control.PRESET_FULL_RECT)
-        h.offset_left = 14
-        h.offset_right = -14
-        h.offset_top = 10
-        h.offset_bottom = -10
-        h.add_theme_constant_override("separation", UiKit.ICON_TEXT_SEP + 4)
-        h.alignment = BoxContainer.ALIGNMENT_CENTER
-        h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        var frame := PanelContainer.new()
-        var fsb := StyleBoxFlat.new()
-        fsb.bg_color = Color(0, 0, 0, 0.18)
-        fsb.set_corner_radius_all(14)
-        fsb.border_color = Color(1, 1, 1, 0.15)
-        fsb.set_border_width_all(1)
-        frame.add_theme_stylebox_override("panel", fsb)
-        frame.custom_minimum_size = Vector2(54, 54)
-        frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-        frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        var fc := CenterContainer.new()
-        fc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        fc.add_child(_glyph(icon, 27, txt_col, 1.1))
-        frame.add_child(fc)
-        h.add_child(frame)
-        var v := VBoxContainer.new()
-        v.add_theme_constant_override("separation", 3)
-        v.alignment = BoxContainer.ALIGNMENT_CENTER
-        v.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-        v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-        v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        var main := _rtl(_label(txt, txt_size, txt_col, txt_font))
-        main.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-        v.add_child(main)
-        var sl := small_label if small_label != null else _rtl(_label(small, 12, small_col, font_semi))
-        sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-        v.add_child(sl)
-        h.add_child(v)
-        b.add_child(h)
 
 # ================= توقف (m27) =================
 func _build_pause(root: Control) -> void:
@@ -657,44 +598,43 @@ func _build_pause(root: Control) -> void:
         sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         v.add_child(sub)
 
-        # شبکهٔ ۲ ستونی مرجع (پچ v27): «ادامه بازی» تمام‌عرض + شبکهٔ ۲×۲ بقیه
-        # v0.2.3 — همه از استاندارد مشترک آیکون+متنِ وسط‌چین استفاده می‌کنند
-        var resume := _icon_text_btn("play", "ادامه بازی", 15, UiKit.INK, "BtnGold")
+        # ---------- v0.2.4 — دکمه‌های تصویری شیت کاربر (متن حک‌شده) ----------
+        # «ادامه بازی» تمام‌عرضِ مرکزی + شبکهٔ ۲×۲ بقیه — ارتفاع یکنواخت، حفظ نسبت تصویر
+        var resume := UiKit.tex_button("btn_continue.png", 64, "PauseResume")
         resume.pressed.connect(func() -> void: pause_pressed.emit())
         v.add_child(resume)
 
-        var list := GridContainer.new()
-        list.columns = 2
-        list.add_theme_constant_override("h_separation", 8)
-        list.add_theme_constant_override("v_separation", 8)
-        list.custom_minimum_size.y = 12
-        v.add_child(list)
+        var grid := HBoxContainer.new()
+        grid.alignment = BoxContainer.ALIGNMENT_CENTER
+        grid.add_theme_constant_override("separation", 10)
+        v.add_child(grid)
 
-        var pset := _icon_text_btn("gear", "تنظیمات", 15, UiKit.TXT_SOFT, "Button")
-        pset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        var pset := UiKit.tex_button("btn_settings.png", 52, "PauseSettings")
         pset.pressed.connect(func() -> void: _open_settings("pause"))
-        list.add_child(pset)
+        grid.add_child(pset)
 
-        var pabout := _icon_text_btn("info", "درباره‌ی بازی", 15, UiKit.TXT_SOFT, "Button")
-        pabout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        var pabout := UiKit.tex_button("btn_about.png", 52, "PauseAbout")
         pabout.pressed.connect(func() -> void: _open_about("pause"))
-        list.add_child(pabout)
+        grid.add_child(pabout)
 
-        var save_exit := _icon_text_btn("save", "ذخیره و خروج", 15, UiKit.TXT_SOFT, "Button")
-        save_exit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        var row2 := HBoxContainer.new()
+        row2.alignment = BoxContainer.ALIGNMENT_CENTER
+        row2.add_theme_constant_override("separation", 10)
+        v.add_child(row2)
+
+        var save_exit := UiKit.tex_button("btn_save.png", 52, "PauseSaveExit")
         save_exit.pressed.connect(func() -> void:
                 show_pause(false)
                 save_exit_pressed.emit())
-        list.add_child(save_exit)
+        row2.add_child(save_exit)
 
-        var restart := _icon_text_btn("restart", "شروع دوباره", 15, UiKit.DANGER_TXT, "BtnDanger")
-        restart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        var restart := UiKit.tex_button("btn_restart.png", 52, "PauseRestart")
         restart.pressed.connect(func() -> void:
                 ask_confirm("شروع دوباره؟", "پیشرفتِ ذخیره‌نشدهٔ این شب از دست می‌رود.", true,
                         func() -> void:
                                 show_pause(false)
                                 restart_pressed.emit()))
-        list.add_child(restart)
+        row2.add_child(restart)
 
         root.add_child(pause_overlay)
 
@@ -768,13 +708,13 @@ func _build_settings(root: Control) -> void:
         var acts := HBoxContainer.new()
         acts.add_theme_constant_override("separation", 10)
         acts.custom_minimum_size.y = 10
+        acts.alignment = BoxContainer.ALIGNMENT_CENTER
         v.add_child(acts)
-        var back := UiKit.gold_button("برگرد", 15, 16, 54)
-        back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        # v0.2.4 — دکمهٔ تصویری «بازگشت»
+        var back := UiKit.tex_button("btn_back.png", 52, "SettingsBack")
         back.pressed.connect(_close_settings)
         acts.add_child(back)
         var wipe := UiKit.danger_button("پاک‌کردن سیو", 15, 16, 54)
-        wipe.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         wipe.pressed.connect(func() -> void:
                 ask_confirm("پاک‌کردن سیو؟", "همهٔ سکه‌ها، سلاح‌ها و شب‌های ذخیره‌شده پاک می‌شود.", true,
                         func() -> void:
@@ -946,9 +886,10 @@ func _build_about(root: Control) -> void:
         v.add_child(text_box)
 
         var acts := HBoxContainer.new()
+        acts.alignment = BoxContainer.ALIGNMENT_CENTER
         v.add_child(acts)
-        var back := UiKit.gold_button("برگرد", 15, 16, 54)
-        back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        # v0.2.4 — دکمهٔ تصویری «بازگشت»
+        var back := UiKit.tex_button("btn_back.png", 52, "AboutBack")
         back.pressed.connect(_close_about)
         acts.add_child(back)
 
@@ -1105,12 +1046,13 @@ func _build_gameover(root: Control) -> void:
         row.alignment = BoxContainer.ALIGNMENT_CENTER
         row.custom_minimum_size.y = 8
         v.add_child(row)
-        var retry := UiKit.gold_button("تلاش دوباره", 15, 12, 50)
+        # v0.2.4 — دکمه‌های تصویری شیت
+        var retry := UiKit.tex_button("btn_restart.png", 54, "OverRetry")
         retry.pressed.connect(func() -> void:
                 over_overlay.visible = false
                 restart_pressed.emit())
         row.add_child(retry)
-        var menu_btn := UiKit.sec_button("منوی اصلی", 14, 11, 50)
+        var menu_btn := UiKit.tex_button("btn_back.png", 54, "OverMenu")
         menu_btn.pressed.connect(func() -> void:
                 over_overlay.visible = false
                 menu_requested.emit())
@@ -1206,12 +1148,13 @@ func _build_victory(root: Control) -> void:
         row.alignment = BoxContainer.ALIGNMENT_CENTER
         row.custom_minimum_size.y = 8
         v.add_child(row)
-        var again := UiKit.gold_button("بازی دوباره از شب اول", 15, 12, 50)
+        # v0.2.4 — دکمه‌های تصویری شیت
+        var again := UiKit.tex_button("btn_restart.png", 54, "WinAgain")
         again.pressed.connect(func() -> void:
                 win_overlay.visible = false
                 restart_pressed.emit())
         row.add_child(again)
-        var menu_btn := UiKit.sec_button("منوی اصلی", 14, 11, 50)
+        var menu_btn := UiKit.tex_button("btn_back.png", 54, "WinMenu")
         menu_btn.pressed.connect(func() -> void:
                 win_overlay.visible = false
                 menu_requested.emit())
@@ -1257,9 +1200,12 @@ func set_weapon(_txt: String) -> void:
 
 func show_menu(has_save: bool) -> void:
         menu_overlay.visible = true
+        # v0.2.4 — دکمهٔ تصویری ادامه: حالت غیرفعالِ ظریف
         continue_btn.disabled = not has_save
+        continue_btn.set_enabled(has_save)
         continue_sub.text = ("شبِ ذخیره‌شده: " + Gfx.fa_num(Economy.load_save_data().get("wave", 0))
                 if has_save else "سیوی نیست")
+        continue_sub.visible = has_save
         hide_announce()
         set_menu_mode(true)
 
@@ -1276,9 +1222,9 @@ func set_menu_mode(v: bool) -> void:
 
 func show_pause(v: bool) -> void:
         pause_overlay.visible = v
-        if pause_glyph != null:
-                pause_glyph.kind = "play" if v else "pause"
-                pause_glyph.queue_redraw()
+        # v0.2.4 — آیکون توقف/شروع از شیت کاربر
+        if pause_tex_btn != null:
+                pause_tex_btn.texture_normal = UiKit.btn_tex("icon_play.png" if v else "icon_pause.png")
 
 func show_gameover(kills: int, max_combo: int, wave: int) -> void:
         over_overlay.visible = true

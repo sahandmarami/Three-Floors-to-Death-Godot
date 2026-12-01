@@ -85,6 +85,10 @@ var heartbeat_cd := 0.0
 var story: StorySys = null         # موتور داستان فصل ۱ (بخش ۵ v0.2.3)
 var _story_on_done := Callable()   # ادامه پس از پایان گفت‌وگوی داستانی
 var _horde_listen_done := false    # رویداد «مکث گله» شب ۲ — یک‌بار در هر اجرا
+var events: EventManager           # مدیریت‌گر مرکزی رویدادها — بخش ۲ v0.2.4
+var _ped_pending := {}             # ورود به‌تعویق‌افتادهٔ فروشنده {look, dir} — وضعیت: در انتظار
+var _ped_grace := 0.0              # مهلتِ آرام پس از IDLE شدن، پیش از ورود فروشنده
+var video_player: StoryVideoPlayer # پخش‌کنندهٔ ویدیوهای داستان — بخش ۶ v0.2.4
 
 var placing: Dictionary = {}       # {"type": kind} حالت نصب برجک (خط ۱۲۶۱ مرجع)
 var peddler_stock: Array = []      # کالاهای کمیاب این بازدید
@@ -174,6 +178,15 @@ func _ready() -> void:
         story.world = self
         add_child(story)
 
+        # مدیریت‌گر مرکزی رویدادها — رادیو/فروشنده/دیالوگ/سینمایی/فروشگاه/کوله/مکث (بخش ۲ v0.2.4)
+        events = EventManager.new()
+        add_child(events)
+
+        # پخش‌کنندهٔ ویدیوهای داستان — آماده؛ تا وقتی فایل ویدیو نیست چیزی نمایش نمی‌دهد
+        video_player = StoryVideoPlayer.new()
+        video_player.name = "StoryVideo"
+        add_child(video_player)
+
         hud = Hud.new()
         add_child(hud)
         hud.world = self
@@ -213,10 +226,14 @@ func _ready() -> void:
         bp_ui.world = self
         add_child(bp_ui)
         bp_ui.use_item_requested.connect(use_item_by_id)
-        bp_ui.closed.connect(func() -> void: pass)
+        bp_ui.closed.connect(func() -> void: events.release("bp"))
         radio = RadioUi.new()
         radio.world = self
         add_child(radio)
+        # v0.2.4 — قفل‌های رویداد: رادیو/فروشگاه با باز/بسته شدن صاحب وضعیت می‌شوند
+        radio.closed.connect(func() -> void: events.release("radio"))
+        shop.opened.connect(func() -> void: events.acquire("shop", EventManager.St.SHOP_OPEN))
+        shop.closed.connect(func() -> void: events.release("shop"))
 
         economy.coins_changed.connect(_update_hud)
         economy.backpack_changed.connect(func() -> void: shop.refresh_backpack())
@@ -267,6 +284,11 @@ func _on_pause_pressed() -> void:
                 return
         audio.click()
         paused = not paused
+        # v0.2.4 — وضعیت PAUSED فقط وقتی رویداد دیگری قفل را نگرفته (مالک جابه‌جا نمی‌شود)
+        if paused and events.is_idle():
+                events.acquire("pause", EventManager.St.PAUSED)
+        elif not paused and events.is_owner("pause"):
+                events.release("pause")
         hud.show_pause(paused)
 
 ## ذخیره و خروج به منو (btnSaveExit مرجع)
@@ -281,7 +303,7 @@ func _on_exit_game() -> void:
         audio.click()
         get_tree().quit()
 
-## باز/بسته کردن پنجرهٔ کوله‌پشتی (بخش ۴)
+## باز/بسته کردن پنجرهٔ کوله‌پشتی (بخش ۴) — با قفل INVENTORY_OPEN
 func _toggle_backpack() -> void:
         audio.click()
         if bp_ui.panel_open():
@@ -293,23 +315,40 @@ func _toggle_backpack() -> void:
                 if shop.ped_dialog_open():
                         shop.close_ped_dialog()
                 radio.close_panel()
+                if events.is_owner("bp"):
+                        pass
+                elif not events.is_idle():
+                        _announce("الان نمی‌شود", "اول رویداد جاری تمام شود")
+                        return
+                events.acquire("bp", EventManager.St.INVENTORY_OPEN)
                 bp_ui.open_panel()
 
-## باز کردن معمای رادیو (بخش ۸)
+## باز کردن معمای رادیو (بخش ۸) — v0.2.4: فقط در حالت آزاد؛ در غیر این صورت در صف می‌ماند
 func _open_radio() -> void:
         if radio.panel_open():
                 radio.close_panel()
                 return
         audio.click()
         if int(economy.saved_wave) >= 4 or wave >= 4:
-                if shop.panel_open():
-                        shop._on_close()
-                if shop.ped_dialog_open():
-                        shop.close_ped_dialog()
-                bp_ui.close_panel()
-                radio.open_panel()
+                # قانون ۲ کاربر: اگر بازیکن مشغول رویداد دیگری است، رادیو در صف انتظار می‌ماند
+                if not events.is_idle():
+                        if not events.has_pending("radio"):
+                                events.enqueue("radio", EventManager.St.RADIO_ACTIVE, func() -> void: _radio_open_now())
+                                _announce("رادیو در صف انتظار است", "اول کارت با فروشنده تمام کن؛ بعد بی‌سیم باز می‌شود")
+                        return
+                _radio_open_now()
         else:
                 _announce("بی‌سیم هنوز فعال نیست", "از موج ۴ به بعد، شنودِ ایستگاه شمال ممکن می‌شود")
+
+## باز شدن واقعی پنجرهٔ رادیو (پس از گرفتن قفل RADIO_ACTIVE)
+func _radio_open_now() -> void:
+        events.acquire("radio", EventManager.St.RADIO_ACTIVE)
+        if shop.panel_open():
+                shop._on_close()
+        if shop.ped_dialog_open():
+                shop.close_ped_dialog()
+        bp_ui.close_panel()
+        radio.open_panel()
 
 ## حل موفق معمای رادیو — سرنخ + ۴۰ سکه + صدای c1er (مرجع خط ۱۶۳۶۳)
 func on_radio_solved(f: float) -> void:
@@ -344,6 +383,9 @@ func _to_menu_common() -> void:
         intro_active = false
         _story_on_done = Callable()
         subs.hide_now()
+        events.reset_all()
+        _ped_pending = {}
+        _ped_grace = 0.0
         for c in get_children():
                 if c is IntroCine:
                         c.queue_free()
@@ -417,6 +459,9 @@ func start_game() -> void:
         decals = []
         powerups = []
         zaps = []
+        events.reset_all()               # v0.2.4 — شروع تازه = همهٔ قفل‌ها/صف‌ها پاک
+        _ped_pending = {}
+        _ped_grace = 0.0
         for c in entities.get_children():
                 if c is Zombie:
                         c.queue_free()
@@ -469,15 +514,24 @@ func start_game() -> void:
         _horde_listen_done = false
         _story_on_done = Callable()
         _update_hud()
-        # کات‌سین سینمایی افتتاحیه — ۴ صحنهٔ مرجع با دیالوگ/صدای عیناً اصلی (بخش ۵ v0.2.3)
+        # ---------- شروع سینمایی افتتاحیه — بخش ۶ v0.2.4 ----------
+        # اگر ویدیوی داستان آماده شده باشد (assets/videos + manifest): پخش ویدیو؛
+        # وگرنه کات‌سین اسپرایتیِ مرجع (بدون هیچ تصویر ثابتِ جانشین).
         intro_active = true
         mode = "intro"
         hud.set_menu_mode(true)
-        var intro := IntroCine.new()
-        intro.name = "IntroCine"
-        intro.world = self
-        add_child(intro)
-        intro.finished.connect(_on_intro_finished, CONNECT_ONE_SHOT)
+        events.acquire("cine", EventManager.St.CUTSCENE_ACTIVE)
+        if StoryVideoPlayer.has_video("intro"):
+                video_player.play("intro", func() -> void:
+                        economy.videos_seen["intro"] = true
+                        economy.save_game()
+                        _on_intro_finished())
+        else:
+                var intro := IntroCine.new()
+                intro.name = "IntroCine"
+                intro.world = self
+                add_child(intro)
+                intro.finished.connect(_on_intro_finished, CONNECT_ONE_SHOT)
 
 ## پایان کات‌سین افتتاحیه — هم‌ارز endIntro مرجع: fade → شروع موج اول + پیام
 func _on_intro_finished() -> void:
@@ -487,6 +541,7 @@ func _on_intro_finished() -> void:
         dayness = 0.14
         day_target = 0.0
         hud.set_menu_mode(false)
+        events.release("cine")
         # پاکسازی امن کات‌سین (مسیر سیگنال خودش را آزاد می‌کند؛ مسیر مستقل هم پوشش داده می‌شود)
         for c in get_children():
                 if c is IntroCine:
@@ -495,6 +550,9 @@ func _on_intro_finished() -> void:
 
 ## پایان دیالوگ‌ها — گفتگوی فروشنده یا دنبالهٔ داستانی (زیرنویس یکپارچه)
 func _on_subs_advanced() -> void:
+        # v0.2.4 — آزادسازی قفل دیالوگ داستانی پس از پایان کامل خطوط
+        if events.is_owner("story"):
+                events.release("story")
         if _story_on_done.is_valid():
                 var cb := _story_on_done
                 _story_on_done = Callable()
@@ -503,6 +561,7 @@ func _on_subs_advanced() -> void:
                 peddler.open_shop()
 
 ## ادامهٔ بازی از سیو — شروع از روزِ موج ذخیره‌شده (هم‌ارز applySave مرجع)
+## v0.2.4 بخش ۴ — دو موجودی پس از بارگذاری هم جدا می‌مانند؛ ویدیو دوباره پخش نمی‌شود
 func continue_game() -> void:
         var d := Economy.load_save_data()
         if d.is_empty():
@@ -523,11 +582,28 @@ func continue_game() -> void:
         arshan.reset_run()
         tower_view.reset_cine()
         player.rotation = 0.0
+        # v0.2.4 — ادامهٔ بازی هرگز کات‌سین/ویدیوی افتتاحیه را پخش نمی‌کند:
+        # اینتروی ساخته‌شده در start_game پاک می‌شود و قفل سینمایی آزاد می‌ماند
         intro_active = false
+        for c in get_children():
+                if c is IntroCine:
+                        c.queue_free()
+        events.release("cine")
         hud.hide_overlays()
         shop.refresh_backpack()
         _update_hud()
         _announce("ادامهٔ بازی — روزِ پس از مرحلهٔ " + Gfx.fa_num(wave), "از فروشگاه خرید کن و شب را شروع کن")
+        # بازگرداندن فروشندهٔ دوره‌گرد اگر موقع ذخیره در بازی بود — با همان کالاهایش
+        var d3 := Economy.load_save_data()
+        if bool(d3.get("peddlerHere", false)) and mode == "day":
+                peddler_stock = _restore_ped_stock(d3.get("peddlerStock", []))
+                economy.peddler.here = true
+                var look_i := int(d3.get("peddlerLook", 0))
+                peddler.enter(look_i, 1)
+                peddler.position.x = TFTD.TOWER_X - Peddler.STAND_OFF
+                peddler.phase = "stay"
+                events.acquire("peddler", EventManager.St.MERCHANT_ACTIVE)
+                _announce("فروشندهٔ دوره‌گرد همین‌جاست", "پای برج منتظر است — لمسش کن")
 
 func can_play() -> bool:
         return mode == "playing" or mode == "intermission" or mode == "day"
@@ -697,27 +773,30 @@ func _horde_listen() -> void:
 
 # ---------------- فروشندهٔ دوره‌گرد (خط ۱۲۶۳۶ مرجع) ----------------
 ## هر روز (فقط در حالت day): بعد از ۱ روزِ خالی، شانس ۵۵٪ — با ۴ ظاهر اسپرایتی
+## v0.2.4 بخش ۲ — ورود فروشنده فقط از حالت آزاد (IDLE)؛ اگر بازیکن مشغول رادیو/
+## دیالوگ/فروشگاه/کوله باشد، ورود به تعویق می‌افتد و گم نمی‌شود (وضعیت: در انتظار).
 func peddler_roll(force := false) -> void:
         economy.peddler.here = false
         peddler.reset()
+        _ped_pending = {}
+        _ped_grace = 0.0
+        var rolled := false
         if force:
                 economy.peddler.cd = 1
                 economy.peddler.visits += 1
                 peddler_stock = _pick_rare_stock()
-                economy.peddler.here = true
-                _ped_enter()
+                rolled = true
+        else:
+                if int(economy.peddler.cd) > 0:
+                        economy.peddler.cd -= 1
+                        return
+                if randf() < TFTD.PED_CHANCE:
+                        economy.peddler.cd = 1
+                        economy.peddler.visits += 1
+                        peddler_stock = _pick_rare_stock()
+                        rolled = true
+        if not rolled:
                 return
-        if int(economy.peddler.cd) > 0:
-                economy.peddler.cd -= 1
-                return
-        if randf() < TFTD.PED_CHANCE:
-                economy.peddler.cd = 1
-                economy.peddler.visits += 1
-                peddler_stock = _pick_rare_stock()
-                economy.peddler.here = true
-                _ped_enter()
-
-func _ped_enter() -> void:
         var v0 := maxi(0, int(economy.peddler.visits) - 1)
         var look := v0 % TFTD.PED_LOOKS.size()
         var dir_from := 1 if v0 % 2 == 0 else -1
@@ -725,9 +804,37 @@ func _ped_enter() -> void:
         if peddler.meeting == "m1":
                 look = 0
                 dir_from = 1
+        _ped_enter(look, dir_from)
+
+## ورود واقعی فروشنده — فقط با گرفتن قفل MERCHANT_ACTIVE
+func _ped_enter(look: int, dir_from: int) -> void:
+        if not events.acquire("peddler", EventManager.St.MERCHANT_ACTIVE):
+                # بازیکن مشغول است — در صف انتظار می‌ماند؛ با فاصلهٔ کوتاه بعد از آزادشدن می‌آید
+                if _ped_pending.is_empty():
+                        _ped_pending = {"look": look, "dir": dir_from, "status": "pending"}
+                        _ped_grace = 0.0
+                return
+        _ped_pending = {}
+        _ped_grace = 0.0
         peddler.enter(look, dir_from)
+        economy.peddler.here = true
         audio.peddler()
         _announce("فروشنده‌ای از راه می‌رسد...", "پای برج منتظر است — لمسش کن و کالای کمیاب ببین")
+
+## بازگرداندن کالاهای فروشنده از سیو — فقط کالاهای معتبر
+func _restore_ped_stock(arr) -> Array:
+        var out: Array = []
+        if typeof(arr) != TYPE_ARRAY:
+                return out
+        for e in arr:
+                if typeof(e) != TYPE_DICTIONARY:
+                        continue
+                var id := str(e.get("id", ""))
+                if id == "" or (not bool(e.get("bp", false)) and not TFTD.RARE.has(id)) \
+                                or (bool(e.get("bp", false)) and not TFTD.BLUEPRINTS.has(id)):
+                        continue
+                out.append({"id": id, "bp": bool(e.get("bp", false)), "bought": bool(e.get("bought", false))})
+        return out
 
 ## انتخاب کالای این بازدید (خط ۱۲۶۵۶) — نقشه + کالای کمیاب
 func _pick_rare_stock() -> Array:
@@ -756,14 +863,20 @@ func _pick_rare_stock() -> Array:
 
 ## گفتگوی فروشنده از طریق زیرنویس یکپارچهٔ پایین صفحه (بخش ۳)
 ## گفتگوی فروشنده — عادی یا ملاقات ۱ داستانی (بخش ۵ v0.2.3)
+## گفتگوی فروشنده — عادی یا ملاقات ۱ داستانی (بخش ۵ v0.2.3)
+## v0.2.4 اصلاح: هر سه خط M1 با صفِ زیرنویس پشت‌سرهم پخش می‌شود (در v0.2.3 فقط خط اول پخش می‌شد)
 func _on_ped_talk_line(idx: int) -> void:
         ped_line_idx = idx
         if peddler.meeting == "m1":
                 var m1 := ["M1_01", "M1_02", "M1_03"]
-                if idx < m1.size():
-                        var id: String = m1[idx]
-                        var L: Dictionary = StorySys.DLG[id]
-                        subs.say(str(L.text), str(L.who), str(L.v), true)
+                var first := true
+                for mid in m1:
+                        var L: Dictionary = StorySys.DLG[str(mid)]
+                        if first:
+                                subs.say(str(L.text), str(L.who), str(L.v), true)
+                                first = false
+                        else:
+                                subs.enqueue(str(L.text), str(L.who), str(L.v), true)
                 return
         var voice := "pd1a1" if idx == 0 else ""
         subs.say(str(TFTD.PED_LINES[idx]), "d", voice, true)
@@ -1395,6 +1508,10 @@ func _game_over() -> void:
         peddler.reset()
         subs.hide_now()
         hud.hide_announce()
+        events.reset_all()               # v0.2.4 — همهٔ قفل‌ها آزاد؛ سینمایی مالک می‌شود
+        _ped_pending = {}
+        _ped_grace = 0.0
+        events.acquire("cine", EventManager.St.CUTSCENE_ACTIVE)
         audio.defeat_sting()
         audio.music_stop()          # سکوت سینمایی (۱۲٫۰ مرجع)
         cine = DefeatCine.new()
@@ -1409,6 +1526,7 @@ func _finish_defeat_cine() -> void:
         flash = 0.0
         player.rotation = 0.0
         tower_view.reset_cine()
+        events.release("cine")            # v0.2.4
         audio.gameover()
         hud.show_gameover(stats.kills, stats.maxCombo, wave)
         _update_hud()
@@ -1518,6 +1636,22 @@ func _process(delta: float) -> void:
 
         # ---------- ارشان: رصد و بارک‌ها (بخش ۸) ----------
         arshan.tick(dt, dayness < 0.45, mode == "playing" and not paused, mode == "day")
+
+        # ---------- v0.2.4 بخش ۲ — ورود به‌تعویق‌افتادهٔ فروشنده ----------
+        # قانون ۵..۷ کاربر: فقط در روزِ عادی و از حالت آزاد؛ پس از پایان رادیو/دیالوگ/
+        # فروشگاه/کوله با یک فاصلهٔ کوتاه (مهلت آرام) وارد می‌شود — نه همان لحظه.
+        if not _ped_pending.is_empty():
+                if mode != "day" or going_night:
+                        # روز تمام شد — ملاقات این روز کنسل می‌شود (وضعیت: تکمیل‌شده/لغو)
+                        _ped_pending = {}
+                        _ped_grace = 0.0
+                elif not paused and events.is_idle() and can_play():
+                        _ped_grace += dt
+                        if _ped_grace >= 1.2:
+                                _ped_enter(int(_ped_pending.get("look", 0)), int(_ped_pending.get("dir", 1)))
+        # آزادکردن قفل فروشنده پس از رفتن کامل از صحنه
+        if events.is_owner("peddler") and not peddler.active:
+                events.release("peddler")
 
         # ضربان قلب بحرانی (مرجع state.heartT)
         var hp_ratio := tower_hp / maxf(1.0, tower_max)

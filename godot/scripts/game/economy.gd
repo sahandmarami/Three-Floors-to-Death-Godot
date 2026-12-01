@@ -20,6 +20,7 @@ var buffs := {"vest": false, "goldAmmo": false, "helmet": false}
 var bps := {"tesla": false, "missile": false, "flame": false}          # نقشه‌های خریداری‌شده
 var torch := {"owned": false, "battery": 100.0}                        # چراغ‌قوه (افکت تاریکی در فاز ۵)
 var peddler := {"cd": 0, "here": false, "visits": 0}                   # state.peddler مرجع (خط ۶۵۲۹)
+var videos_seen := {}                 # ویدیوهای داستان پخش‌شده — بخش ۶ v0.2.4 (ضدپخش مجدد)
 var night_hint_shown := false   # پیام آموزشی «شب شود» — فقط یک‌بار در طول بازی (v0.2.1)
 var radio_done := false         # معمای «کوک بی‌سیم» حل شده؟ (v0.2.2 — بخش ۸)
 var d1_choice := ""            # تصمیم D1_N03 فصل ۱ — "probe" / "rest" (v0.2.3 بخش ۵)
@@ -126,6 +127,18 @@ func collect_save() -> Dictionary:
         d["weapons"] = weapon_owned.duplicate()
         for s in backpack:
                 d.backpack.append(null if s == null else {"id": s.id})
+        # ---------- v0.2.4 بخش ۴ — موجودی فروشندهٔ دوره‌گرد جدای فروشگاه اصلی ----------
+        # کالاهای پیشنهاد این بازدید + وضعیت خریدشان + حضور فروشنده، همه در سیو؛
+        # پس از بارگذاری هم هیچ کالای خریداری‌نشده‌ای در فروشگاه اصلی ظاهر نمی‌شود.
+        if world != null:
+                d["peddlerStock"] = world.peddler_stock.duplicate(true)
+                d["peddlerHere"] = bool(peddler.here) and world.peddler.active
+                d["peddlerLook"] = int(world.peddler.look)
+        else:
+                d["peddlerStock"] = []
+                d["peddlerHere"] = false
+                d["peddlerLook"] = 0
+        d["videosSeen"] = videos_seen.duplicate()
         return d
 
 func save_game() -> bool:
@@ -199,6 +212,10 @@ func apply_save(d: Dictionary) -> void:
                 stats[k] = int(st.get(k, 0))
         weapon_spent = int(d.get("weaponSpent", 0))
         saved_wave = int(d.get("wave", 0))
+        # v0.2.4 — ویدیوهای دیده‌شده (ضدپخش مجدد پس از بارگذاری)
+        var vs = d.get("videosSeen", {})
+        videos_seen = vs.duplicate() if typeof(vs) == TYPE_DICTIONARY else {}
+        # توجه: peddlerStock/peddlerHere/peddlerLook در World.continue_game بازیابی می‌شود
         economy_changed.emit()
 
 ## پاک‌کردن سیو (بعد از باخت نهایی مطابق مرجع سیو می‌ماند؛ این تابع فقط برای تست/شروع تازه است)
@@ -220,6 +237,7 @@ func reset() -> void:
         bps = {"tesla": false, "missile": false, "flame": false}
         torch = {"owned": false, "battery": 100.0}
         peddler = {"cd": 0, "here": false, "visits": 0}
+        videos_seen = {}
         night_hint_shown = false
         radio_done = false
         d1_choice = ""

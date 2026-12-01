@@ -59,6 +59,7 @@ const ANN_SCENE3 := ["صداها نزدیک می‌شوند...", "آماده ب�
 var world: Node = null
 var _seen := {}                    # شناسه‌های اجراشده در این اجرا (ضدتکرار مرجع)
 var _decision_open := false
+var _queued_play := {}             # دیالوگ به‌تعویق‌افتاده — v0.2.4 (گم نمی‌شود، دوبار اجرا نمی‌شود)
 
 func _ready() -> void:
         layer = 21                      # کارت تصمیم — بالای اورلی‌های HUD (20)
@@ -76,12 +77,43 @@ func _lines(ids: Array) -> Array:
         return out
 
 ## پخش خطوط داستانی به‌صورت گفت‌وگوی مسدودکننده (DLG.start مرجع — لمس=ادامه)
+## v0.2.4 — قفل DIALOGUE: فقط از حالت آزاد شروع می‌شود؛ اگر فروشنده روی صحنه است
+## دیالوگ بخشی از همان صحنه است (بدون قفل جدا)؛ در بقیهٔ موارد در صف می‌ماند.
 func play(ids: Array, on_done: Callable = Callable()) -> void:
         var lines := _lines(ids)
         if lines.is_empty():
                 if on_done.is_valid():
                         on_done.call()
                 return
+        var ev: EventManager = world.events if world != null and world.get("events") != null else null
+        if ev != null:
+                if not ev.is_idle() and not ev.is_owner("peddler") and not ev.is_owner("story"):
+                        if _queued_play.is_empty():
+                                _queued_play = {"ids": ids, "on_done": on_done}
+                                ev.enqueue("story", EventManager.St.DIALOGUE_ACTIVE, _play_queued)
+                        return
+                if ev.is_idle() and not ev.is_owner("story"):
+                        ev.acquire("story", EventManager.St.DIALOGUE_ACTIVE)
+        _play_lines(lines, on_done)
+
+## ادامهٔ دیالوگ به‌تعویق‌افتاده — قفل از قبل مالِ story است
+func _play_queued() -> void:
+        var q: Dictionary = _queued_play
+        _queued_play = {}
+        if q.is_empty():
+                return
+        var lines := _lines(q.get("ids", []))
+        if lines.is_empty():
+                if world != null:
+                        world.events.release("story")
+                var cb0: Callable = q.get("on_done", Callable())
+                if cb0.is_valid():
+                        cb0.call()
+                return
+        _play_lines(lines, q.get("on_done", Callable()))
+
+## بدنهٔ پخش خطوط (جداشده برای مسیر صف)
+func _play_lines(lines: Array, on_done: Callable) -> void:
         var subs: SubtitleLayer = world.subs
         var first := true
         for ln in lines:

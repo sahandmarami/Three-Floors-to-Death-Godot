@@ -273,10 +273,13 @@ func _ready() -> void:
         world._on_bubble_advanced()
         world._on_bubble_advanced()
         world._on_bubble_advanced()
-        check("peddler shop opens", world.peddler.phase == "stay" and world.shop.tab == "ped")
+        # v0.2.4 — تب دستفروش حذف شد؛ فروشگاهِ فروشنده فقط پنجرهٔ خودش است
+        check("peddler shop opens (stay + own window)", world.peddler.phase == "stay"
+                and world.shop.ped_dialog_open() and world.shop.ped_rows.size() == world.peddler_stock.size())
         check("peddler dialog visible", world.shop.ped_dialog_open())
         check("peddler rows built", world.shop.ped_rows.size() == world.peddler_stock.size())
-        check("stock tiles built", world.shop.stock_tiles.size() == world.peddler_stock.size())
+        # v0.2.4 — کاشی تب دستفروش حذف شد؛ کارت‌ها فقط در پنجرهٔ فروشنده‌اند
+        check("peddler cards built (no shop tiles)", world.shop.ped_rows.size() == world.peddler_stock.size())
         # خرید از دستفروش — برداشت سکهٔ قطعی
         var it0: Dictionary = world.peddler_stock[0]
         var id0 := str(it0.id)
@@ -484,21 +487,26 @@ func _ready() -> void:
         # ---------- بخش ۱: تم مشترک و استاندارد دکمه‌ها ----------
         check("shared theme exists (v0.2.3)", UiKit.shared_theme() != null)
         check("hud root uses shared theme (v0.2.3)", world.hud.get_child(0).theme == UiKit.shared_theme())
-        check("topbar icon centered via container (v0.2.3)",
-                world.hud.backpack_btn.get_child(0) is CenterContainer
-                and world.hud.mute_btn.get_child(0) is CenterContainer)
+        # v0.2.4 — دکمه‌های نوار بالا از تکسچر شیت (۴۶×۴۶ یکنواخت)
+        check("topbar tex buttons uniform 46 (v0.2.4)",
+                world.hud.backpack_btn.custom_minimum_size == Vector2(46, 46)
+                and world.hud.shop_top_btn.custom_minimum_size == Vector2(46, 46)
+                and world.hud.pause_tex_btn.custom_minimum_size == Vector2(46, 46)
+                and world.hud.mute_btn.custom_minimum_size.x == 46)
         check("pause menu uses icon+text standard (v0.2.3)",
                 world.hud.pause_overlay != null)
 
-        # ---------- بخش ۲: فروشگاه ۴۰٪ + کارت‌های ۳ ستونه ----------
+        # ---------- بخش ۲ (v0.2.4): فروشگاه ۳۵٪ + کارت‌های ۲ ستونه + بدون تب دستفروش ----------
         world.shop.open_panel("up")
         await get_tree().process_frame
-        check("shop panel width 40% = 384 (v0.2.3)", world.shop.panel.custom_minimum_size.x == 384,
+        check("shop panel width 340 (v0.2.4)", world.shop.panel.custom_minimum_size.x == 340,
                 str(world.shop.panel.custom_minimum_size.x))
-        check("shop grid 3 columns (v0.2.3)", world.shop.grid.columns == 3)
-        check("shop tile uniform card (v0.2.3)", world.shop.grid.get_child(0).custom_minimum_size == Vector2(116, 134))
-        check("shop scroll capped ≤ 276 (v0.2.3)", world.shop.scroll.custom_minimum_size.y <= 276.0)
-        check("peddler dialog compact 330 (v0.2.3)", world.shop.ped_panel.custom_minimum_size.x == 330)
+        check("shop grid 2 columns (v0.2.4)", world.shop.grid.columns == 2)
+        check("shop tile uniform card (v0.2.4)", world.shop.grid.get_child(0).custom_minimum_size == Vector2(154, 136))
+        check("shop scroll capped ≤ 278 (v0.2.4)", world.shop.scroll.custom_minimum_size.y <= 278.0)
+        check("peddler dialog compact 330 (v0.2.4)", world.shop.ped_panel.custom_minimum_size.x == 330)
+        check("peddler buy button inside card (v0.2.4)", world.shop.ped_rows.size() == 0
+                or (world.shop.ped_rows[0] as PanelContainer).is_ancestor_of((world.shop.ped_rows[0] as PanelContainer).get_meta("buy_btn")))
         world.shop._on_close()
 
         # ---------- بخش ۳: ارشان — دفاع واقعی پای برج ----------

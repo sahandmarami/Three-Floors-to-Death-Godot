@@ -66,6 +66,86 @@ const HEART_RED := Color("#ff6d61")
 static var _grad_cache := {}
 
 # ============================================================
+# دکمه‌های تصویری v0.2.4 — بخش ۱ درخواست کاربر
+# شیت دکمهٔ کاربر: ۱۵ دکمهٔ افقی + ۸ آیکون مربعی (assets/images/ui)
+#   · متن فارسی داخل تصاویر «حک شده» — روی آن‌ها Label نوشته نمی‌شود
+#   · نسبت طول/عرض هر تصویر حفظ می‌شود (STRETCH_KEEP_ASPECT_CENTERED) —
+#     دکمه کشیده/فشرده نمی‌شود؛ چون متن داخل تصویر است NinePatch هم به‌کار
+#     نمی‌رود (کشیدگی وسط تصویر، متن را خراب می‌کرد)
+#   · حالت hover/pressed/disabled با تغییرِ ظریفِ روشنایی/شفافیت ساخته می‌شود
+# ============================================================
+const BTN_DIR := "res://assets/images/ui/"
+static var _btn_tex_cache := {}
+
+static func btn_tex(file: String) -> Texture2D:
+        var key := BTN_DIR + file
+        if _btn_tex_cache.has(key):
+                return _btn_tex_cache[key]
+        var t: Texture2D = load(key)
+        _btn_tex_cache[key] = t
+        return t
+
+## دکمهٔ تصویری افقی (متن حک‌شده) — ارتفاع داده‌شده، عرض = متناسب تصویر
+static func tex_button(file: String, height: float, id := "") -> TexBtn:
+        var b := TexBtn.new()
+        if id != "":
+                b.name = id
+        var t: Texture2D = btn_tex(file)
+        b.texture_normal = t
+        b.ignore_texture_size = true
+        b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+        var aspect := 3.4
+        if t != null and t.get_width() > 0:
+                aspect = float(t.get_width()) / float(t.get_height())
+        b.custom_minimum_size = Vector2(ceilf(height * aspect), floorf(height))
+        b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+        b.focus_mode = Control.FOCUS_NONE
+        b._wire_states()
+        return b
+
+## دکمهٔ آیکون مربعی — برای کنترل‌های کوچک گیم‌پلی (نوار بالا/بستن پنجره‌ها)
+static func icon_tex_button(file: String, side: float, id := "") -> TexBtn:
+        var b := tex_button(file, side, id)
+        # مربع‌سازی کادر — تصویر خودش وسط کادر با نسبت درست می‌نشیند
+        b.custom_minimum_size = Vector2(side, side)
+        return b
+
+## قاب هم‌سبک با آیکون‌های شیت — برای گلیف‌های برداری (مثل صدا) تا نوار بالا یکدست بماند
+static func icon_frame_style() -> StyleBoxFlat:
+        var sb := StyleBoxFlat.new()
+        sb.bg_color = Color("#0e1a38")
+        sb.set_corner_radius_all(12)
+        sb.border_color = Color("#3f8ce8")
+        sb.set_border_width_all(3)
+        sb.shadow_color = Color(0, 0, 0, 0.45)
+        sb.shadow_size = 5
+        return sb
+
+class TexBtn extends TextureButton:
+        ## دکمهٔ تصویری با حالت‌های ظریف: hover روشن‌تر، pressed تیره‌تر، disabled کم‌رنگ
+        var _base := Color(1, 1, 1, 1)
+
+        func _wire_states() -> void:
+                mouse_entered.connect(func() -> void:
+                        if not disabled:
+                                self_modulate = Color(1.12, 1.12, 1.06, 1.0))
+                mouse_exited.connect(func() -> void:
+                        if not disabled:
+                                self_modulate = _base)
+                button_down.connect(func() -> void:
+                        self_modulate = Color(0.82, 0.82, 0.88, 1.0))
+                button_up.connect(func() -> void:
+                        self_modulate = Color(1.12, 1.12, 1.06, 1.0) if is_hovered() else _base)
+
+        ## حالت غیرفعال — ظریف: کم‌رنگ و خاکستری (بدون تصویر تازه)
+        func set_enabled(v: bool) -> void:
+                disabled = not v
+                if disabled:
+                        self_modulate = Color(0.62, 0.62, 0.66, 0.62)
+                else:
+                        self_modulate = _base
+
+# ============================================================
 # تم مشترک رابط — بخش ۱ درخواست v0.2.3
 # یک Theme واحد برای همهٔ دکمه‌ها/برچسب‌ها؛ هر CanvasLayer ریشهٔ خودش را
 # با apply_theme() ست می‌کند و دکمه‌ها فقط «variation» می‌گیرند.
