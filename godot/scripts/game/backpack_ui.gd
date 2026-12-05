@@ -61,7 +61,7 @@ func _build() -> void:
         sb.shadow_color = Color(0, 0, 0, 0.6)
         sb.shadow_size = 16
         panel.add_theme_stylebox_override("panel", sb)
-        panel.custom_minimum_size = Vector2(470, 0)
+        panel.custom_minimum_size = Vector2(380, 0)
         var cc := CenterContainer.new()
         cc.set_anchors_preset(Control.PRESET_FULL_RECT)
         cc.mouse_filter = Control.MOUSE_FILTER_IGNORE

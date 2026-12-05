@@ -78,7 +78,7 @@ var subs: SubtitleLayer            # زیرنویس تک‌خطی پایین ص�
 var arshan: Arshan                 # ارشان — دیده‌بان روی بام
 var radio: RadioUi                 # معمای «کوک بی‌سیم»
 var bp_ui: BackpackUi              # پنجرهٔ کوله‌پشتی
-var menu_bg: MenuBackdrop          # پس‌زمینهٔ هنری متحرک منو
+var menu_bg: MenuVideo            # پس‌زمینهٔ ویدیویی متحرک منو (بند ۳ v0.2.5)
 var cine: DefeatCine = null        # کات‌سین مرگ و تخریب برج
 var intro_active := false          # در حال پخش کات‌سین افتتاحیه
 var heartbeat_cd := 0.0
@@ -109,9 +109,10 @@ func _ready() -> void:
         shake_root.name = "ShakeRoot"
         add_child(shake_root)
 
-        # پس‌زمینهٔ متحرک منو — پشت صحنهٔ بازی؛ فقط در حالت منو دیده می‌شود
-        menu_bg = MenuBackdrop.new()
-        menu_bg.name = "MenuBackdrop"
+        # پس‌زمینهٔ ویدیویی متحرک منو (بند ۳ v0.2.5) — فایل کاربر، Loop، پشت همهٔ محتوا؛
+        # فقط در حالت منو پخش می‌شود (Layer −۱۰؛ پخش/توقف با set_active)
+        menu_bg = MenuVideo.new()
+        menu_bg.name = "MenuVideoBg"
         menu_bg.visible = true
         add_child(menu_bg)
 
@@ -123,12 +124,13 @@ func _ready() -> void:
         tower_view.name = "TowerView"
         shake_root.add_child(tower_view)
 
-        # ارشان — نقطهٔ دفاعی پای برج، سمت راست دروازه (بخش ۳ v0.2.3):
-        #   نه کنار پرچمِ بام، نه در مسیر/دیدِ آرش روی بام
+        # ارشان — بند ۵ v0.2.5: روی بام کنار پرچم (عیناً جای مرجع drawTowerArshan:
+        # x=TOWER.x+38، پای روی خط بام) — همراه آرش دفاع می‌کند؛ بعد از برج و قبل از
+        # آرش ترسیم می‌شود تا همیشه پشت آراش باشد
         arshan = Arshan.new()
         arshan.name = "Arshan"
         arshan.world = self
-        arshan.position = Vector2(TFTD.TOWER_X + TFTD.TOWER_BASE_HALF + 40.0, TFTD.GROUND_Y)
+        arshan.position = Vector2(TFTD.TOWER_X + TFTD.ARSHAN_ROOF_DX, TFTD.TOWER_TOP_Y - 1.0)
         shake_root.add_child(arshan)
 
         entities = Node2D.new()
@@ -514,14 +516,16 @@ func start_game() -> void:
         _horde_listen_done = false
         _story_on_done = Callable()
         _update_hud()
-        # ---------- شروع سینمایی افتتاحیه — بخش ۶ v0.2.4 ----------
-        # اگر ویدیوی داستان آماده شده باشد (assets/videos + manifest): پخش ویدیو؛
+        # ---------- شروع سینمایی افتتاحیه — بخش ۶ v0.2.4 + بند ۲ v0.2.5 ----------
+        # ویدیوی نهایی سینمایی کاربر (assets/videos + manifest) پخش می‌شود؛
         # وگرنه کات‌سین اسپرایتیِ مرجع (بدون هیچ تصویر ثابتِ جانشین).
+        # صدای ویدیو باید تمیز شنیده شود — موسیقی بازی هم‌زمان قطع (بدون هم‌پوشانی صدا)
         intro_active = true
         mode = "intro"
         hud.set_menu_mode(true)
         events.acquire("cine", EventManager.St.CUTSCENE_ACTIVE)
         if StoryVideoPlayer.has_video("intro"):
+                audio.music_stop()
                 video_player.play("intro", func() -> void:
                         economy.videos_seen["intro"] = true
                         economy.save_game()
@@ -584,7 +588,11 @@ func continue_game() -> void:
         player.rotation = 0.0
         # v0.2.4 — ادامهٔ بازی هرگز کات‌سین/ویدیوی افتتاحیه را پخش نمی‌کند:
         # اینتروی ساخته‌شده در start_game پاک می‌شود و قفل سینمایی آزاد می‌ماند
+        # v0.2.5 بند ۲ — پخش‌کنندهٔ ویدیو هم کامل teardown می‌شود تا ویدیوی اینترو
+        # هرگز روی گیم‌پلی ادامه پیدا نکند و صدای آن دوبار پخش نشود
         intro_active = false
+        if video_player != null and is_instance_valid(video_player):
+                video_player.teardown()
         for c in get_children():
                 if c is IntroCine:
                         c.queue_free()
@@ -1607,7 +1615,6 @@ func _process(delta: float) -> void:
         player.anim_time = anim_time
         arshan.anim_time = anim_time
         arshan.dayness = dayness
-        menu_bg.anim_time = anim_time
         fx_layer.queue_redraw()
 
         if paused:
@@ -1628,11 +1635,12 @@ func _process(delta: float) -> void:
         elif mode == "victory" and audio.music_current() != "victory":
                 audio.music_set("victory")
 
-        # ---------- نمای منو: صحنهٔ گیم‌پلی پنهان، پس‌زمینهٔ هنری ----------
+        # ---------- نمای منو: صحنهٔ گیم‌پلی پنهان، پس‌زمینهٔ ویدیویی متحرک ----------
         var menu_vis := mode == "menu"
         if shake_root.visible == menu_vis:
                 shake_root.visible = not menu_vis
                 menu_bg.visible = menu_vis
+                menu_bg.set_active(menu_vis)     # بند ۳ v0.2.5 — پخش فقط در منو (صرفه‌جویی منابع)
 
         # ---------- ارشان: رصد و بارک‌ها (بخش ۸) ----------
         arshan.tick(dt, dayness < 0.45, mode == "playing" and not paused, mode == "day")

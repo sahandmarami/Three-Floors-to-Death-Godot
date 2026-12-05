@@ -61,18 +61,18 @@ func _ready() -> void:
         check("shop grid 2 columns", world.shop.grid.columns == 2)
         world.shop.open_panel("up")
         await get_tree().process_frame
-        check("shop width 340 (35%)", world.shop.panel.custom_minimum_size.x == 340)
+        check("shop width 300 (v0.2.5 کوچک‌تر)", world.shop.panel.custom_minimum_size.x == 300)
         var sizes := true
         var uniform_h := true
         for c in world.shop.grid.get_children():
                 var b := c as Button
                 if b == null or b.custom_minimum_size == Vector2.ZERO:
                         continue
-                if b.custom_minimum_size.y != 136.0:
+                if b.custom_minimum_size.y != 124.0:
                         uniform_h = false
-        check("shop tiles uniform height 136", uniform_h)
+        check("shop tiles uniform height 124 (v0.2.5)", uniform_h)
         var scroll_h: float = world.shop.scroll.custom_minimum_size.y
-        check("shop scroll max 2 rows (≤278)", scroll_h <= 278.0, "h=" + str(scroll_h))
+        check("shop scroll max 2 rows (≤262, v0.2.5)", scroll_h <= 262.0, "h=" + str(scroll_h))
         world.shop._on_close()
 
         # ---------- بخش ۴: جدایی دو موجودی ----------
@@ -265,15 +265,18 @@ func _ready() -> void:
         await get_tree().process_frame
         check("shop closed → IDLE", ev.is_idle())
 
-        # ---------- بخش ۶: سیستم ویدیو ----------
-        check("video manifest absent → no video", not StoryVideoPlayer.has_video("intro"))
+        # ---------- بخش ۶: سیستم ویدیو (v0.2.5: مانیفست واقعی) ----------
+        check("video manifest present with intro files (v0.2.5 ویدیوی واقعی)",
+                StoryVideoPlayer.has_video("intro"))
         var called := {"done": false}
-        world.video_player.play("intro", func() -> void: called["done"] = true)
+        world.video_player.play("nonexistent_key", func() -> void: called["done"] = true)
         await get_tree().process_frame
-        check("missing video → instant finish callback (no placeholder visuals)", called["done"]
+        check("missing id → instant finish callback (no placeholder visuals)", called["done"]
                 and not world.video_player.visible)
-        var m := StoryVideoPlayer.load_manifest()
-        check("bad/missing manifest → empty dict (no crash)", m.is_empty())
+        var m: Dictionary = StoryVideoPlayer.load_manifest()
+        check("manifest parse → dict with intro (no crash)", not m.is_empty()
+                and m.has("intro"))
+        world.video_player.teardown()
 
         # ---------- پایان ----------
         print("== v0.2.4: ", checks - fails, "/", checks, " passed ==")

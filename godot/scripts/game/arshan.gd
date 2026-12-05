@@ -1,22 +1,24 @@
 class_name Arshan
 extends Node2D
-## ارشان — همراهِ رادیویی و مدافعِ برج (v0.2.3 بخش ۳).
-## جایگاه: نقطهٔ دفاعی مناسب و قابل‌مشاهده — پای برج، سمت راست دروازه؛
-##   نه کنار پرچم، نه در مسیر حرکت/دیدِ آرش روی بام.
+## ارشان — همراهِ رادیویی و مدافعِ برج (بند ۵ v0.2.5).
+## جایگاه: روی بام کنار پرچم — عیناً مرجع drawTowerArshan (x=TOWER.x+38، پای روی
+##   خط بام)؛ هم‌زمان با آرش در قسمت بالای برج و همیشه پشت او ترسیم می‌شود.
 ## وظیفهٔ رادیویی حفظ شده (بخش ۸ v0.2.2): بارک‌های aw1..aw6 همان کلیپ‌های مرجع،
 ##   رصدِ واقعی وضعیت بازی، راهنمای رادیو — متن و صدای عیناً همان کلیپ‌ها.
-## وظیفهٔ دفاعی تازه (همان بخش ۳ v0.2.3):
+## وظیفهٔ دفاعی — مستقل از آرش (بند ۵ v0.2.5):
 ##   · نزدیک‌ترین زامبی در برد را تشخیص می‌دهد و به سمتش می‌چرخد
-##   · با فاصلهٔ زمانی ثابت شلیک می‌کند؛ گلولهٔ قابل‌مشاهده (رگبارِ world.bullets)
-##   · برخورد گلوله = hit_zombie استاندارد → سلامتی زامبی کم می‌شود و کشتار ثبت
-##   · شدت متعادل: دمیج ۲ هر ۱٫۴ ثانیه در برد ۲۸۰ — جای نبرد اصلی آراش را نمی‌گیرد
+##   · شلیک خودکار با نسبت مرجع کاربر: سرعت ≈ ۴۰٪ سرعتِ آرش، دمیج ≈ ۵۰٪ دمیجِ آرش
+##     (مشتق از سلاح فعلی بازیکن — ارشان همیشه ضعیف‌تر از آرش می‌ماند)
+##   · گلولهٔ قابل‌مشاهده (رگبارِ world.bullets)؛ برخورد = hit_zombie استاندارد
+##     → سلامتی زامبی کم می‌شود و کشتار با src=arshan ثبت می‌شود
 ## فریم‌های آمادهٔ کاربر (۸ فریم Walk) — بدون فریم جدید؛ ایستادن = فریم ۱
 
 signal bark_requested(key: String, text: String, voice: String)
 
-const DEF_RANGE := 280.0          # برد شلیک دفاعی
-const DEF_INTERVAL := 1.4         # فاصلهٔ شلیک (ثانیه)
-const DEF_DMG := 2                # دمیج هر گلوله — متعادل، مکمل آرش
+const DEF_RANGE := 300.0          # برد شلیک دفاعی از بام
+const RATE_RATIO := 0.4           # نسبت مرجع کاربر: سرعت شلیک ارشان ≈ ۴۰٪ آرش
+const DMG_RATIO := 0.5            # نسبت مرجع کاربر: دمیج ارشان ≈ ۵۰٪ آرش
+const MIN_INTERVAL := 0.35        # کف ایمنی نرخ — ارشان هرگز رگبار تند نمی‌زند
 const BULLET_SPD := 640.0
 const MUZZLE_H := -17.0           # ارتفاع لوله از پای پا (هم‌ارز آرش)
 
@@ -94,6 +96,18 @@ func _find_target() -> Node2D:
                         best = z
         return best
 
+## فاصلهٔ شلیک ارشان — ≈ ۴۰٪ سرعتِ آرش (نرخ مرجع کاربر) + کف ایمنی
+func _def_interval() -> float:
+        if world == null or world.economy == null:
+                return 0.75
+        return maxf(MIN_INTERVAL, world.economy.fire_rate(world.economy.current_weapon, false) / RATE_RATIO)
+
+## دمیج گلولهٔ ارشان — ≈ ۵۰٪ دمیجِ آرش (نسبت مرجع کاربر) + کف ۱
+func _def_dmg() -> int:
+        if world == null or world.economy == null:
+                return 2
+        return maxi(1, roundi(float(world.economy.weapon_dmg(world.economy.current_weapon, false)) * DMG_RATIO))
+
 ## حلقهٔ شب/روز — رصد + بارک + دفاع
 func tick(dt: float, night: bool, playing: bool, day_mode: bool) -> void:
         anim_time += dt
@@ -116,7 +130,7 @@ func tick(dt: float, night: bool, playing: bool, day_mode: bool) -> void:
                 sprite.flip_h = look < 0
                 fire_cd -= dt
                 if has_target and fire_cd <= 0.0:
-                        fire_cd = DEF_INTERVAL
+                        fire_cd = _def_interval()
                         _fire()
         else:
                 has_target = false
@@ -188,7 +202,7 @@ func _fire() -> void:
         world.bullets.append({
                 "x": m.x, "y": m.y,
                 "vx": cos(aim_angle) * BULLET_SPD, "vy": sin(aim_angle) * BULLET_SPD,
-                "dmg": DEF_DMG, "r": 4.0, "life": 0.8,
+                "dmg": _def_dmg(), "r": 4.0, "life": 0.8,
                 "knock": 1.0, "dead": false, "pellet": false,
                 "gold": false, "src": "arshan",
         })

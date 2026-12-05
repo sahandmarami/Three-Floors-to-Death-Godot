@@ -23,7 +23,7 @@ const WHO := {
 signal advanced            # لمسِ ادامهٔ دیالوگ مسدودکننده
 
 var audio: AudioSys = null
-var font_bold: FontFile = null
+var font_bold: FontFile = null            # وزن متن زیرنویس: Medium (بند ۴ v0.2.5 — نه همه‌چیز Bold)
 
 var box: PanelContainer
 var rtl_text: RichTextLabel
@@ -38,7 +38,7 @@ var _cur_line_w := 0.0               # عرض اندازه‌گیری‌شدهٔ
 
 func _ready() -> void:
         layer = 7                      # بالای HUD(5) و زیر فروشگاه(10)/اورلی‌ها(20)
-        font_bold = load("res://assets/fonts/ttf/Vazirmatn-Bold.ttf")
+        font_bold = load("res://assets/fonts/ttf/Vazirmatn-Medium.ttf")
         box = PanelContainer.new()
         box.name = "SubBox"
         var sb := StyleBoxFlat.new()

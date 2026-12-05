@@ -37,7 +37,10 @@ func _ready() -> void:
         check("audio system exists (v0.2.2)", world.audio != null)
         check("arshan exists (v0.2.2)", world.arshan != null and world.arshan.frames.size() == 8)
         check("radio ui exists (v0.2.2)", world.radio != null)
-        check("menu backdrop exists (v0.2.2)", world.menu_bg != null)
+        check("menu video bg exists (v0.2.5)", world.menu_bg != null and world.menu_bg is MenuVideo
+                and world.menu_bg.player != null and world.menu_bg.player.stream != null)
+        check("menu video loop on (v0.2.5)", world.menu_bg.player.loop)
+        check("menu video silent under menu music (v0.2.5)", world.menu_bg.player.volume_db <= -60.0)
         # فاز ۲٫۱: چیپ سلاح حذف شد (مطابق مرجع) — تعویض با ۱/۸/۹ یا تب «سلاح‌ها»
         check("hud weapon chip removed (HTML match)", not ("weapon_chip" in world.hud))
         check("pc mode: no touch arrows", not world.hud.arrows_box.visible and not world.hud.touch_mode)
@@ -46,11 +49,13 @@ func _ready() -> void:
         # ---------- شروع بازی ----------
         Economy.delete_save()
         world.start_game()
-        # v0.2.3 بخش ۵ — اینترو سینمایی: ۴ صحنهٔ مرجع + دیالوگ عیناً اصلی
+        # فاز ۲٫۵ بند ۲ — اینترو: ویدیوی نهایی کاربر پخش می‌شود (manifest + files)
         check("intro cine active (v0.2.3)", world.mode == "intro" and world.intro_active)
+        check("intro video playing (v0.2.5)", world.video_player.visible and world.video_player._playlist.size() == 8)
         check("intro scene count = 4 (v0.2.3)", IntroCine.SCENES.size() == 4)
         check("intro dlg scene1 exact (v0.2.3)", str(IntroCine.SCENES[0].lines[0].text).begins_with("همه‌چیز با یک ویروس شروع شد"))
         check("intro dlg scene4 radio exact (v0.2.3)", str(IntroCine.SCENES[3].lines[0].v) == "r30r")
+        world.video_player.teardown()   # پاکسازی ویدیو برای ادامهٔ تست
         world._on_intro_finished()      # پایان سریع اینترو برای ادامهٔ تست
         check("mode intermission after intro", world.mode == "intermission")
         check("start coins = 30", world.coins == 30, str(world.coins))
@@ -499,33 +504,42 @@ func _ready() -> void:
         # ---------- بخش ۲ (v0.2.4): فروشگاه ۳۵٪ + کارت‌های ۲ ستونه + بدون تب دستفروش ----------
         world.shop.open_panel("up")
         await get_tree().process_frame
-        check("shop panel width 340 (v0.2.4)", world.shop.panel.custom_minimum_size.x == 340,
+        check("shop panel width 300 (v0.2.5 کوچک‌تر)", world.shop.panel.custom_minimum_size.x == 300,
                 str(world.shop.panel.custom_minimum_size.x))
         check("shop grid 2 columns (v0.2.4)", world.shop.grid.columns == 2)
-        check("shop tile uniform card (v0.2.4)", world.shop.grid.get_child(0).custom_minimum_size == Vector2(154, 136))
-        check("shop scroll capped ≤ 278 (v0.2.4)", world.shop.scroll.custom_minimum_size.y <= 278.0)
+        check("shop tile uniform card (v0.2.5)", world.shop.grid.get_child(0).custom_minimum_size == Vector2(134, 124))
+        check("shop scroll capped ≤ 262 (v0.2.5)", world.shop.scroll.custom_minimum_size.y <= 262.0)
         check("peddler dialog compact 330 (v0.2.4)", world.shop.ped_panel.custom_minimum_size.x == 330)
         check("peddler buy button inside card (v0.2.4)", world.shop.ped_rows.size() == 0
                 or (world.shop.ped_rows[0] as PanelContainer).is_ancestor_of((world.shop.ped_rows[0] as PanelContainer).get_meta("buy_btn")))
         world.shop._on_close()
 
-        # ---------- بخش ۳: ارشان — دفاع واقعی پای برج ----------
-        check("arshan at defensive ground spot (v0.2.3)",
-                world.arshan.position == Vector2(TFTD.TOWER_X + TFTD.TOWER_BASE_HALF + 40.0, TFTD.GROUND_Y),
+        # ---------- بخش ۳: ارشان — بامِ برج، دفاع مستقل با نسبت مرجع ----------
+        check("arshan on roof beside flag (v0.2.5 — مرجع HTML)",
+                world.arshan.position == Vector2(TFTD.TOWER_X + TFTD.ARSHAN_ROOF_DX, TFTD.TOWER_TOP_Y - 1.0),
                 str(world.arshan.position))
-        check("arshan not on roof next to flag (v0.2.3)", world.arshan.position.y == TFTD.GROUND_Y)
+        check("arshan on top with arash (v0.2.5)", world.arshan.position.y < TFTD.TOWER_TOP_Y + 2.0
+                and absf(world.arshan.position.x - world.player.position.x) < 80.0)
         var zt := world.spawn_zombie("normal")
         zt.position.x = world.arshan.position.x - 120.0
         zt.position.y = TFTD.GROUND_Y
         var nb := world.bullets.size()
         world.arshan.tick(0.016, true, true, false)
-        check("arshan detects zombie in range (v0.2.3)", world.arshan.has_target)
+        check("arshan detects zombie in range (v0.2.5)", world.arshan.has_target)
         world.arshan.fire_cd = 0.0
         world.arshan.tick(0.016, true, true, false)
-        check("arshan fires bullet (v0.2.3)", world.bullets.size() == nb + 1)
+        check("arshan fires bullet (v0.2.5)", world.bullets.size() == nb + 1)
+        # نسبت مرجع کاربر: نرخ ۴۰٪ و دمیج ۵۰٪ آرش (کلت: rate ۰٫۳ → ۰٫۷۵ / dmg ۳ → ۲)
+        check("arshan interval = 40% of arash rate (v0.2.5)",
+                absf(world.arshan._def_interval() - (TFTD.WEAPONS["pistol"].rate / 0.4)) < 0.001,
+                str(world.arshan._def_interval()))
+        check("arshan dmg = 50% of arash dmg (v0.2.5)",
+                world.arshan._def_dmg() == int(round(float(TFTD.WEAPONS["pistol"].dmg) * 0.5))
+                and world.arshan._def_dmg() < TFTD.WEAPONS["pistol"].dmg,
+                str(world.arshan._def_dmg()))
         if world.bullets.size() > nb:
-                check("arshan bullet src + dmg (v0.2.3)",
-                        str(world.bullets[nb].src) == "arshan" and int(world.bullets[nb].dmg) == 2)
+                check("arshan bullet src + dmg (v0.2.5)",
+                        str(world.bullets[nb].src) == "arshan" and int(world.bullets[nb].dmg) == world.arshan._def_dmg())
         zt.queue_free()
         world.zombies.erase(zt)
 

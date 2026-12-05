@@ -313,7 +313,7 @@ func _apply_collapsed() -> void:
                 body.visible = not collapsed
         head_chev.kind = "chev_up" if collapsed else "chev_down"
         head_chev.queue_redraw()
-        panel.custom_minimum_size.x = 170 if collapsed else 340
+        panel.custom_minimum_size.x = 170 if collapsed else 300
 
 func toggle_panel() -> void:
         collapsed = not collapsed
@@ -787,14 +787,14 @@ class VecIcon extends Control:
                 draw_set_transform_matrix(Transform2D())
 
 # ================= کاشی فروشگاه — v0.2.4 بخش ۵: کارتِ هم‌اندازه، آیکون دقیقاً مرکز،
-# نام و قیمت زیر آیکون با فاصلهٔ مشخص (۲ ستون در عرض ۳۴۰)
+# نام و قیمت زیر آیکون با فاصلهٔ مشخص (۲ ستون در عرض ۳۰۰ — بند ۴ v0.2.5 جمع‌وجورتر)
 func _make_tile(kind: String, tex_path: String, vec_kind: String) -> Button:
         var b := Button.new()
         b.name = "tile_" + kind
         b.text = ""
         b.focus_mode = Control.FOCUS_NONE
         b.text_direction = Control.TEXT_DIRECTION_RTL
-        b.custom_minimum_size = Vector2(154, 136)
+        b.custom_minimum_size = Vector2(134, 124)
         b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         var sb := StyleBoxFlat.new()
         sb.bg_color = UiKit.TILE_A.lerp(UiKit.TILE_B, 0.42)
@@ -959,7 +959,7 @@ func refresh() -> void:
 ## بقیه با اسکرول (نه بزرگ‌شدن پنل) تا برج و شخصیت‌ها دیده شوند
 func _fit_scroll() -> void:
         var rows := int(ceil(grid.get_child_count() / 2.0))
-        scroll.custom_minimum_size.y = clampf(rows * 136.0 + maxf(0, rows - 1) * 6.0 + 8.0, 0.0, 278.0)
+        scroll.custom_minimum_size.y = clampf(rows * 124.0 + maxf(0, rows - 1) * 6.0 + 8.0, 0.0, 262.0)
 
 ## متن نام/قیمت/وضعیت همهٔ کاشی‌های فروشگاه (هم‌ارز tileStatus مرجع — خط ۲۰۰۹۲)
 ## توضیح اولین کالای زبانه به‌صورت پیش‌فرض در خط وضعیت می‌ماند (خوانا روی موبایل)

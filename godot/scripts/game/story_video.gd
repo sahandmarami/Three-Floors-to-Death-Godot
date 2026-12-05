@@ -1,13 +1,14 @@
 class_name StoryVideoPlayer
 extends CanvasLayer
-## پخش‌کنندهٔ ویدیوهای سینمایی داستان — بخش ۶ درخواست v0.2.4
+## پخش‌کنندهٔ ویدیوهای سینمایی داستان — بخش ۶ درخواست v0.2.4 + بند ۲ v0.2.5
 ## ------------------------------------------------------------------
-## کاربر خودش ویدیوهای داستان را آماده می‌کند؛ این نسخه فقط «سیستم پخش» را
-## آماده می‌کند و هیچ سکانس جایگزین/تصویر ثابتِ تازه‌ای نمی‌سازد:
-##   · VideoStreamPlayer گودو — پخش افقی ۱۶:۹ با لترباکس در قاب ۹۶۰×۵۶۰
-##   · صدای ویدیو پشتیبانی می‌شود (تراک صوتی داخل فایل Ogv)
+## ویدیوی نهایی سینمایی کاربر (Ogg Theora) در همین لایه پخش می‌شود:
+##   · VideoStreamPlayer گودو — پخش افقی ۱۶:۹ بدون کشیدگی در قاب ۹۶۰×۵۶۰
+##   · صدای ویدیو پشتیبانی می‌شود (تراک صوتی داخل Ogv) — موسیقی بازی هم‌زمان قطع
 ##   · دکمهٔ «رد کردن» + کلید Esc — پرش کامل سکانس
 ##   · زیرنویس تک‌خطی پایین صفحه — زمان‌بندی هماهنگ با ویدیو (از مانیفست)
+##   · پخش فهرستی: ورودی مانیفست می‌تواند «files» (چند قطعه) یا «file» داشته باشد؛
+##     همهٔ جریان‌ها قبل از شروع پیش‌بارگذاری می‌شوند تا قطعه‌ها بی‌گپ به هم بپیوندند
 ##   · انتقال درست به منو/گیم‌پلی بعد از پایان یا ردکردن (سیگنال finished)
 ##   · پس از بارگذاری سیو، ویدیو دوباره شروع نمی‌شود (continue هرگز پخش نمی‌کند)
 ##
@@ -30,6 +31,9 @@ var _sub_label: RichTextLabel
 var _subs: Array = []               # [{"t": float, "text": ..., "who": ...}]
 var _sub_idx := -1
 var _ended := false
+var _playlist: Array = []           # [VideoStream] — پیش‌بارگذاری‌شده (بند ۲ v0.2.5)
+var _pl_idx := 0
+var play_t := 0.0                   # زمان پخش جاری — مبنای زیرنویس (VideoStreamPlayer در 4.7 پوز ندارد)
 
 ## خواندن امن مانیفست — نبود فایل/ساختار نامعتبر = {} (بدون کرش، بدون پخش)
 static func load_manifest() -> Dictionary:
@@ -46,15 +50,19 @@ static func load_manifest() -> Dictionary:
         return parsed
 
 ## آیا ویدیویی برای این شناسه ثبت شده و فایلش واقعاً موجود است؟
+## (پشتیبانی از «file» تکی و «files» فهرستی — بند ۲ v0.2.5)
 static func has_video(id: String) -> bool:
         var m := load_manifest()
         var e = m.get(id, null)
         if typeof(e) != TYPE_DICTIONARY:
                 return false
         var fp := str(e.get("file", ""))
-        if fp == "":
-                return false
-        return ResourceLoader.exists(fp) or FileAccess.file_exists(fp)
+        if fp != "":
+                return ResourceLoader.exists(fp) or FileAccess.file_exists(fp)
+        var fl = e.get("files", null)
+        if typeof(fl) == TYPE_ARRAY and fl.size() > 0:
+                return FileAccess.file_exists(str(fl[0])) or ResourceLoader.exists(str(fl[0]))
+        return false
 
 static func entry_for(id: String) -> Dictionary:
         var m := load_manifest()
@@ -71,8 +79,23 @@ func play(id: String, done: Callable = Callable()) -> void:
         on_done = done
         _ended = false
         var e := entry_for(id)
-        var fp := str(e.get("file", ""))
-        if fp == "" or not (ResourceLoader.exists(fp) or FileAccess.file_exists(fp)):
+        # --- پخش فهرستی یا تک‌فایل (بند ۲ v0.2.5) — همهٔ جریان‌ها پیش‌بارگذاری می‌شوند ---
+        _playlist = []
+        _pl_idx = 0
+        if typeof(e.get("files", null)) == TYPE_ARRAY:
+                for fp2 in e["files"]:
+                        var f2 := str(fp2)
+                        if f2 != "" and (ResourceLoader.exists(f2) or FileAccess.file_exists(f2)):
+                                var st2: VideoStream = load(f2)
+                                if st2 != null:
+                                        _playlist.append(st2)
+        else:
+                var fp := str(e.get("file", ""))
+                if fp != "" and (ResourceLoader.exists(fp) or FileAccess.file_exists(fp)):
+                        var st: VideoStream = load(fp)
+                        if st != null:
+                                _playlist.append(st)
+        if _playlist.is_empty():
                 print("[StoryVideo] ویدیویی برای «%s» ثبت نشده — پخش رد شد" % id)
                 _finish_now(true)
                 return
@@ -86,11 +109,16 @@ func play(id: String, done: Callable = Callable()) -> void:
         _subs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.t < b.t)
         _sub_idx = -1
         _hide_sub()
-        var stream: VideoStream = load(fp)
-        if stream == null:
-                _finish_now(true)
+        _start_stream(0)
+
+## شروع قطعهٔ i از فهرست — پیوستِ بدون گپ (جریان‌ها از قبل در حافظه‌اند)
+func _start_stream(i: int) -> void:
+        if i < 0 or i >= _playlist.size():
+                _finish_now(false)
                 return
-        _player.stream = stream
+        _pl_idx = i
+        play_t = 0.0
+        _player.stream = _playlist[i]
         _player.play()
 
 func _build() -> void:
@@ -121,7 +149,7 @@ func _build() -> void:
         _player.offset_left = 0.0
         _player.offset_right = 0.0
         _player.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        _player.finished.connect(func() -> void: _finish_now(false))
+        _player.finished.connect(_on_stream_finished)
         frame.add_child(_player)
 
         # زیرنویس تک‌خطی پایین صفحه — هم‌سبک لایهٔ زیرنویس بازی
@@ -149,8 +177,8 @@ func _build() -> void:
         _sub_label.text_direction = Control.TEXT_DIRECTION_RTL
         _sub_label.custom_minimum_size = Vector2(0, 26)
         _sub_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        _sub_label.add_theme_font_override("normal_font", load("res://assets/fonts/ttf/Vazirmatn-Bold.ttf"))
-        _sub_label.add_theme_font_override("bold_font", load("res://assets/fonts/ttf/Vazirmatn-Bold.ttf"))
+        _sub_label.add_theme_font_override("normal_font", load("res://assets/fonts/ttf/Vazirmatn-Medium.ttf"))
+        _sub_label.add_theme_font_override("bold_font", load("res://assets/fonts/ttf/Vazirmatn-Medium.ttf"))
         _sub_label.add_theme_font_size_override("normal_font_size", 17)
         _sub_label.add_theme_font_size_override("bold_font_size", 17)
         _sub_label.add_theme_color_override("default_color", Color("#fdf7e3"))
@@ -184,19 +212,30 @@ func _build() -> void:
         _skip_btn.pressed.connect(func() -> void: _finish_now(true))
         add_child(_skip_btn)
 
+## پایان هر قطعه — قطعهٔ بعدی یا پایان کل سکانس
+func _on_stream_finished() -> void:
+        if _ended:
+                return
+        if _pl_idx + 1 < _playlist.size():
+                _start_stream(_pl_idx + 1)
+        else:
+                _finish_now(false)
+
 func _unhandled_input(event: InputEvent) -> void:
         if not visible:
                 return
         if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
                 _finish_now(true)
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
         if not visible or _player == null:
                 return
+        if _player.is_playing():
+                play_t += dt          # VideoStreamPlayer در 4.7 پوزیشن ندارد — شمارش محلی
         # زیرنویس هماهنگ با زمان ویدیو
         if _subs.is_empty():
                 return
-        var t: float = _player.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
+        var t: float = play_t
         while _sub_idx + 1 < _subs.size() and t >= float(_subs[_sub_idx + 1].t):
                 _sub_idx += 1
                 _show_sub(_subs[_sub_idx])
@@ -233,6 +272,9 @@ func _finish_now(skipped: bool) -> void:
         if _ended:
                 return
         _ended = true
+        _playlist = []
+        _pl_idx = 0
+        play_t = 0.0
         if _player != null and is_instance_valid(_player):
                 _player.stop()
         _hide_sub()
@@ -247,6 +289,9 @@ func _finish_now(skipped: bool) -> void:
 
 func teardown() -> void:
         _ended = true
+        _playlist = []                  # بند ۲ v0.2.5 — فهرست پخش هم کامل پاک می‌شود
+        _pl_idx = 0
+        play_t = 0.0
         if _player != null and is_instance_valid(_player):
                 _player.stop()
         for c in get_children():
@@ -255,3 +300,4 @@ func teardown() -> void:
         _black = null
         _skip_btn = null
         _sub_box = null
+        visible = false

@@ -159,10 +159,17 @@ static func shared_theme() -> Theme:
         if _shared_theme != null:
                 return _shared_theme
         var th := Theme.new()
+        # سلسله‌مراتب وزن فونت (بند ۴ v0.2.5): متن معمولی = Regular؛ برچسب = Medium؛
+        # دکمه‌ها/عناوین = SemiBold/Bold/Black (هرجا لازم است صریحاً ست می‌شود)
         var f_semi: FontFile = load("res://assets/fonts/ttf/Vazirmatn-SemiBold.ttf")
         var f_bold: FontFile = load("res://assets/fonts/ttf/Vazirmatn-Bold.ttf")
-        th.default_font = f_semi
+        var f_reg: FontFile = load("res://assets/fonts/ttf/Vazirmatn-Regular.ttf")
+        var f_med: FontFile = load("res://assets/fonts/ttf/Vazirmatn-Medium.ttf")
+        th.default_font = f_reg
         th.default_font_size = 14
+        th.set_font("font", "Label", f_med)
+        th.set_font("normal_font", "RichTextLabel", f_med)
+        th.set_font("bold_font", "RichTextLabel", f_bold)
         # ---------- دکمهٔ پایه (ثانویهٔ تیره) ----------
         _style_button(th, "Button", BTN_A, BTN_B, BTN_BORDER, 11, TXT_SOFT, Color.WHITE, 0.10, 0.16)
         # ---------- واریشن‌ها ----------
@@ -410,11 +417,18 @@ static func cap_pill() -> PanelContainer:
         p.add_theme_stylebox_override("panel", sb)
         return p
 
+static var _font_med: FontFile = null
+
 static func label(txt: String, size: int, col: Color, font: FontFile = null) -> Label:
         var l := Label.new()
         l.text = txt
+        # پیش‌فرض برچسب‌ها = Medium (بند ۴ v0.2.5) — نه همه‌چیز Bold؛ عناوین صریحاً فونت خود را می‌گیرند
         if font != null:
                 l.add_theme_font_override("font", font)
+        else:
+                if _font_med == null:
+                        _font_med = load("res://assets/fonts/ttf/Vazirmatn-Medium.ttf")
+                l.add_theme_font_override("font", _font_med)
         l.add_theme_font_size_override("font_size", size)
         l.add_theme_color_override("font_color", col)
         l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))

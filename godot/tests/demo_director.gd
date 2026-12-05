@@ -31,9 +31,9 @@ func _process(delta: float) -> void:
                         get_tree().quit(0)
 
 const STEPS := {
-        0: 5.0,      # منو با دکمه‌های تصویری جدید + پس‌زمینهٔ متحرک
-        1: 40.0,     # کات‌سین افتتاحیه — صحنه‌های داستانی
-        2: 17.0,     # موج ۱ — جنگ واقعی
+        0: 5.0,      # منو با دکمه‌های تصویری شیت + پس‌زمینهٔ ویدیویی جدید
+        1: 22.0,     # ویدیوی اینتروی نهایی کاربر (پخش واقعی) + Skip در ثانیه ۲۰
+        2: 17.0,     # موج ۱ — جنگ واقعی با دفاع توأم آرش+ارشان روی بام
         3: 7.5,      # روز + گفت‌وگوی داستانی afterWave
         4: 4.5,      # پیام آموزشی شب (فقط یک‌بار)
         5: 10.5,     # ملاقات ۱ فروشنده — شنل‌پوش + دیالوگ کامل M1 (سه خط)
@@ -67,29 +67,29 @@ func _defer_shot(name_: String) -> void:
 func _drive(s: int, st: float) -> void:
         match s:
                 0:
-                        # منو — دکمه‌های تصویری شیت + پس‌زمینهٔ هنری متحرک
+                        # منو — دکمه‌های تصویری شیت + پس‌زمینهٔ ویدیویی متحرک جدید (بند ۳ v0.2.5)
                         world.mouse = Vector2(480, 300)
                         if st > 1.2 and _once("shot_menu1"):
-                                _shot("s01_menu_new_buttons")
+                                _shot("s01_menu_video_bg")
                         if st > 4.2 and _once("shot_menu2"):
                                 _shot("s01b_menu_hover")
                 1:
-                        # کات‌سین افتتاحیه — ۴ صحنهٔ مرجع؛ زیرنویس با لمسِ خودکار جلو می‌رود
+                        # ویدیوی اینتروی نهایی کاربر — پخش واقعی + نمایش دکمهٔ Skip (بند ۲ v0.2.5)
                         if _once("start"):
                                 Economy.delete_save()
                                 world.start_game()
-                        if world.intro_active and st > 1.0 and fmod(st, 1.05) < 0.03:
-                                world.subs.advance()
-                        if st > 3.0 and _once("shot_intro_city"):
-                                _shot("s02_intro_scene1_city")
-                        if st > 15.0 and _once("shot_intro_find"):
-                                _shot("s02b_intro_scene2_find")
-                        if st > 24.0 and _once("shot_intro_street"):
-                                _shot("s02c_intro_scene3_street")
-                        if st > 33.0 and _once("shot_intro_fort"):
-                                _shot("s02d_intro_scene4_fort")
-                        if st > 39.0 and world.intro_active:
-                                world._on_intro_finished()   # ضمانت پیشروی دمو
+                        if st > 2.5 and _once("shot_intro_video1"):
+                                _shot("s02_intro_video_scene")
+                        if st > 12.0 and _once("shot_intro_video2"):
+                                _shot("s02b_intro_video_mid")
+                        # نمایش دکمهٔ Skip — پرش سالم در ثانیه ۲۰ (بعد از دو قطعه)
+                        if st > 20.0 and _once("skip_video"):
+                                if world.intro_active and world.video_player.visible:
+                                        world.video_player._finish_now(true)
+                                elif world.intro_active:
+                                        world._on_intro_finished()
+                        if st > 21.2 and _once("shot_after_skip"):
+                                _shot("s02c_after_skip_night1")
                 2:
                         # موج ۱: نشانه‌گیری واقعی + شلیک + حرکت
                         _aim_nearest()

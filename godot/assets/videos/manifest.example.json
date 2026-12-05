@@ -1,11 +1,20 @@
 {
-  "_help": "این فایل نمونه است — آن را به manifest.json تغییر نام دهید و ویدیوها را اضافه کنید. فرمت پشتیبانی‌شده: Ogg Theora (.ogv) — تبدیل MP4: ffmpeg -i in.mp4 -q:v 6 -q:a 5 out.ogv",
+  "_help": "نمونهٔ فرمت مانیفست — «files» = پخش فهرستی چند قطعه (پیوسته، پیش‌بارگذاری کامل)؛ «file» = تک‌فایل؛ «subs» = زیرنویس تک‌خطی هم‌زمان با ویدیو. فرمت پشتیبانی‌شده: Ogg Theora (.ogv) با صدا. تبدیل MP4: ffmpeg -i in.mp4 -vf scale=960:540 -c:v libtheora -q:v 7 -c:a libvorbis -q:a 6 out.ogv",
   "intro": {
-    "file": "res://assets/videos/intro.ogv",
-    "subs": [
+    "files": [
+      "res://assets/videos/intro_01.ogv",
+      "res://assets/videos/intro_02.ogv",
+      "res://assets/videos/intro_03.ogv",
+      "res://assets/videos/intro_04.ogv",
+      "res://assets/videos/intro_05.ogv",
+      "res://assets/videos/intro_06.ogv",
+      "res://assets/videos/intro_07.ogv",
+      "res://assets/videos/intro_08.ogv"
+    ],
+    "_note": "این کلید نمونه است — فایل‌های واقعی intro_01..08 در پروژه قرار دارند",
+    "_subs_example": [
       { "t": 0.5, "who": "n", "text": "شهر یک‌شبه ساکت شد؛ نه خبری آمد، نه برقی بود." },
-      { "t": 4.0, "who": "n", "text": "فقط فریادهایی که کم‌کم قطع می‌شدند..." },
-      { "t": 8.0, "who": "a", "text": "برج پیدا شد — پناهگاه ما همان‌جاست." }
+      { "t": 4.0, "who": "a", "text": "برج پیدا شد — پناهگاه ما همان‌جاست." }
     ]
   }
 }
