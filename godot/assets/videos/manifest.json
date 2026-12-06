@@ -1,0 +1,15 @@
+{
+  "_help": "ویدیوهای داستان — فرمت پشتیبانی‌شده: Ogg Theora (.ogv) با صدا (Vorbis). «file» = یک فایل؛ «files» = پخش فهرستیِ چند قطعه (پیش‌بارگذاری کامل، پیوست بدون گپ). تبدیل MP4: ffmpeg -i in.mp4 -vf scale=960:540 -c:v libtheora -q:v 7 -c:a libvorbis -q:a 6 out.ogv — قطعه‌بندی برای کدگذاری سریع: هر قطعه ≤ ۸ ثانیه و در فهرست files به ترتیب.",
+  "intro": {
+    "files": [
+      "res://assets/videos/intro_01.ogv",
+      "res://assets/videos/intro_02.ogv",
+      "res://assets/videos/intro_03.ogv",
+      "res://assets/videos/intro_04.ogv",
+      "res://assets/videos/intro_05.ogv",
+      "res://assets/videos/intro_06.ogv",
+      "res://assets/videos/intro_07.ogv",
+      "res://assets/videos/intro_08.ogv"
+    ]
+  }
+}
