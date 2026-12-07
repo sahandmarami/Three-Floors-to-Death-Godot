@@ -35,7 +35,8 @@ func _ready() -> void:
         check("backpack window exists (v0.2.2)", world.bp_ui != null and world.bp_ui.items_box != null)
         check("subtitle layer exists (v0.2.2)", world.subs != null and world.subs.box != null)
         check("audio system exists (v0.2.2)", world.audio != null)
-        check("arshan exists (v0.2.2)", world.arshan != null and world.arshan.frames.size() == 8)
+        check("arshan exists (v0.2.2)", world.arshan != null and world.arshan.idle_frames.size() == 8
+                and world.arshan.shot_frames.size() == 4)
         check("radio ui exists (v0.2.2)", world.radio != null)
         check("menu video bg exists (v0.2.5)", world.menu_bg != null and world.menu_bg is MenuVideo
                 and world.menu_bg.player != null and world.menu_bg.player.stream != null)
@@ -94,10 +95,18 @@ func _ready() -> void:
         world.economy.upgrades.weapon = 1
         check("price_of weapon lvl1 = 25", world.economy.price_of("weapon") == 25, str(world.economy.price_of("weapon")))
         world.economy.upgrades.weapon = 2
-        check("pistol dmg with wpnLvl2 = 7", world.economy.weapon_dmg("pistol", false) == 7, str(world.economy.weapon_dmg("pistol", false)))
+        # v0.3.1 — انتظارها از جدول بالانس متمرکز محاسبه می‌شوند (بخش ۶) تا تغییر
+        # ضرایب، تست‌ها را نشکند؛ d = (۳ + ۲×۲) × player_dmg_mul
+        var exp_w2 := int(round(round(3.0 + 2.0 * 2.0) * float(TFTD.BALANCE.player_dmg_mul)))
+        check("pistol dmg wpnLvl2 × player_dmg_mul", world.economy.weapon_dmg("pistol", false) == exp_w2,
+                str(world.economy.weapon_dmg("pistol", false)) + " exp=" + str(exp_w2))
         world.economy.buffs.goldAmmo = true
-        check("gold ammo x1.25 = 9", world.economy.weapon_dmg("pistol", false) == 9, str(world.economy.weapon_dmg("pistol", false)))
-        check("adren x2 = 18", world.economy.weapon_dmg("pistol", true) == 18, str(world.economy.weapon_dmg("pistol", true)))
+        var exp_gold := int(round(round(7.0 * 1.25) * float(TFTD.BALANCE.player_dmg_mul)))
+        check("gold ammo x1.25 × player_dmg_mul", world.economy.weapon_dmg("pistol", false) == exp_gold,
+                str(world.economy.weapon_dmg("pistol", false)) + " exp=" + str(exp_gold))
+        var exp_adr := int(round(round(7.0 * 1.25 * 2.0) * float(TFTD.BALANCE.player_dmg_mul)))
+        check("adren x2 × player_dmg_mul", world.economy.weapon_dmg("pistol", true) == exp_adr,
+                str(world.economy.weapon_dmg("pistol", true)) + " exp=" + str(exp_adr))
         world.economy.buffs.goldAmmo = false
         world.economy.upgrades.speed = 2
         check("fire rate speed2 = 0.252", absf(world.economy.fire_rate("pistol", false) - 0.252) < 0.001,
@@ -105,7 +114,9 @@ func _ready() -> void:
         world.economy.upgrades.speed = 0
         check("turret dmg gatling lvl0 = 2", world.economy.turret_dmg("gatling") == 2, str(world.economy.turret_dmg("gatling")))
         world.economy.upgrades.turretUp = 2
-        check("turret dmg gatling lvl2 = 2", world.economy.turret_dmg("gatling") == 2, "1.6*1.44=2.3→2")
+        var exp_t2 := int(round(1.6 * (1.0 + 0.22 * 2.0) * float(TFTD.BALANCE.turret_dmg_mul)))
+        check("turret dmg gatling lvl2 × turret_dmg_mul", world.economy.turret_dmg("gatling") == exp_t2,
+                str(world.economy.turret_dmg("gatling")) + " exp=" + str(exp_t2))
         check("turret rate gatling lvl2 faster", world.economy.turret_rate("gatling") < 0.34, str(world.economy.turret_rate("gatling")))
         world.economy.upgrades.turretUp = 0
         world.economy.upgrades.weapon = 0
@@ -240,11 +251,15 @@ func _ready() -> void:
         var tur_before := world.turrets.size()
         economy_bps_set(world, "tesla", false)
         check("placement near tower invalid", not world.placement_valid(TFTD.TOWER_X, TFTD.GROUND_Y))
-        check("placement ground valid", world.placement_valid(200.0, TFTD.GROUND_Y))
-        world.mouse = Vector2(200, TFTD.GROUND_Y)
+        # v0.3.1 — نوار مجاز فقط جدول کنار خیابان: GROUND_Y + (۳..۱۴)
+        var curb_y: float = TFTD.GROUND_Y + float(TFTD.BALANCE.placement_y_min) + 3.0
+        check("placement mid-road invalid (v0.3.1 بخش ۱۷.۲)",
+                not world.placement_valid(200.0, TFTD.GROUND_Y))
+        check("placement ground valid", world.placement_valid(200.0, curb_y))
+        world.mouse = Vector2(200, curb_y)
         world.start_placement("gatling")
         check("placement mode on", world.placing.get("type", "") == "gatling")
-        world.mouse = Vector2(200, TFTD.GROUND_Y)
+        world.mouse = Vector2(200, curb_y)
         world.handle_place_click()
         check("turret placed", world.turrets.size() == tur_before + 1, str(world.turrets.size()))
         check("turret coins deducted", world.coins == 300 - int(TFTD.TURRETS.gatling.price), str(world.coins))
@@ -535,8 +550,11 @@ func _ready() -> void:
         world.arshan.tick(0.016, true, true, false)
         check("arshan detects zombie in range (v0.2.5)", world.arshan.has_target)
         world.arshan.fire_cd = 0.0
-        world.arshan.tick(0.016, true, true, false)
-        check("arshan fires bullet (v0.2.5)", world.bullets.size() == nb + 1)
+        # v0.3.1 — گلوله در «فریم شعلهٔ دهانه» توالی شلیک خارج می‌شود (فریم ۳ از ۴،
+        # fps ۹ → ~۰٫۲۲ ثانیه بعد)؛ تست تا عبور از فریم شعله tick می‌کند
+        for i in range(30):
+                world.arshan.tick(0.016, true, true, false)
+        check("arshan fires bullet at muzzle-flash frame (v0.3.1)", world.bullets.size() == nb + 1)
         # نسبت مرجع کاربر: نرخ ۴۰٪ و دمیج ۵۰٪ آرش (کلت: rate ۰٫۳ → ۰٫۷۵ / dmg ۳ → ۲)
         check("arshan interval = 40% of arash rate (v0.2.5)",
                 absf(world.arshan._def_interval() - (TFTD.WEAPONS["pistol"].rate / 0.4)) < 0.001,

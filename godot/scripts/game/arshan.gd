@@ -1,17 +1,20 @@
 class_name Arshan
 extends Node2D
 ## ارشان — همراهِ رادیویی و مدافعِ برج (بند ۵ v0.2.5).
-## جایگاه: روی بام کنار پرچم — عیناً مرجع drawTowerArshan (x=TOWER.x+38، پای روی
-##   خط بام)؛ هم‌زمان با آرش در قسمت بالای برج و همیشه پشت او ترسیم می‌شود.
-## وظیفهٔ رادیویی حفظ شده (بخش ۸ v0.2.2): بارک‌های aw1..aw6 همان کلیپ‌های مرجع،
-##   رصدِ واقعی وضعیت بازی، راهنمای رادیو — متن و صدای عیناً همان کلیپ‌ها.
-## وظیفهٔ دفاعی — مستقل از آرش (بند ۵ v0.2.5):
-##   · نزدیک‌ترین زامبی در برد را تشخیص می‌دهد و به سمتش می‌چرخد
-##   · شلیک خودکار با نسبت مرجع کاربر: سرعت ≈ ۴۰٪ سرعتِ آرش، دمیج ≈ ۵۰٪ دمیجِ آرش
-##     (مشتق از سلاح فعلی بازیکن — ارشان همیشه ضعیف‌تر از آرش می‌ماند)
-##   · گلولهٔ قابل‌مشاهده (رگبارِ world.bullets)؛ برخورد = hit_zombie استاندارد
-##     → سلامتی زامبی کم می‌شود و کشتار با src=arshan ثبت می‌شود
-## فریم‌های آمادهٔ کاربر (۸ فریم Walk) — بدون فریم جدید؛ ایستادن = فریم ۱
+## جایگاه: روی بام کنار پرچم — عیناً مرجع drawTowerArshan (پای روی خط بام).
+## وظیفهٔ رادیویی حفظ شده (بخش ۸ v0.2.2): بارک‌های aw1..aw6 همان کلیپ‌های مرجع.
+## ---------------------------------------------------------------------------
+## v0.3.1 — بازسازی انیمیشن و شلیک ارشان (بخش ۷ دستور کاربر):
+##   · ماشین وضعیت سه‌حالتهٔ تمیز: IDLE (۸ فریم ایستادن مسلح جدید کاربر، Loop)
+##     → SHOOT (۴ فریم پوز شلیکِ جدید کاربر؛ گلوله دقیقاً در «فریم شعلهٔ دهانه»
+##       از نوک لولهٔ واقعی داخل اسپرایت خارج می‌شود) → بازگشت به IDLE.
+##   · **کلاً هیچ سلاح/دست جداگانه‌ای روی بدن رسم نمی‌شود** — اسلحه داخل خودِ
+##     اسپرایت‌های جدید کاربر است؛ رسم برداری قدیمی کاملاً حذف شد.
+##   · جهت: اسپرایت‌ها رو به راست‌اند؛ فلیپ با scale.x منفی حول لنگر «کف پا» —
+##     شلیک به چپ و راست با همان انیمیشن و دهانهٔ قرینه.
+##   · هدف‌گیری مستقل از آرش (نزدیک‌ترین زامبی در برد؛ چپ/راست)؛ بدون هدف فقط
+##     IDLE اجرا می‌شود — انیمیشن شلیک بی‌دلیل اجرا نمی‌شود.
+##   · قدرت: ۵۰٪ دمیج و ۴۰٪ نرخ آرش (نسبت مرجع کاربر) × ضریب بالانس متمرکز.
 
 signal bark_requested(key: String, text: String, voice: String)
 
@@ -19,10 +22,11 @@ const DEF_RANGE := 300.0          # برد شلیک دفاعی از بام
 const RATE_RATIO := 0.4           # نسبت مرجع کاربر: سرعت شلیک ارشان ≈ ۴۰٪ آرش
 const DMG_RATIO := 0.5            # نسبت مرجع کاربر: دمیج ارشان ≈ ۵۰٪ آرش
 const MIN_INTERVAL := 0.35        # کف ایمنی نرخ — ارشان هرگز رگبار تند نمی‌زند
-const BULLET_SPD := 640.0         # (ارتفاع لوله/شعاع دهانه: TFTD.GUN_KNEE_Y / GUN_MUZZLE_R — v0.2.7 بند ۱۳)
+const BULLET_SPD := 640.0
 
 var world: Node = null
-var frames: Array[Texture2D] = []
+var idle_frames: Array[Texture2D] = []      # ۸ فریم ایستادن مسلح جدید کاربر
+var shot_frames: Array[Texture2D] = []      # ۴ فریم پوز شلیک جدید کاربر
 var sprite: Sprite2D
 var anim_time := 0.0
 var dayness := 1.0
@@ -34,34 +38,50 @@ var day_done := false
 var flags := {"tower": false, "batt": false, "group": false, "start": false}
 var look := 1                      # جهت نگاه — از نزدیک‌ترین تهدید
 var fire_cd := 0.0                 # شمارش معکوس شلیک دفاعی
-var fire_flash := 0.0              # شعلهٔ دهانه
-var aim_angle := 0.0               # زاویهٔ سلاح به سمت هدف
+var aim_angle := 0.0               # زاویهٔ خط لوله به سمت هدف
 var has_target := false
+# ---- v0.3.1 — وضعیت انیمیشن شلیک ----
+var shot_active := false
+var shot_t := 0.0
+var shot_fired := false            # گلوله در فریم شعلهٔ دهانه شلیک شده؟
 var _glow_cache: ImageTexture = null
 
 func _ready() -> void:
-        for i in range(TFTD.ARSHAN_FRAMES):
-                var p := "%s/sprite_00%d.png" % [TFTD.ARSHAN_DIR, i + 1]
+        # ---- Idle مسلح جدید کاربر (۸ فریم) ----
+        var idle_set: Dictionary = TFTD.ARSHAN_IDLE_SET
+        for i in range(int(idle_set.frames)):
+                var p := "%s/sprite_00%d.png" % [str(idle_set.dir), i + 1]
                 var tex: Texture2D = load(p)
                 if tex == null:
-                        push_error("[Arshan] فریم پیدا نشد: " + p)
+                        push_error("[Arshan] فریم Idle جدید پیدا نشد: " + p)
                         continue
-                frames.append(tex)
-        if frames.size() != TFTD.ARSHAN_FRAMES:
-                push_error("[Arshan] تعداد فریم‌ها %d — باید ۸ باشد" % frames.size())
+                idle_frames.append(tex)
+        if idle_frames.size() != int(idle_set.frames):
+                push_error("[Arshan] تعداد فریم‌های Idle %d — باید ۸ باشد" % idle_frames.size())
+        # ---- پوز شلیک جدید کاربر (۴ فریم) ----
+        var shot_set: Dictionary = TFTD.ARSHAN_SHOOT_SET
+        for i in range(int(shot_set.frames)):
+                var p2 := "%s/sprite_00%d.png" % [str(shot_set.dir), i + 1]
+                var tex2: Texture2D = load(p2)
+                if tex2 == null:
+                        push_error("[Arshan] فریم شلیک جدید پیدا نشد: " + p2)
+                        continue
+                shot_frames.append(tex2)
+        if shot_frames.size() != int(shot_set.frames):
+                push_error("[Arshan] تعداد فریم‌های شلیک %d — باید ۴ باشد" % shot_frames.size())
         sprite = Sprite2D.new()
-        if frames.size() > 0:
-                sprite.texture = frames[0]
-        # v0.2.9 — لنگر «کف پا» (ARSHAN_OFF از اندازه‌گیری دقیق) + فلیپ با scale.x
-        sprite.offset = TFTD.ARSHAN_OFF
-        sprite.scale = Vector2(TFTD.ARASH_SCALE, TFTD.ARASH_SCALE)   # هم‌قدِ آرش — نسبت حفظ
+        if idle_frames.size() > 0:
+                sprite.texture = idle_frames[0]
+        # لنگر «کف پا» (اندازه‌گیری پیکسلی مجموعهٔ جدید) + مقیاس تناسب قد
+        sprite.offset = idle_set.off
+        sprite.scale = Vector2(float(idle_set.scale), float(idle_set.scale))
         add_child(sprite)
         visible = true
 
-## فلیپ بدن با scale.x منفی — آینه حول مبدأ (کف پا)؛ پایه ثابت می‌ماند
+## فلیپ بدن با scale.x منفی — آینه دقیق حول مبدأ (کف پا)؛ پایه ثابت می‌ماند
 func _set_face(side: int) -> void:
-        sprite.scale.x = TFTD.ARASH_SCALE * (1.0 if side >= 0 else -1.0)
-        sprite.scale.y = TFTD.ARASH_SCALE
+        var sc: float = float(TFTD.ARSHAN_IDLE_SET.scale)
+        sprite.scale = Vector2(sc * (1.0 if side >= 0 else -1.0), sc)
 
 ## هالهٔ فانوس شب — همان ساخت مرجع arshanGlow (radial 96×96)
 func _glow() -> ImageTexture:
@@ -85,7 +105,42 @@ func _glow() -> ImageTexture:
         _glow_cache = ImageTexture.create_from_image(img)
         return _glow_cache
 
-## نزدیک‌ترین زامبی زندهٔ داخل برد — هدف دفاعی
+## دهانهٔ واقعی لوله در مختصات جهانی — از اندازه‌گیری شعلهٔ فریم شلیک (بخش ۱۷.۴)
+func muzzle_world() -> Vector2:
+        var ss: Dictionary = TFTD.ARSHAN_SHOOT_SET
+        var sc: float = float(ss.scale)
+        var ml: Vector2 = ss.muzzle_local
+        return position + Vector2(float(ml.x) * sc * float(look), float(ml.y) * sc)
+
+## شروع توالی شلیک — گلوله هنگام رسیدن به فریم شعلهٔ دهانه از دهانه خارج می‌شود
+func play_shot() -> void:
+        if shot_frames.is_empty():
+                _fire_now()          # fallback: بدون انیمیشن، همان لحظه شلیک واقعی
+                return
+        shot_active = true
+        shot_t = 0.0
+        shot_fired = false
+
+## شلیک واقعی — گلوله + ذرات + صدا (در فریم شعلهٔ دهانهٔ انیمیشن فراخوانی می‌شود)
+func _fire_now() -> void:
+        if world == null:
+                return
+        var m := muzzle_world()
+        # جهت گلوله: از دهانهٔ واقعی به سمت هدف (هم‌راستا با خط لولهٔ انیمیشن)
+        var a := aim_angle
+        world.bullets.append({
+                "x": m.x, "y": m.y,
+                "vx": cos(a) * BULLET_SPD, "vy": sin(a) * BULLET_SPD,
+                "dmg": _def_dmg(), "r": 4.0, "life": 0.8,
+                "knock": 1.0, "dead": false, "pellet": false,
+                "gold": false, "src": "arshan",
+        })
+        world.spawn_particles(m.x, m.y, 3, Color("#ffe9a8"),
+                {"speed": 90, "life": 0.16, "size": 2, "grav": 0, "dir": a, "spread": PI / 3.0})
+        if world.audio != null:
+                world.audio.shoot_pistol()
+
+## نزدیک‌ترین زامبی زندهٔ داخل برد — هدف دفاعی (هر دو سمت)
 func _find_target() -> Node2D:
         if world == null:
                 return null
@@ -106,17 +161,16 @@ func _def_interval() -> float:
                 return 0.75
         return maxf(MIN_INTERVAL, world.economy.fire_rate(world.economy.current_weapon, false) / RATE_RATIO)
 
-## دمیج گلولهٔ ارشان — ≈ ۵۰٪ دمیجِ آرش (نسبت مرجع کاربر) + کف ۱
+## دمیج گلولهٔ ارشان — ≈ ۵۰٪ دمیجِ آرش (نسبت مرجع کاربر) × بالانس متمرکز + کف ۱
 func _def_dmg() -> int:
         if world == null or world.economy == null:
                 return 2
         return maxi(1, roundi(float(world.economy.weapon_dmg(world.economy.current_weapon, false)) * DMG_RATIO))
 
-## حلقهٔ شب/روز — رصد + بارک + دفاع
+## حلقهٔ انیمیشن + رفتار — رصد + بارک + دفاع
 func tick(dt: float, night: bool, playing: bool, day_mode: bool) -> void:
         anim_time += dt
         vis = move_toward(vis, 1.0 if (playing or day_mode) else 0.0, dt * 2.0)
-        fire_flash = maxf(0.0, fire_flash - dt)
         if world == null:
                 return
         var w := world
@@ -125,22 +179,46 @@ func tick(dt: float, night: bool, playing: bool, day_mode: bool) -> void:
                 var target := _find_target()
                 has_target = target != null
                 if has_target:
-                        var tx: float = target.position.x - position.x
-                        # v0.2.7 بند ۱۳ — ارتفاع لوله با مقیاس بدن (GUN_KNEE_Y)
-                        var ty: float = (target.position.y - 22.0) - (position.y + TFTD.GUN_KNEE_Y)
+                        var mx := muzzle_world()
+                        var tx: float = target.position.x - mx.x
+                        # هدف‌گیری از خودِ دهانه به سمت بدن هدف — جهت شلیک و انیمیشن یکی
+                        var ty: float = (target.position.y - 22.0) - mx.y
                         aim_angle = atan2(ty, tx)
-                        look = 1 if tx >= 0.0 else -1
+                        look = 1 if target.position.x >= position.x else -1
                 else:
                         look = _watch_side()
                 _set_face(look)
                 fire_cd -= dt
-                if has_target and fire_cd <= 0.0:
+                if has_target and fire_cd <= 0.0 and not shot_active:
                         fire_cd = _def_interval()
-                        _fire()
+                        play_shot()
         else:
                 has_target = false
                 if not night:
                         _set_face(1)
+        # ---------- ماشین وضعیت انیمیشن (IDLE ⇄ SHOOT — بدون اجرای هم‌زمان) ----------
+        if shot_active and shot_frames.size() > 0:
+                shot_t += dt
+                var ss: Dictionary = TFTD.ARSHAN_SHOOT_SET
+                var fps := float(ss.fps)
+                var idx := int(shot_t * fps)
+                if idx >= int(ss.frames):
+                        # پایان توالی → بازگشت به آماده‌باش
+                        shot_active = false
+                        if idle_frames.size() > 0:
+                                sprite.texture = idle_frames[int(anim_time * float(TFTD.ARSHAN_IDLE_SET.fps)) % idle_frames.size()]
+                                sprite.offset = TFTD.ARSHAN_IDLE_SET.off
+                else:
+                        # شلیک واقعی دقیقاً در فریم شعلهٔ دهانه (index fire)
+                        if not shot_fired and idx >= int(ss.fire):
+                                shot_fired = true
+                                _fire_now()
+                        sprite.texture = shot_frames[idx]
+                        sprite.offset = TFTD.ARSHAN_SHOOT_SET.off
+        else:
+                if idle_frames.size() > 0:
+                        sprite.texture = idle_frames[int(anim_time * float(TFTD.ARSHAN_IDLE_SET.fps)) % idle_frames.size()]
+                        sprite.offset = TFTD.ARSHAN_IDLE_SET.off
         # ---------- بارک‌های مرجع — فقط در گیم‌پلی، فاصلهٔ حداقلی ----------
         var subs: SubtitleLayer = w.subs
         if subs == null or subs.visible_line():
@@ -200,23 +278,6 @@ func _watch_side() -> int:
                                 r += 1
         return 1 if r >= l else -1
 
-## شلیک دفاعی — گلولهٔ واقعی در سیستمِ bullets (قابل‌مشاهده + برخورد استاندارد)
-func _fire() -> void:
-        fire_flash = 0.07
-        # v0.2.7 بند ۱۳ — دهانه با ضریب تناسب بدن مقیاس می‌شود (با رندر یکی است)
-        var m := position + Vector2(cos(aim_angle), sin(aim_angle)) * TFTD.GUN_MUZZLE_R + Vector2(0, TFTD.GUN_KNEE_Y)
-        world.bullets.append({
-                "x": m.x, "y": m.y,
-                "vx": cos(aim_angle) * BULLET_SPD, "vy": sin(aim_angle) * BULLET_SPD,
-                "dmg": _def_dmg(), "r": 4.0, "life": 0.8,
-                "knock": 1.0, "dead": false, "pellet": false,
-                "gold": false, "src": "arshan",
-        })
-        world.spawn_particles(m.x, m.y, 3, Color("#ffe9a8"),
-                {"speed": 90, "life": 0.16, "size": 2, "grav": 0, "dir": aim_angle, "spread": PI / 3.0})
-        if world.audio != null:
-                world.audio.shoot_pistol()
-
 func _emit_bark(key: String) -> void:
         var b: Dictionary = TFTD.ARSHAN_BARKS[key]
         bark_requested.emit(key, str(b.text), str(b.voice))
@@ -241,6 +302,8 @@ func reset_run() -> void:
         last_bark = -99.0
         fire_cd = 0.6
         has_target = false
+        shot_active = false
+        shot_fired = false
 
 func _draw() -> void:
         if vis <= 0.01:
@@ -252,15 +315,5 @@ func _draw() -> void:
                 draw_texture_rect(_glow(), Rect2(-48 * 1.06, -70.0, 96 * 1.06, 96 * 1.06),
                         false, Color(1, 1, 1, clampf(vis * fl, 0.0, 1.0)))
         Gfx.ellipse_fill(self, 0, 1, 10 * TFTD.GUN_K, 2.8 * TFTD.GUN_K, Color(0, 0, 0, 0.3 * vis))
-        # سلاحِ دفاعی — بر اساس جهت/زاویهٔ هدف واقعی (فقط وقتی هدف هست)
-        # v0.2.9 — فقط خودِ سلاح در ارتفاع دست؛ بدون بازوی مصنوعی (بند ۴ دستور کاربر)
-        if has_target:
-                var M := Gfx.mtx(Vector2(0, TFTD.GUN_KNEE_Y), 0) * Gfx.mtx(Vector2.ZERO, aim_angle) \
-                        * Gfx.mtx(Vector2.ZERO, 0, TFTD.GUN_K, TFTD.GUN_K)
-                draw_set_transform_matrix(M)
-                draw_rect(Rect2(-4, -2.5, 9, 5), Color("#2b2f38"))
-                draw_rect(Rect2(5, -2, 13, 4), Color("#454b57"))
-                if fire_flash > 0:
-                        var a := fire_flash / 0.07
-                        draw_circle(Vector2(19, 0), 5.0 * (0.6 + 0.4 * a), Color(1, 0.941, 0.667, a))
-                draw_set_transform_matrix(Transform2D())
+        # v0.3.1 — هیچ سلاح/شعلهٔ برداری این‌جا رسم نمی‌شود؛ اسلحه و شعلهٔ دهانه
+        # داخل خود اسپرایت‌های جدید کاربر هستند (بخش ۷/۱۴ دستور — بدون لایهٔ تکراری)

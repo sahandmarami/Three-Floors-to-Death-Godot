@@ -36,6 +36,11 @@ var idle_t := 0.0
 var dayness := 0.0
 var anim_time := 0.0
 var face_dir := 1                       # جهت نگاه — حرکت/شلیک/حفظ در سکون
+# ---- v0.3.1 بخش ۴ — آسیب‌پذیری آرش: فلش ضربه + نوار سلامتی بالای سر ----
+var hit_flash := 0.0                    # فلش قرمز پس از گاز زامبی
+var iframe := 0.0                       # محافظت فعلی (از World همگام می‌شود — چشمکشیدن)
+var player_hp := 100.0
+var player_max := 100.0
 # ---- پوزهای شلیک (دارایی کاربر — عیناً ۸ فریم، ترتیب حفظ) ----
 var shot_wid := ""
 var shot_seq: Array = []
@@ -126,6 +131,12 @@ func shot_muzzle_world() -> Vector2:
 ## حلقهٔ انیمیشن — move = مقدار آنالوگ حرکت (−۱..+۱؛ ۰ = ایستاده)
 func tick(dt: float, move: float) -> void:
         anim_time += dt
+        # v0.3.1 — محو فلش ضربه + بازگشت رنگ بدن (بدون گرفتن کنترل از بازیکن)
+        hit_flash = maxf(0.0, hit_flash - dt * 3.4)
+        if hit_flash > 0.0:
+                modulate = Color(1.0, 0.42, 0.4, modulate.a)
+        else:
+                modulate = Color(1, 1, 1, modulate.a)
         moving = absf(move) > IDLE_BLEND_EPS
         if shot_active and shot_frames.has(shot_wid):
                 # توالی شلیک از فریم شعلهٔ دهانه — هم‌زمان با شلیک واقعی
@@ -183,3 +194,14 @@ func _draw() -> void:
                 if gold_ammo:
                         ring = Color(1, 0.86, 0.4, a)
                 Gfx.ellipse_stroke(self, 0, 1, 14 * k, 5 * k, ring, 2)
+        # ---- v0.3.1 بخش ۴ — نوار سلامتی آرش بالای سر (فقط وقتی کامل نیست) ----
+        if player_hp < player_max - 0.01 and player_hp > 0.0:
+                var bw := 34.0
+                var by := -82.0
+                var r2 := clampf(player_hp / maxf(1.0, player_max), 0.0, 1.0)
+                Gfx.rr_fill(self, -bw / 2 - 1.5, by - 1.5, bw + 3, 7, 3, Color(0, 0, 0, 0.55))
+                var fill := Color(0.435, 0.808, 0.384) if r2 > 0.5 else (Color(0.906, 0.71, 0.227) if r2 > 0.25 else Color(0.878, 0.294, 0.227))
+                Gfx.rr_fill(self, -bw / 2, by, bw * r2, 4.2, 2, fill)
+                # چشمک ملایم در حالت محافظت (بازخورد i-frame — بخش ۴)
+                if iframe > 0.0 and int(anim_time * 14.0) % 2 == 0:
+                        Gfx.ellipse_stroke(self, 0, -33, 16 * k, 6 * k, Color(1, 0.6, 0.55, 0.5), 1.6)

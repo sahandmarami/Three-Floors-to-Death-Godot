@@ -55,8 +55,14 @@ var adren_t := 0.0                 # آدرنالین دستفروش (خط ۲۰�
 var regen := 0.0                   # شفای تدریجی کنسرو
 var paused := false
 var move_amt := 0.0                # v0.3.0 — حرکت آنالوگ (−۱..+۱) از جوی‌استیک/کیبورد
+var _move_vel := 0.0               # v0.3.1 — سرعت نرم‌شدهٔ حرکت (شتاب/توقف طبیعی — بخش ۳)
 var fire_hold := false             # v0.3.0 — نگه‌داشتن دکمهٔ شلیک لمسی
 var joystick_vec := 0.0            # آخرین مقدار جوی‌استیک (برای دموی رکورد)
+# ---- v0.3.1 بخش ۴ — سلامتی آرش: زامبی‌ها به خود بازیکن هم آسیب می‌زنند ----
+var player_hp := 100.0
+var player_max := 100.0
+var player_iframe := 0.0           # محافظت کوتاه پس از ضربه (ضد ضربهٔ چندفریمی)
+var player_regen_t := 0.0          # ثانیه از آخرین آسیب (شفای ملایم پس از تأخیر)
 var announce_t := 0.0
 var lightning_test := 0.0
 var cam: Camera2D                  # v0.3.0 — دوربین دنبال‌کنندهٔ آرش
@@ -100,10 +106,11 @@ var video_player: StoryVideoPlayer # پخش‌کنندهٔ ویدیوهای دا
 # v0.2.9 بند ۶ — حالت نصب کامل: نوع + موقعیت پیش‌نمایش + وضعیت اعتبار + دلیل فارسی
 var placing: Dictionary = {}       # {"type": kind, "pos": Vector2, "valid": bool, "reason": String}
 var place_ghost: PlacementGhost    # پیش‌نمایش شبح‌وار + ناحیهٔ مجاز/غیرمجاز (بند ۶)
+var place_reject_n := 0            # v0.3.1 — شمارش تأییدهای ناموفق؛ سومین = لغو خودکار (بخش ۱۷.۲)
 # پیام‌های فارسیِ مصوب نصب — هیچ خطای فنی گودو به بازیکن نشان داده نمی‌شود؛
 # خطاهای واقعی برنامه‌نویسی فقط در Debug Log (push_warning) ثبت می‌شوند.
 const PLACE_ERR_SELECT := "ابتدا یک برجک انتخاب کن."
-const PLACE_ERR_GROUND := "این محل برای نصب برجک مناسب نیست."
+const PLACE_ERR_GROUND := "برجک فقط روی جدولِ کنار خیابان نصب می‌شود — نه وسط جاده."
 const PLACE_ERR_OCCUPIED := "این جایگاه قبلاً پر شده است."
 const PLACE_ERR_COINS := "سکه کافی برای خرید این برجک نداری."
 const PLACE_ERR_MAX := "سقف برجک‌ها پر است!"
@@ -750,6 +757,18 @@ func start_game() -> void:
         player.control_lock = false
         player.visible = true
         player.modulate.a = 1.0
+        player.rotation = 0.0
+        player.hit_flash = 0.0
+        # v0.3.1 — بازنشانی کامل ارشان (پس از کات‌سین باخت سر جای بام برمی‌گردد)
+        arshan.position = Vector2(TFTD.TOWER_X + TFTD.ARSHAN_ROOF_DX, TFTD.TOWER_TOP_Y)
+        arshan.rotation = 0.0
+        arshan.visible = true
+        arshan.reset_run()
+        # سلامتی آرش کامل (بخش ۴)
+        player_max = float(TFTD.BALANCE.player_hp_max)
+        player_hp = player_max
+        player_iframe = 0.0
+        player_regen_t = 0.0
         climb = {}
         player.rapid_left = 0.0
         player.weapon_id = economy.current_weapon
@@ -913,7 +932,13 @@ func build_wave_queue(w: int) -> Array:
 func spawn_interval_for(w: int) -> float:
         var e := Zombie.world_wv_eff(w, TFTD.CHAPTER_1)
         var ch := Zombie.wave_chapter(w)
-        return clampf(2.15 - e * 0.12 - (ch - 1) * 0.16, 0.6, 2.15)
+        var base := clampf(2.15 - e * 0.12 - (ch - 1) * 0.16, 0.6, 2.15)
+        # v0.3.1 بخش ۶ — فشار موج‌های ابتدایی شب متعادل‌تر: فاصلهٔ تولید بیشتر در شب ۱ و ۲
+        if w <= 1:
+                base += float(TFTD.BALANCE.wave1_interval_bonus)
+        elif w == 2:
+                base += float(TFTD.BALANCE.wave2_interval_bonus)
+        return base
 
 func start_wave(n: int) -> void:
         wave = n
@@ -922,6 +947,11 @@ func start_wave(n: int) -> void:
         spawn_timer = 1.2
         spawn_interval = spawn_interval_for(n)
         going_night = false
+        # v0.3.1 بخش ۴ — آرش با هر موج سالم‌سر می‌شود (انصاف؛ شفا تدریجی حین موج هم هست)
+        player_max = float(TFTD.BALANCE.player_hp_max)
+        player_hp = player_max
+        player_iframe = 0.0
+        player_regen_t = 0.0
         audio.wave_start()
         _announce(wave_label_text(), "دفاع کن!")
         _update_hud()
@@ -1367,7 +1397,8 @@ func buy_gear(kind: String) -> void:
 
 # ---------------- نصب برجک (خط ۱۲۴۸ مرجع) ----------------
 ## بررسی محل نصب — خروجی همیشه با دلیل فارسی؛ منطقِ «چرا» فقط همین‌جاست (بند ۶)
-## ۱) نوار زمین مجاز ۲) بیرون پایهٔ برج ۳) فاصله از برجک‌های موجود (جایگاه پر)
+## ۱) نوار جدول کنار خیابان (ممنوعیت وسط جاده/مسیر زامبی‌ها — بخش ۱۷.۲)
+## ۲) بیرون پایهٔ برج ۳) فاصله از برجک‌های موجود (جایگاه پر)
 ## ۴) دور از چاله‌ها — سکه/سقف هم این‌جا چک می‌شوند تا وضعیتِ پیش‌نمایش کامل باشد
 func placement_check(x: float, y: float, kind: String) -> Dictionary:
         var td: Dictionary = TFTD.TURRETS[kind]
@@ -1375,7 +1406,9 @@ func placement_check(x: float, y: float, kind: String) -> Dictionary:
                 return {"valid": false, "reason": PLACE_ERR_MAX}
         if coins < int(td.price):
                 return {"valid": false, "reason": PLACE_ERR_COINS}
-        if y < TFTD.GROUND_Y - 34.0 or y > TFTD.GROUND_Y + 16.0:
+        var y_min := TFTD.GROUND_Y + float(TFTD.BALANCE.placement_y_min)
+        var y_max := TFTD.GROUND_Y + float(TFTD.BALANCE.placement_y_max)
+        if y < y_min or y > y_max:
                 return {"valid": false, "reason": PLACE_ERR_GROUND}
         if x < 26.0 or x > TFTD.WORLD_W - 26.0:
                 return {"valid": false, "reason": PLACE_ERR_GROUND}
@@ -1419,6 +1452,7 @@ func start_placement(kind: String) -> void:
                 _deny_message(int(td.price))
                 return
         placing = {"type": kind, "pos": Vector2(mouse), "valid": false, "reason": ""}
+        place_reject_n = 0
         # v0.2.9 — پنل جمع می‌شود (نه حذف) تا بازیکن بتواند برجک دیگری را عوض کند؛
         # نوار تأیید/لغو پایین صفحه + پیش‌نمایش شبح‌وار فعال می‌شوند
         shop.collapsed = true
@@ -1447,15 +1481,22 @@ func confirm_placement() -> void:
         var p: Vector2 = placing.get("pos", mouse)
         var chk := placement_check(p.x, p.y, kind)
         if not bool(chk.valid):
-                # ناموفق — هیچ سکه‌ای کم نمی‌شود؛ دلیل مشخص فارسی + لاگ دیباگ
+                # ناموفق — هیچ سکه‌ای کم نمی‌شود؛ دلیل مشخص فارسی + لغش شدید نشانگر؛
+                # v0.3.1 بخش ۱۷.۲: تأیید ناموفق دیگر «نشانگر قرمز معلق» نمی‌گذارد —
+                # سه تلاش ناموفق = لغو خودکار نصب با پیام روشن
                 audio.deny()
                 placing.valid = false
                 placing.reason = str(chk.reason)
+                place_reject_n += 1
+                place_ghost.reject_flash = 1.0
                 hud.announce(str(chk.reason), "محل دیگری را انتخاب کن یا «انصراف» بزن")
                 announce_t = 1.8
                 shop.deny_tile(kind)
-                push_warning("[Placement] rejected: kind=%s pos=%s reason=%s" % [kind, str(p), str(chk.reason)])
+                push_warning("[Placement] rejected: kind=%s pos=%s reason=%s n=%d" % [kind, str(p), str(chk.reason), place_reject_n])
                 _update_placement_state()
+                if place_reject_n >= 3:
+                        cancel_placement(false)
+                        _announce("نصب لغو شد", "سه بار محلِ نامجاز تأیید شد — برای نصب دوباره از فروشگاه شروع کن")
                 return
         if coins < int(td.price):
                 # بین پیش‌نمایش و تأیید سکه کم شده؟ — خطای واقعی: لاگ + پیام
@@ -1821,6 +1862,26 @@ func damage_tower(amount: float, src_x: float) -> void:
         if tower_hp <= 0:
                 _game_over()
 
+## v0.3.1 بخش ۴ — آسیب زامبی به خودِ آرش (دو طرف نقشه، داخل و اطراف ساختمان):
+## · بازخورد واضح: فلش قرمز بدن + ذرات + عدد آسیب + لرزش کوتاه + پیام نوار سلامتی
+## · محافظت کوتاه پس از هر ضربه (i-frame) — هیچ ضربه‌ای چندفریمی ثبت نمی‌شود
+## · واکنش کوتاه بدون گرفتن کنترل طولانی از بازیکن
+## · سلامت صفر = باخت (بخش ۱۱: زنده ماندن آرش هم مثل دفاع برج اهمیت دارد)
+func damage_player(amount: float, src_x: float) -> void:
+        if mode != "playing" or player_iframe > 0.0 or player.on_roof:
+                return
+        player_hp = maxf(0.0, player_hp - economy.bite_damage(amount))
+        player_iframe = float(TFTD.BALANCE.player_iframe)
+        player_regen_t = 0.0
+        player.hit_flash = 0.28
+        shake = minf(6.0, shake + 1.6)
+        audio.tower_hit()
+        var side := -1 if src_x < player.position.x else 1
+        add_text(player.position.x + side * 10.0, TFTD.GROUND_Y - 74, "-" + Gfx.fa_num(int(round(amount))), Color("#ff5a4e"), 15)
+        spawn_particles(player.position.x, TFTD.GROUND_Y - 34, 8, Color("#c0302a"), {"speed": 110, "life": 0.4, "size": 2.4, "grav": 420})
+        if player_hp <= 0.0:
+                _game_over()
+
 ## باخت — به‌جای صفحهٔ فوری: کات‌سین سقوط برج (بخش ۱۱ مرجع ۱۲٫۰/۱۵٫۰)
 func _game_over() -> void:
         if mode == "gameover" or mode == "defeatcine":
@@ -1935,7 +1996,15 @@ func _update_hud() -> void:
         coins = economy.coins
         var ratio := tower_hp / tower_max
         var txt := wave_label_text()
-        # مثل مرجع: چیپ مرحله فقط شمارهٔ مرحله (بدون شمارنده و پیشوند روز)
+        # v0.3.1 بخش ۱۱ — «تعداد زامبی‌های باقی‌مانده قابل مشاهده باشد»:
+        # حین موج، شمارندهٔ زندهٔ دشمن‌های باقی‌مانده (زنده + در صف تولید) روی چیپ مرحله
+        if mode == "playing":
+                var left := 0
+                for z in zombies:
+                        if not z.dead:
+                                left += 1
+                left += spawn_queue.size()
+                txt += " • " + Gfx.fa_num(left) + " زامبی"
         hud.update_hud(ratio, int(ceil(tower_hp)), int(tower_max), coins, txt)
 
 # ---------------- حلقهٔ اصلی ----------------
@@ -2048,26 +2117,40 @@ func _process(delta: float) -> void:
                 regen -= heal
                 tower_hp = minf(tower_max, tower_hp + heal)
 
+        # ---- v0.3.1 بخش ۴ — سلامتی آرش: i-frame + شفای ملایم + همگام‌سازی رندر ----
+        player_iframe = maxf(0.0, player_iframe - dt)
+        if mode == "playing" and can_play():
+                player_regen_t += dt
+                if player_regen_t >= float(TFTD.BALANCE.player_regen_delay) and player_hp < player_max:
+                        player_hp = minf(player_max, player_hp + float(TFTD.BALANCE.player_regen_rate) * dt)
+        player.player_hp = player_hp
+        player.player_max = player_max
+        player.iframe = player_iframe
+
         # v0.2.9 — وضعیت زندهٔ نصب: دنبال‌کردن ماوس روی دسکتاپ + اعتبارسنجی هر فریم
         if not placing.is_empty() and can_play():
                 if not hud.touch_mode:
                         placing.pos = mouse
                 _update_placement_state()
 
-        # ---------- v0.3.0 — حرکت آرش (بازسازی کنترل): ----------
-        # زمین = کل دنیا با جوی‌استیک آنالوگ/کیبورد؛ بام = فقط پس از پله‌ها، گشت محدود
-        # کنار ارشان (بدون هم‌پوشانی). حین پله‌ها ورودی قفل است.
+        # ---------- v0.3.0 — حرکت آرش (بازسازی کنترل) ----------
+        # v0.3.1 بخش ۳ — نرمی حرکت: شتاب کوتاه در شروع/تغییر جهت و توقف طبیعی هنگام
+        # رهاکردن جوی‌استیک (بدون پرش سرعت)، بدون تغییر در پاسخ‌گویی (~۷۰ms)
         var mv := 0.0
+        var mv_raw := 0.0
         if can_play():
                 var kd := 0
                 if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
                         kd -= 1
                 if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
                         kd += 1
-                mv = joystick_vec if absf(joystick_vec) > 0.02 else float(kd)
-                mv = clampf(mv, -1.0, 1.0)
+                mv_raw = joystick_vec if absf(joystick_vec) > 0.02 else float(kd)
+                mv_raw = clampf(mv_raw, -1.0, 1.0)
                 if player.control_lock or not climb.is_empty():
-                        mv = 0.0
+                        mv_raw = 0.0
+        _move_vel = move_toward(_move_vel, mv_raw,
+                        (13.0 if absf(mv_raw) > 0.05 else 19.0) * dt)
+        mv = _move_vel
         move_amt = mv
         if can_play():
                 if player.on_roof:
@@ -2219,6 +2302,21 @@ func _update_zombies(dt: float) -> void:
                 rank[str(z.attack_side)] += 1
         for z in zombies:
                 z.tick(dt, TFTD.TOWER_X, TFTD.TOWER_BASE_HALF, rank[str(-1 if z.position.x < TFTD.TOWER_X else 1)])
+        # ---- v0.3.1 بخش ۱۷.۳ — برخورد فیزیکی زامبی × آرش (تفکیک‌شده از سیستم آسیب):
+        # زامبی از وسط بدن آرش عبور نمی‌کند؛ از هر دو سمت؛ فقط خروجی نرم بدون لرزش
+        if mode == "playing" and not player.on_roof:
+                const PBODY := 15.0     # نیم‌پهنای بدن آرش (هم‌مقیاس اسپرایت)
+                for z in zombies:
+                        if z.dead:
+                                continue
+                        var gap: float = float(z.radius) + PBODY
+                        var ddx: float = float(z.position.x) - player.position.x
+                        if absf(ddx) < gap and absf(float(z.position.y) - player.position.y) < 26.0:
+                                if ddx == 0.0:
+                                        ddx = 1.0 if randf() < 0.5 else -1.0
+                                var push: float = (gap - absf(ddx)) * minf(1.0, dt * 14.0)
+                                # هر دو طرف یک‌سان هدایت می‌شوند — آرش اولویت مسیر دارد
+                                z.position.x += signf(ddx) * push
         zombies = zombies.filter(func(z: Zombie) -> bool: return not z.dead or z.death_t < 0.55)
 
 func _update_bullets(dt: float) -> void:

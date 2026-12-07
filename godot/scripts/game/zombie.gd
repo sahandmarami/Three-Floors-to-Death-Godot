@@ -33,6 +33,8 @@ var listen_t := 0.0                # مکثِ گله (شب ۲ مرجع) — ای
 var world: Node = null          # صاحب بازی — برای آسیب برج/ذرات
 var dayness := 0.0              # برای برق مهتاب
 var freeze_active := false      # قدرت انجماد فعال؟
+var aggroed := false            # v0.3.1 — تعقیب آرش (بخش ۴/۱۷.۳ دستور)
+var target_player := false      # هدف فعلی: بازیکن؟ (وگرنه برج)
 
 static var _pal := {}
 
@@ -51,7 +53,10 @@ static func make(ztype: String, wave: int, ch: Dictionary, w: Node) -> Zombie:
         z.hp = hpv
         z.max_hp = hpv
         z.speed = (T.spdBase + T.spdWave * wv) * ch.mulSpd * randf_range(0.85, 1.15)
-        z.radius = T.r
+        # v0.3.1 بخش ۵ — اندازهٔ ظاهری/برخورد زامبی +۱۵٪ (ضریب بالانس متمرکز)
+        # شعاع هم مقیاس رسم است و هم محدودهٔ برخورد → هر دو هم‌زمان درست می‌شوند؛
+        # مبدأ بدن روی «کف پا» است → پاها روی زمین می‌مانند (بدون فرو رفتن/سر خوردن)
+        z.radius = float(T.r) * float(TFTD.BALANCE.zombie_scale)
         z.bite_int = T.bite
         z.bite_timer = randf_range(0.2, 0.6)
         z.dmg = T.dmg
@@ -115,7 +120,6 @@ func tick(dt: float, tower_x: float, base_half: float, rank_side: int) -> void:
                                 world.kill_zombie(self)
                         return
 
-        var dx := tower_x - position.x
         var side := -1 if position.x < tower_x else 1
         var ln := lane if attacking else mini(rank_side, 4)
         var stop := base_half + radius * 0.55 + ln * 15.0
@@ -123,10 +127,32 @@ func tick(dt: float, tower_x: float, base_half: float, rank_side: int) -> void:
         var slow := 0.32 if freeze_active else 1.0
         var spd := speed * slow * (0.55 if chill > 0 else 1.0) * (0.25 if stagger > 0 else 1.0)
 
-        if absf(dx) > stop:
+        # ---- v0.3.1 بخش ۴/۱۷.۳ — هدف‌گذاری: برج یا بازیکن ----
+        # زامبی‌ها فقط به ساختمان/برجک حمله نمی‌کنند؛ اگر آرش روی زمین در محدودهٔ
+        # تعقیب باشد، به سمتش می‌روند و از هر دو سمت به او آسیب می‌زنند.
+        target_player = false
+        var px := INF
+        var p_alive := false
+        if world != null and world.player != null and world.can_play() \
+                        and not world.player.on_roof:
+                px = world.player.position.x
+                p_alive = float(world.player_hp) > 0.0
+        if p_alive:
+                var pd := absf(px - position.x)
+                var aggro := float(TFTD.BALANCE.zombie_aggro)
+                if pd < aggro:
+                        aggroed = true
+                elif pd > aggro * 1.7:
+                        aggroed = false       # آرش فرار کرد — برگشت به مأموریت برج
+                target_player = aggroed
+
+        var tx2 := tower_x if not target_player else px
+        var stop2 := stop if not target_player else radius + float(TFTD.BALANCE.player_bite_range)
+        var dx2 := tx2 - position.x
+        if absf(dx2) > stop2:
                 attacking = false
                 lane = mini(rank_side, 4)
-                position.x += signf(dx) * spd * dt
+                position.x += signf(dx2) * spd * dt
                 walk_phase += dt * (4.0 + spd * 0.06)
                 # غبار گام‌ها (خط ۱۱۱۳)
                 if world != null and randf() < dt * 2.2:
@@ -134,13 +160,17 @@ func tick(dt: float, tower_x: float, base_half: float, rank_side: int) -> void:
                                 {"speed": 12, "life": 0.34, "size": 1.6, "grav": 60, "vxf": -dir * randf_range(5, 15), "vyf": randf_range(-20, -7)})
         else:
                 attacking = true
-                attack_side = side
+                dir = 1 if dx2 >= 0.0 else -1     # رو به هدف واقعی (برج یا آرش)
+                attack_side = -1 if position.x < tower_x else 1
                 attack_anim += dt * 5
                 bite_timer -= dt
                 if bite_timer <= 0.0:
                         bite_timer = bite_int
                         if world != null:
-                                world.damage_tower(dmg, position.x)
+                                if target_player:
+                                        world.damage_player(dmg, position.x)
+                                else:
+                                        world.damage_tower(dmg, position.x)
 
         var y_target := TFTD.GROUND_Y - lane * 9 + y_jit
         position.y += (y_target - position.y) * minf(1.0, dt * 6)

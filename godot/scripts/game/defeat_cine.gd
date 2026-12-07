@@ -35,16 +35,29 @@ var view_origin := Vector2.ZERO   # v0.3.0 — مبدأ قاب دوربین بر
 var world: Node = null
 var t := 0.0
 var ended := false
-var climbers: Array = []           # [{zombie, side, hw, yTop}]
+var climbers: Array = []           # [{zombie, side, hw, yTop, falling, vy}]
 var swarmers: Array = []           # [{zombie, from_x, to_x, delay}]
 var _boom: Array = [false, false, false, false]  # انفجار طبقهٔ ۰/۱ (دو مرحله)
 var _roof_hit := false
 var _landed := false
 var _cap_idx := -1
+# ---- v0.3.1 بخش ۱۷.۵-الف — حالت واقعی آرش لحظهٔ باخت (بدون تلپورت) ----
+var _p_on_roof := false
+var _p_start := Vector2.ZERO
+var _arshan_hidden := false
+var _arshan_back := false
 
 func setup(w: Node) -> void:
         world = w
         z_index = 60                     # بالای همهٔ موجودیت‌ها، زیر HUD
+        # v0.3.1 — جای واقعی آرش ثبت می‌شود: سینما هرگز آرش را تلپورت نمی‌کند؛
+        # اگر روی بام بود همان سکانس مرجع (افتادن با بام) اجرا می‌شود، وگرنه
+        # آرش همان‌جا که هست (جلوی در/خیابان) می‌ماند و هنگام سقوط بام زمین‌خوردن
+        # واقعی و دیده‌شدنی دارد.
+        _p_on_roof = bool(w.player.on_roof)
+        _p_start = Vector2(w.player.position)
+        w.player.rotation = 0.0
+        w.player.control_lock = true
         var alive: Array = w.zombies.filter(func(z) -> bool: return not z.dead)
         alive.sort_custom(func(a, b) -> bool: return absf(TFTD.TOWER_X - a.position.x) < absf(TFTD.TOWER_X - b.position.x))
         var floors_of := [0, 0, 1, 1, 2, 2]
@@ -83,7 +96,8 @@ func _make_cine_zombie(ztype: String, floor_i: int, side: int) -> Dictionary:
         z.walk_phase = randf() * PI * 2.0
         add_child(z)
         var hw := 56.0 if floor_i == 0 else (50.0 if floor_i == 1 else 44.0)
-        return {"zombie": z, "side": side, "hw": hw, "floor": floor_i}
+        return {"zombie": z, "side": side, "hw": hw, "floor": floor_i,
+                "falling": false, "vy": 0.0}
 
 func finish() -> void:
         if ended:
@@ -110,11 +124,26 @@ func _process(dt: float) -> void:
                 world.audio.cs_rumble()
 
         ## ۱) بالا آمدن زامبی‌های واقعی دیوار (پیشرفت تا climbEnd)
+        ## v0.3.1 بخش ۱۷.۵-ب: وقتی طبقه‌ای فرو می‌ریزد (شفاف‌شدن اسپرایت)، زامبی‌های
+        # روی همان طبقه دیگر «معلق» نمی‌مانند — با گرانش واقعی روی زمین می‌افتند
+        # و روی آوار فرود می‌آیند.
         var climb_k := clampf(t / float(DF_T.climbEnd), 0.0, 1.0)
         for c in climbers:
                 var z: Zombie = c.zombie
                 var fl: int = c.floor
                 var side: int = c.side
+                if bool(c.get("falling", false)):
+                        # سقوط آزاد تا زمین + فرود روی آوار
+                        c.vy = float(c.get("vy", 0.0)) + 620.0 * dt
+                        z.position.y = minf(TFTD.GROUND_Y, z.position.y + float(c.vy) * dt)
+                        z.rotation = minf(1.2, z.rotation + dt * 2.0)
+                        z.walk_phase += dt * 2.0
+                        continue
+                var floor_alpha := float(D.cine_floors[fl].a) if D != null else 1.0
+                if t >= float(DF_T.col1) and floor_alpha < 0.55:
+                        c.falling = true
+                        c.vy = 40.0
+                        continue
                 var yBase := TFTD.GROUND_Y - fl * TFTD.TOWER_FLOOR_H
                 var yTop := yBase - TFTD.TOWER_FLOOR_H
                 var yy := lerpf(TFTD.GROUND_Y, yTop + 6.0, climb_k)
@@ -153,28 +182,74 @@ func _process(dt: float) -> void:
                 if k >= 1.0:
                         f2.a = maxf(0.0, 1.0 - clampf((t - float(DF_T.roofStart) - float(DF_T.roofDur)) / 0.4, 0.0, 1.0))
 
-        ## ۵) بازیکن: همراه بام می‌افتد و کنار می‌غلتد (خط ۱۷۹۰۶)
+        ## ۵) بازیکن — v0.3.1 بخش ۱۷.۵-الف: هیچ تلپورتی وجود ندارد.
+        ## · آرش روی بام بود → سکانس مرجع: همراه بام می‌لغزد، می‌افتد و می‌غلتد
+        ## · آرش روی زمین بود (حالت واقعی بازی v0.3.0) → همان‌جا می‌ماند؛ هنگام
+        ##   کوبیده‌شدن بام زمین‌خوردن واقعی و دیده‌شدنی کنار آوار دارد
         var P = world.player
         if P != null:
                 var roof_dy := float(D.cine_floors[2].dy) if D != null else 0.0
                 var roof_rot := float(D.cine_floors[2].rot) if D != null else 0.0
-                if t < float(DF_T.roofStart):
-                        P.position = Vector2(TFTD.TOWER_X, TFTD.TOWER_TOP_Y + roof_dy)
-                        P.rotation = roof_rot * 0.7
-                elif t < float(DF_T.playerDrop):
-                        P.position = Vector2(TFTD.TOWER_X, TFTD.TOWER_TOP_Y + roof_dy)
-                        P.rotation = roof_rot
+                if _p_on_roof:
+                        if t < float(DF_T.roofStart):
+                                P.position = Vector2(TFTD.TOWER_X, TFTD.TOWER_TOP_Y + roof_dy)
+                                P.rotation = roof_rot * 0.7
+                        elif t < float(DF_T.playerDrop):
+                                P.position = Vector2(TFTD.TOWER_X, TFTD.TOWER_TOP_Y + roof_dy)
+                                P.rotation = roof_rot
+                        else:
+                                var k2 := clampf((t - float(DF_T.playerDrop)) / float(DF_T.playerDur), 0.0, 1.0)
+                                var py := (TFTD.TOWER_TOP_Y + FL * 2.05) + (TFTD.GROUND_Y - TFTD.TOWER_TOP_Y - FL * 2.05) * (k2 * k2)
+                                P.position = Vector2(TFTD.TOWER_X + k2 * 74.0, py)
+                                P.rotation = k2 * 1.45
+                                if k2 >= 1.0 and not _landed:
+                                        _landed = true
+                                        if world.audio != null:
+                                                world.audio.cs_land()
+                                        world.spawn_particles(P.position.x, TFTD.GROUND_Y - 4, 12,
+                                                Color(0.541, 0.435, 0.322), {"speed": 130, "life": 0.6, "size": 3, "grav": 420})
                 else:
-                        var k2 := clampf((t - float(DF_T.playerDrop)) / float(DF_T.playerDur), 0.0, 1.0)
-                        var py := (TFTD.TOWER_TOP_Y + FL * 2.05) + (TFTD.GROUND_Y - TFTD.TOWER_TOP_Y - FL * 2.05) * (k2 * k2)
-                        P.position = Vector2(TFTD.TOWER_X + k2 * 74.0, py)
-                        P.rotation = k2 * 1.45
-                        if k2 >= 1.0 and not _landed:
-                                _landed = true
-                                if world.audio != null:
-                                        world.audio.cs_land()
-                                world.spawn_particles(P.position.x, TFTD.GROUND_Y - 4, 12,
-                                        Color(0.541, 0.435, 0.322), {"speed": 130, "life": 0.6, "size": 3, "grav": 420})
+                        # حالت زمین: تا لحظهٔ کوبش بام سر جای خودش (بدون جابه‌جایی)؛
+                        # سپس زمین‌خوردن کوتاه به سمت بیرون برج — کاملاً دیده‌شدنی
+                        var hit_t := float(DF_T.roofStart) + float(DF_T.roofDur)
+                        if t < hit_t:
+                                P.position = _p_start
+                                P.rotation = 0.0
+                                P.visible = true
+                                P.modulate.a = 1.0
+                        else:
+                                var k4 := clampf((t - hit_t) / 0.5, 0.0, 1.0)
+                                var away := 1.0 if _p_start.x >= TFTD.TOWER_X else -1.0
+                                P.position = Vector2(_p_start.x + away * 26.0 * sin(k4 * PI * 0.5),
+                                        _p_start.y - 14.0 * sin(k4 * PI))
+                                P.rotation = away * 1.15 * k4
+                                if k4 >= 1.0 and not _landed:
+                                        _landed = true
+                                        P.position = Vector2(_p_start.x + away * 26.0, _p_start.y)
+                                        P.rotation = away * 1.15
+                                        if world.audio != null:
+                                                world.audio.cs_land()
+                                        world.spawn_particles(P.position.x, TFTD.GROUND_Y - 4, 12,
+                                                Color(0.541, 0.435, 0.322), {"speed": 120, "life": 0.6, "size": 3, "grav": 420})
+
+        ## ۵-ب) ارشان — v0.3.1 بخش ۱۷.۵: با بام جابه‌جا می‌شود (بدون معلق‌ماندن روی
+        ## هیچ)؛ هنگام کوبش بام پنهان می‌شود («من میرم پایین» قبلاً گفته) و سپس
+        ## کنار آرش روی زمین/آوار ظاهر می‌شود — بدون شناور ماندن در هوا
+        var A = world.arshan
+        if A != null and D != null:
+                var f2b: Dictionary = D.cine_floors[2]
+                if t < float(DF_T.roofStart):
+                        A.position = Vector2(TFTD.TOWER_X + TFTD.ARSHAN_ROOF_DX,
+                                TFTD.TOWER_TOP_Y + float(f2b.dy))
+                        A.rotation = float(f2b.rot)
+                elif not _arshan_hidden:
+                        _arshan_hidden = true
+                        A.visible = false
+                if _arshan_hidden and not _arshan_back and t >= float(DF_T.swarm):
+                        _arshan_back = true
+                        A.visible = true
+                        A.rotation = 0.0
+                        A.position = Vector2(TFTD.TOWER_X - 74.0, TFTD.GROUND_Y)
 
         ## زیرنویس‌های مرحله‌ای (DF_CAPS — از سیستم یکپارچهٔ زیرنویس)
         for i in range(DF_CAPS.size()):

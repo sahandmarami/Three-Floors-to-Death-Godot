@@ -53,13 +53,21 @@ func _draw() -> void:
         # v0.2.9 — همهٔ هندسه‌های مشتق برج (سکو/ترک/آوار/درخش در) با ضریب تناسب برج
         var K := TFTD.TOWER_K
 
-        # ---- سکوی سنگی پایه (پلینث) — v0.2.9: متناسب با برج پهن‌تر ----
-        var pw := 82.0 * K
-        var ph := 15.0 * K
-        draw_rect(Rect2(cx - pw, GY - 5.0 * K, pw * 2.0, ph), Gfx.mix(Color(SK.plinth[0]), Color(SK.plinth[1]), d))
-        Gfx.rr_fill(self, cx - pw, GY - 5.0 * K, pw * 2.0, ph, 3, Gfx.mix(Color(SK.plinth[0]), Color(SK.plinth[1]), d))
-        draw_rect(Rect2(cx - pw, GY - 5.0 * K, pw * 2.0, 2.0 * K), Color(1, 1, 1, 0.09))
-        draw_rect(Rect2(cx - pw, GY + 6.0 * K, pw * 2.0, 4.0 * K), Color(0, 0, 0, 0.28))
+        # ---- سکوی سنگی پایه (پلینث) — فقط در رسم برداری ----
+        # v0.3.1 بخش ۱۷.۱: با فعال‌بودن نمای تصویری کاربر، پلینث برداریِ قدیمی
+        # («نوار طوسی زیر برج») کلاً حذف شد و به‌جای آن سایهٔ تماسِ طبیعی زیر
+        # ساختمان رسم می‌شود تا برج روی زمین بنشیند — نه معلق، نه چسبانده‌شده.
+        if fac:
+                var fwh := float(TFTD.FACADE_FLOORS[0].size.x) * TFTD.FACADE_SCALE * 0.5
+                Gfx.ellipse_fill(self, cx, GY + 2.0, fwh * 0.94, 6.5, Color(0, 0, 0, 0.30))
+                Gfx.ellipse_fill(self, cx, GY + 1.0, fwh * 0.70, 4.0, Color(0, 0, 0, 0.22))
+        else:
+                var pw := 82.0 * K
+                var ph := 15.0 * K
+                draw_rect(Rect2(cx - pw, GY - 5.0 * K, pw * 2.0, ph), Gfx.mix(Color(SK.plinth[0]), Color(SK.plinth[1]), d))
+                Gfx.rr_fill(self, cx - pw, GY - 5.0 * K, pw * 2.0, ph, 3, Gfx.mix(Color(SK.plinth[0]), Color(SK.plinth[1]), d))
+                draw_rect(Rect2(cx - pw, GY - 5.0 * K, pw * 2.0, 2.0 * K), Color(1, 1, 1, 0.09))
+                draw_rect(Rect2(cx - pw, GY + 6.0 * K, pw * 2.0, 4.0 * K), Color(0, 0, 0, 0.28))
 
         # ---- طبقه‌ها از پایین به بالا (با وضعیت کات‌سین) ----
         if fac:
@@ -133,9 +141,13 @@ func _draw() -> void:
                 draw_set_transform_matrix(Transform2D())
 
         # ---- ترک‌ها: کات‌سین یا آسیب عادی ----
+        # v0.3.1 بخش ۱۷.۵-ج: ترک‌ها به «حالت سالم» تعلق دارند — با شروع فروپاشی
+        # همان طبقه محو می‌شوند تا با آوار/برک‌برست تداخل ظاهری پیش نیاید
         var crack := Color(0.078, 0.055, 0.031, 0.8)
-        var show_crack1 := cine_cracks > 0.12 if cine_cracks >= 0.0 else ratio < 0.55
-        var show_crack2 := cine_cracks > 0.75 if cine_cracks >= 0.0 else ratio < 0.28
+        var f0_ok := float(cine_floors[0].a) > 0.6
+        var f1_ok := float(cine_floors[1].a) > 0.6
+        var show_crack1 := (cine_cracks > 0.12 if cine_cracks >= 0.0 else ratio < 0.55) and f0_ok
+        var show_crack2 := (cine_cracks > 0.75 if cine_cracks >= 0.0 else ratio < 0.28) and f1_ok
         if show_crack1:
                 draw_polyline(PackedVector2Array([
                         Vector2(cx - 40 * K, GY - 14 * K), Vector2(cx - 33 * K, GY - 30 * K), Vector2(cx - 41 * K, GY - 44 * K),
@@ -163,7 +175,8 @@ func _draw() -> void:
                         Gfx.rr_fill(self, px - w_r / 2.0, py - h_r / 2.0, w_r, h_r, 2.0, rubC.darkened(0.12 * (k2 % 3)))
 
         # ---- جزئیات زنده: نور در + پنجره‌ها + پرچم (خط ۳۴۵۹) ----
-        if d < 0.6:
+        # v0.3.1 — نور در فقط وقتی طبقهٔ زمین هنوز سالم/دیده‌شدنی است
+        if d < 0.6 and float(cine_floors[0].a) > 0.5:
                 var doorGlow := 0.5 + 0.2 * sin(anim_time * 2.1)
                 Gfx.glow(self, Vector2(cx, GY - 10.0 * K), 24.0 * K, Color(1.0, 0.72, 0.35), (1.0 - d) * doorGlow * 0.30)
         # v0.3.0 — نشانگر پله‌ها: فلش طلایی بالای در هنگام روزِ آزاد (راهنمای دسترسی به طبقات)

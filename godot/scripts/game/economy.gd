@@ -77,6 +77,9 @@ func weapon_dmg(weapon_id: String, adren_active: bool) -> int:
                 d = roundf(d * 1.25)
         if adren_active:
                 d = roundf(d * 2.0)
+        # v0.3.1 — ضریب بالانس متمرکز (بخش ۶: +۱۵..۲۰٪) — ارشان هم از همین مسیر
+        # تغذیه می‌شود (نسبت ۵۰٪ حفظ می‌شود و فقط با ضرایب دستور قوی‌تر می‌شود)
+        d = roundf(d * float(TFTD.BALANCE.player_dmg_mul))
         return int(d)
 
 ## نرخ شلیک (خط ۹۰۷): rapid ×۰٫۵۵ و ارتقای سرعت −۸٪ در هر سطح
@@ -84,22 +87,25 @@ func fire_rate(weapon_id: String, rapid_active: bool) -> float:
         var w: Dictionary = TFTD.WEAPONS[weapon_id]
         return float(w.rate) * (0.55 if rapid_active else 1.0) * (1.0 - 0.08 * float(int(upgrades.speed)))
 
-## دمیج برجک با ارتقای برجک‌ها (خط ۱۳۱۸): ×(۱+۰٫۲۲×سطح)
+## دمیج برجک با ارتقای برجک‌ها (خط ۱۳۱۸): ×(۱+۰٫۲۲×سطح) × بالانس متمرکز v0.3.1
 func turret_dmg(type: String) -> int:
         var def: Dictionary = TFTD.TURRETS[type]
-        return int(round(float(def.dmg) * (1.0 + 0.22 * float(int(upgrades.turretUp)))))
+        return int(round(float(def.dmg) * (1.0 + 0.22 * float(int(upgrades.turretUp))) * float(TFTD.BALANCE.turret_dmg_mul)))
 
-## نرخ شلیک برجک: ÷(۱+۰٫۰۹×سطح)
+## نرخ شلیک برجک: ÷(۱+۰٫۰۹×سطح) × ضریب سرعت بالانس v0.3.1
 func turret_rate(type: String) -> float:
         var def: Dictionary = TFTD.TURRETS[type]
-        return float(def.rate) / (1.0 + 0.09 * float(int(upgrades.turretUp)))
+        return float(def.rate) / (1.0 + 0.09 * float(int(upgrades.turretUp))) * float(TFTD.BALANCE.turret_rate_mul)
 
-## آسیب گاز به برج با جلیقه (خط ۱۲۰۸): ۲۵٪ کمتر، حداقل ۱
-func tower_bite_damage(raw: float) -> float:
+## آسیب گاز به برج/بازیکن با جلیقه (خط ۱۲۰۸): ۲۵٪ کمتر، حداقل ۱
+func bite_damage(raw: float) -> float:
         var amount := raw
         if buffs.vest:
                 amount = maxf(1.0, roundf(amount * 0.75))
         return amount
+
+func tower_bite_damage(raw: float) -> float:
+        return bite_damage(raw)
 
 # ---------- ذخیره/بارگذاری (هم‌ارز collectSave/applySave مرجع، خط ۶۸۳۶) ----------
 func collect_save() -> Dictionary:

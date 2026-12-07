@@ -10,11 +10,13 @@ var world: Node = null
 var tex: Texture2D = null
 var tdef: Dictionary = {}          # ورودی TURRET_SPRITES برای نوع انتخاب‌شده
 var _last_kind := ""
+var reject_flash := 0.0            # v0.3.1 — فلش شدید قرمز هنگام تأیید ناموفق (بخش ۱۷.۲)
 
 func _ready() -> void:
         visible = false
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+        reject_flash = maxf(0.0, reject_flash - delta * 2.6)
         var on: bool = world != null and world.placing.is_empty() == false and world.can_play()
         if visible != on:
                 visible = on
@@ -29,13 +31,17 @@ func _draw() -> void:
                 return
         var p: Vector2 = world.placing.get("pos", Vector2(TFTD.TOWER_X, TFTD.GROUND_Y))
         var valid := bool(world.placing.get("valid", false))
-        var y0 := TFTD.GROUND_Y - 34.0
-        var y1 := TFTD.GROUND_Y + 16.0
+        # v0.3.1 بخش ۱۷.۲ — نوار مجاز = فقط جدول کنار خیابان (نه وسط جاده)
+        var y0 := TFTD.GROUND_Y + float(TFTD.BALANCE.placement_y_min)
+        var y1 := TFTD.GROUND_Y + float(TFTD.BALANCE.placement_y_max)
 
-        # ---- زمین مجاز (نوار سبز ملایم) — v0.3.0 در کل عرض جهان ----
-        draw_rect(Rect2(26.0, y0, TFTD.WORLD_W - 52.0, y1 - y0), Color(0.42, 0.85, 0.5, 0.10))
-        draw_line(Vector2(26.0, y0), Vector2(TFTD.WORLD_W - 26.0, y0), Color(0.42, 0.85, 0.5, 0.35), 1.5, true)
-        draw_line(Vector2(26.0, y1), Vector2(TFTD.WORLD_W - 26.0, y1), Color(0.42, 0.85, 0.5, 0.25), 1.0, true)
+        # ---- زمین مجاز (نوار سبز ملایم) — v0.3.1 در کل عرض جهان، فقط روی جدول ----
+        draw_rect(Rect2(26.0, y0, TFTD.WORLD_W - 52.0, y1 - y0), Color(0.42, 0.85, 0.5, 0.14))
+        draw_line(Vector2(26.0, y0), Vector2(TFTD.WORLD_W - 26.0, y0), Color(0.42, 0.85, 0.5, 0.5), 1.8, true)
+        draw_line(Vector2(26.0, y1), Vector2(TFTD.WORLD_W - 26.0, y1), Color(0.42, 0.85, 0.5, 0.35), 1.2, true)
+        # ---- غیرمجاز: کل جاده (مسیر زامبی‌ها) — تیره‌کنندهٔ ملایم ----
+        draw_rect(Rect2(26.0, TFTD.GROUND_Y - 60.0, TFTD.WORLD_W - 52.0, y0 - (TFTD.GROUND_Y - 60.0)),
+                Color(0.9, 0.3, 0.25, 0.10))
 
         # ---- غیرمجاز: اطراف پایهٔ برج ----
         var bx := TFTD.TOWER_BASE_HALF + 34.0
@@ -59,9 +65,12 @@ func _draw() -> void:
         draw_arc(p, rng, 0, TAU, 72, Color(0.55, 0.75, 1.0, 0.08), 5.0, true)
 
         # ---- دیسک انتخاب زیر برجک (خوانا در روز و شب) + پالس ملایم ----
+        # v0.3.1 — فلش قرمز شدید هنگام تأیید ناموفق تا «نه» کاملاً دیده شود
         var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() / 1000.0 * 4.0)
         var dc := Color(0.45, 0.95, 0.55, 0.40 * pulse) if valid else Color(0.95, 0.35, 0.3, 0.40 * pulse)
-        var dr := 30.0
+        if reject_flash > 0.0:
+                dc = Color(1.0, 0.22, 0.18, 0.75 * reject_flash)
+        var dr := 30.0 + (10.0 * reject_flash if reject_flash > 0.0 else 0.0)
         Gfx.ellipse_fill(self, p.x, p.y, dr, dr * 0.34, dc)
         Gfx.ellipse_stroke(self, p.x, p.y, dr, dr * 0.34,
                 Color(dc.r, dc.g, dc.b, 0.9), 2.4)

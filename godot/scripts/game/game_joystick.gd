@@ -79,9 +79,10 @@ func _update_drag(pos: Vector2) -> void:
         _knob = d
         var v := 0.0
         if len_ > BASE_R * DEADZONE:
-                v = clampf(d.x / BASE_R, -1.0, 1.0)
-                if absf(v) < DEADZONE:
-                        v = 0.0
+                # v0.3.1 بخش ۳ — نقشه‌برداری نرم: صفرِ دقیق روی لبهٔ کف مرده و یکِ کامل
+                # روی لبهٔ پایه؛ دیگر پرش سرعت هنگام عبور از کف مرده وجود ندارد
+                var mag := (len_ / BASE_R - DEADZONE) / (1.0 - DEADZONE)
+                v = signf(d.x) * minf(1.0, mag) * absf(d.x / maxf(0.001, len_))
         move_vec_changed.emit(v)
         queue_redraw()
 

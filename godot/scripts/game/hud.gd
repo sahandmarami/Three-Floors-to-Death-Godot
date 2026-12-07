@@ -389,7 +389,12 @@ func _build() -> void:
         ann_card.add_theme_stylebox_override("panel", asb)
         ann_card.set_anchors_preset(Control.PRESET_CENTER_TOP)
         ann_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
-        ann_card.offset_top = 316
+        # v0.3.1 بخش ۱۷.۶ — کادر پیام از «مرکز ساختمان» (که درِ برج و شخصیت‌ها را
+        # می‌پوشاند) به زیر نوار وضعیتِ بالای صفحه منتقل شد: فقط آسمان را می‌گیرد،
+        # با رزولوشن‌های مختلف جابه‌جا نمی‌شود (لنگر مرکز-بالا) و هرگز روی جوی‌استیک/
+        # دکمهٔ شلیک/زیرنویس نمی‌نشیند. هر پیام قبلی قبل از نمایش بعدی پاک می‌شود
+        # (announce تکی است — چند کادر هم‌زمان ساختنی نیست).
+        ann_card.offset_top = 46
         ann_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
         var av := VBoxContainer.new()
         av.add_theme_constant_override("separation", 2)

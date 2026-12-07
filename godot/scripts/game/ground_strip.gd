@@ -57,13 +57,15 @@ func _draw() -> void:
                 NIGHT_NEAR.g + (DAY_NEAR.g - NIGHT_NEAR.g) * d,
                 NIGHT_NEAR.b + (DAY_NEAR.b - NIGHT_NEAR.b) * d)
         # بدنهٔ خیابان — گرادیان نرم از افق تا پایین قاب (امضای Gfx: x, y0, y1, width)
-        Gfx.vgradient(self, -40.0, STRIP_TOP + SEAM_H, TFTD.H,
-                TFTD.WORLD_W + 80.0, far, near)
-        # گذار نرم تا افق ویدیو (هم‌رنگ لبهٔ دور خیابانِ ویدیو)
-        var seam_top := far
-        seam_top.a = 0.0
-        Gfx.vgradient(self, -40.0, STRIP_TOP, STRIP_TOP + SEAM_H,
-                TFTD.WORLD_W + 80.0, seam_top, far)
+        # v0.3.1 بخش ۱۷.۱: خیابان جهانِ اسکرول‌شونده از مرز دورِ افق **کاملاً مات** است؛
+        # گذار شفافِ قبلی که خیابانِ ثابتِ ویدیو را نشان می‌داد حذف شد — همان لغزشِ
+        # «برج/خیابان نسبت به پس‌زمینه» از همان‌جا می‌آمد. حالا فقط آسمان و ساختمان‌های
+        # دورِ ویدیو (بالای افق، پارالاکس دور) ثابت می‌مانند و خیابان+برج هر دو با
+        # سرعت واقعی جهان اسکرول می‌کنند (motion_scale=۱).
+        var far_fog := Color(
+                minf(1.0, far.r + 0.045), minf(1.0, far.g + 0.045), minf(1.0, far.b + 0.04))
+        Gfx.vgradient(self, -40.0, STRIP_TOP, TFTD.H,
+                TFTD.WORLD_W + 80.0, far_fog, near)
         # ترک‌ها + وصله‌ها + سنگ‌ریزه — پارچهٔ آسفالت فرسودهٔ محل
         for p in _patches:
                 Gfx.ellipse_fill(self, float(p.x), TFTD.GROUND_Y + float(p.dy) - 34.0,
