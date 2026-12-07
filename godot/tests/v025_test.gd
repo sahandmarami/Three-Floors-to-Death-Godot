@@ -103,10 +103,13 @@ func _ready() -> void:
 
         # ---------- بند ۵: آرش و ارشان هم‌زمان روی بام ----------
         check("arshan on roof beside flag (مرجع HTML)",
-                world.arshan.position == Vector2(TFTD.TOWER_X + TFTD.ARSHAN_ROOF_DX, TFTD.TOWER_TOP_Y - 1.0),
+                world.arshan.position == Vector2(TFTD.TOWER_X + TFTD.ARSHAN_ROOF_DX, TFTD.TOWER_TOP_Y),
                 str(world.arshan.position))
-        check("arshan near arash on top", absf(world.arshan.position.x - world.player.position.x) < 80.0
-                and absf(world.arshan.position.y - world.player.position.y) < 4.0)
+        # v0.3.0 — آرش روی زمین، ارشان روی بام؛ هر دو در محدودهٔ برج و هم‌پوشان نیستند
+        check("arash on ground / arshan on roof (v0.3.0)",
+                world.player.position.y == TFTD.GROUND_Y
+                and world.arshan.position.y == TFTD.TOWER_TOP_Y
+                and absf(world.arshan.position.x - world.player.position.x) < 260.0)
         # نسبت‌های مرجع — کلت: rate ۰٫۳ → ۰٫۷۵ث | dmg ۳ → ۲
         var arash_rate: float = float(TFTD.WEAPONS["pistol"].rate)
         var arash_dmg: int = int(TFTD.WEAPONS["pistol"].dmg)
@@ -169,7 +172,8 @@ func _ready() -> void:
         check("arash walk frames intact", world.player.frames.size() >= 6)
         check("arshan 8 walk frames intact", world.arshan.frames.size() == 8)
         check("peddler looks = 4 (نه پنجم)", TFTD.PED_LOOKS.size() == 4, str(TFTD.PED_LOOKS.size()))
-        check("no new image assets registered", AssetRegistry.images.size() == 53, str(AssetRegistry.images.size()))
+                # v0.3.0 — مجموعهٔ Idle جدید کاربر اضافه شد؛ قاعده: هیچ داراییِ قبلی حذف نشده
+        check("no image assets removed (>=53)", AssetRegistry.images.size() >= 53, str(AssetRegistry.images.size()))
         check("version >= 0.2.5", str(ProjectSettings.get_setting("application/config/version")) >= "0.2.5")
 
         print("== v0.2.5: %d/%d passed ==" % [checks - fails, checks])

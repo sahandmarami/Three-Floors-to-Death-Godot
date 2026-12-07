@@ -44,7 +44,10 @@ func load_look(l: int) -> void:
         if frames.is_empty():
                 push_error("[Peddler] هیچ فریمی برای ظاهر " + str(look) + " پیدا نشد")
                 return
-        sprite.texture = frames[0]
+        # v0.3.0 — فریم ایستادن درست هر ظاهر (باریک‌ترین ردیف کف — بند ۱۲ دستور)
+        var stand_i := int(info.get("stand", 1)) - 1
+        _stand_frame = clampi(stand_i, 0, frames.size() - 1)
+        sprite.texture = frames[_stand_frame]
         # v0.2.2 بخش ۷ — فروشنده بزرگ‌تر تا از فاصلهٔ معمول قابل‌تشخیص باشد؛
         # نسبت‌ها حفظ می‌شود (مقیاس یکسان افقی/عمودی — بدون کشیدگی/تاری).
         sprite.scale = Vector2(TFTD.PED_SCALE, TFTD.PED_SCALE)
@@ -64,7 +67,8 @@ func enter(look_index: int, from_side: int) -> void:
         phase = "enter"
         dir_from = from_side
         dir = from_side
-        position.x = -46.0 if dir_from > 0 else TFTD.W + 46.0
+        # v0.3.0 — ورود از سرِ دنیای کشیده (خارج از قاب دوربین)
+        position.x = -46.0 if dir_from > 0 else TFTD.WORLD_W + 46.0
         position.y = TFTD.GROUND_Y + 10.0
         t = 0.0
         walk_t = 0.0
@@ -107,11 +111,13 @@ func tick(dt: float) -> void:
         elif phase == "leave":
                 walk_t += dt
                 position.x += LEAVE_SPEED * float(dir) * dt
-                if position.x < -70.0 or position.x > TFTD.W + 70.0:
+                if position.x < -70.0 or position.x > TFTD.WORLD_W + 70.0:
                         reset()
                         left.emit()
         elif phase == "talk" or phase == "stay":
-                # ایستادن با تابِ ملایم (bob = sin(t*1.8)*1.1 — خط ۱۲۴۱۳)
+                # ایستادن با فریم درست + تابِ ملایم (bob = sin(t*1.8)*1.1 — خط ۱۲۴۱۳)
+                if not frames.is_empty() and sprite.texture != frames[_stand_frame]:
+                        sprite.texture = frames[_stand_frame]
                 sprite.offset.y = _base_offset_y + sin(t * 1.8) * 1.1 / TFTD.PED_SCALE
         if (phase == "enter" or phase == "leave") and not frames.is_empty():
                 sprite.texture = frames[int(walk_t * 8.0) % frames.size()]
@@ -119,11 +125,12 @@ func tick(dt: float) -> void:
         queue_redraw()
 
 var _base_offset_y := -288.0
+var _stand_frame := 0                # فریم ایستادن طبیعی این ظاهر (v0.3.0)
 
 func _used_rect_safe() -> Rect2i:
         if frames.is_empty():
                 return Rect2i(0, 0, 640, 640)
-        var img := frames[0].get_image()
+        var img := frames[_stand_frame].get_image()
         if img == null:
                 return Rect2i(0, 0, 640, 640)
         var rect := img.get_used_rect()
@@ -133,7 +140,7 @@ func _used_rect_safe() -> Rect2i:
 
 func _apply_frame(_i: int) -> void:
         if not frames.is_empty():
-                sprite.texture = frames[0]
+                sprite.texture = frames[_stand_frame]
         var rect := _used_rect_safe()
         _base_offset_y = 320.0 - float(rect.position.y + rect.size.y)
         sprite.offset.y = _base_offset_y

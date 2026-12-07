@@ -43,7 +43,8 @@ static func make(ztype: String, wave: int, ch: Dictionary, w: Node) -> Zombie:
         var z := Zombie.new()
         z.type = ztype
         var side := -1 if randf() < 0.5 else 1
-        z.position = Vector2(-30.0 if side < 0 else TFTD.W + 30.0, TFTD.GROUND_Y + randf_range(-3, 3))
+        # v0.3.0 — ورود از دو سر دنیای کشیده (خارج از قاب دوربین؛ دوربین با آرش حرکت می‌کند)
+        z.position = Vector2(-30.0 if side < 0 else TFTD.WORLD_W + 30.0, TFTD.GROUND_Y + randf_range(-3, 3))
         z.y_jit = randf_range(-3, 3)
         z.dir = 1 if side < 0 else -1
         var hpv := maxf(1.0, roundf((T.hpBase + T.hpWave * wv) * (1.0 if ztype == "boss" else ch.mulHp)))

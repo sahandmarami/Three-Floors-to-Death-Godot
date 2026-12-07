@@ -101,9 +101,11 @@ func _run() -> void:
         check("scenery procedural layers intact (not deleted)", world.scenery.stars.size() == 80 and world.scenery.skyline.size() > 0)
 
         # ---------- F) اندازهٔ شخصیت‌ها (بند ۶) ----------
-        check("ARASH_SCALE bumped to 0.135", is_equal_approx(TFTD.ARASH_SCALE, 0.135))
-        check("player sprite uses scale", is_equal_approx(world.player.sprite.scale.x, 0.135))
-        check("gun geometry scales with body", is_equal_approx(TFTD.GUN_K, 0.135 / 0.082))
+        # v0.3.0 — سیستم تناسب واحد v0.2.9 (شخصیت = ۶۸٫۸٪ طبقه) + حذف اسلحهٔ برداری آرش
+        check("ARASH_SCALE unit-fit 0.112", is_equal_approx(TFTD.ARASH_SCALE, 0.112))
+        check("player sprite uses scale", is_equal_approx(world.player.sprite.scale.x, 0.112))
+        check("gun geometry scales with body", is_equal_approx(TFTD.GUN_K, 0.112 / 0.082))
+        check("no vector gun overlay on arash (v0.3.0)", not ("gun" in world.player))
 
         # ---------- C) افکت شلیک آرش — هم‌زمانی و دهانه ----------
         world.start_game()
@@ -128,20 +130,22 @@ func _run() -> void:
         check("pistol shot anim activated", p.shot_active and p.shot_wid == "pistol")
         check("pistol starts at fire (flash) frame", int(p.shot_seq[0]) == 5)
         check("pistol body faces target side", p.shot_side == 1 and p.sprite.flip_h == false)
+        # v0.3.0 — هیچ اسلحهٔ برداری روی بدن نیست (اسلحه داخل خود اسپرایت‌هاست)
+        check("no vector gun overlay exists (v0.3.0)", not ("gun" in p))
         var mz := p.shot_muzzle_world()
         check("muzzle is right+below roof origin", mz.x > p.position.x + 30.0 and mz.y > p.position.y - 60.0)
         check("bullet spawns at animated muzzle", world.bullets.size() > 0 \
                 and absf(world.bullets[-1]["x"] - mz.x) < 8.0 and absf(world.bullets[-1]["y"] - mz.y) < 8.0)
-        check("gun overlay hidden during shot anim", p.gun.visible == false)
+        check("no gun overlay during shot anim (v0.3.0)", not ("gun" in p))
         world.mouse_down = false
         await _wait(0.5)
-        check("shot anim ends and returns to walk/idle", not p.shot_active and p.gun.visible)
+        check("shot anim ends and returns to walk/idle", not p.shot_active)
         # سمت چپ
         world.mouse = Vector2(TFTD.TOWER_X - 200, TFTD.GROUND_Y - 30)
         world.fire_timer = 0.0
         world.try_shoot()
         await _frames(2)
-        check("left target flips body", p.shot_side == -1 and p.sprite.flip_h == true)
+        check("left target flips body", p.shot_side == -1 and p.sprite.scale.x < 0.0)
         # شاتگان
         world.economy.weapon_owned["shotgun"] = true
         world.economy.current_weapon = "shotgun"

@@ -54,12 +54,17 @@ var power_freeze := 0.0
 var adren_t := 0.0                 # آدرنالین دستفروش (خط ۲۰٫۰)
 var regen := 0.0                   # شفای تدریجی کنسرو
 var paused := false
-var move_dir := 0
+var move_amt := 0.0                # v0.3.0 — حرکت آنالوگ (−۱..+۱) از جوی‌استیک/کیبورد
+var fire_hold := false             # v0.3.0 — نگه‌داشتن دکمهٔ شلیک لمسی
+var joystick_vec := 0.0            # آخرین مقدار جوی‌استیک (برای دموی رکورد)
 var announce_t := 0.0
 var lightning_test := 0.0
+var cam: Camera2D                  # v0.3.0 — دوربین دنبال‌کنندهٔ آرش
+var climb := {}                    # v0.3.0 — وضعیت پله‌ها (فارغ = در دسترس)
 
 var shake_root: Node2D
-var backdrop: SceneBackdrop        # v0.2.8 بند ۴ — پس‌زمینهٔ ویدیویی روز/شب گیم‌پلی
+var backdrop: SceneBackdrop        # v0.2.8 بند ۴ — پس‌زمینهٔ ویدیویی روز/شب گیم‌پلی (CanvasLayer — مستقل از دوربین)
+var ground_strip: GroundStrip      # v0.3.0 — نوار خیابان دنیا روی ویدیو (اسکرول‌شدنی با دوربین)
 var scenery: Scenery
 var tower_view: TowerView
 var entities: Node2D
@@ -123,16 +128,40 @@ func _ready() -> void:
         shake_root.name = "ShakeRoot"
         add_child(shake_root)
 
-        # v0.2.8 بند ۴ — پس‌زمینهٔ متحرک محیط گیم‌پلی: اولین فرزند shake_root تا
-        # زیر همهٔ اجزای گیم‌پلی (برج/شخصیت‌ها/برجک‌ها/ذرات) باشد؛
-        # منو = خاموش، داخل بازی = روشن؛ کراس‌فید با dayness؛ fallback به Scenery
+        # v0.3.0 — دوربین دنبال‌کنندهٔ آرش: نرم، بدون تغییر Zoom، مرزها = ابعاد واقعی نقشه.
+        # فرزند shake_root تا لرزش با مکانیزم موجود (جابه‌جایی shake_root) هماهنگ بماند.
+        cam = Camera2D.new()
+        cam.name = "FollowCam"
+        cam.limit_left = 0
+        cam.limit_right = int(TFTD.WORLD_W)
+        cam.limit_top = 0
+        cam.limit_bottom = int(TFTD.H)
+        cam.position_smoothing_enabled = true
+        cam.position_smoothing_speed = TFTD.CAM_SMOOTH
+        shake_root.add_child(cam)
+        cam.make_current()
+        cam.position = Vector2(TFTD.TOWER_X, TFTD.H / 2.0)
+
+        # v0.3.0 — پس‌زمینهٔ ویدیویی روز/شب: CanvasLayer(−۱۰) — مستقل از دوربین و همیشه
+        # پرکنندهٔ قاب؛ ویدیو «لایهٔ اصلی محیط» می‌ماند (بند ۱۵ دستور) و کیفیت/حافظه
+        # طبق v0.2.8/9 حفظ می‌شود (پوشش ۱۶:۹ بدون کشیدگی + بارگذاری تنبل شب).
+        # زیر لایهٔ ویدیو، نوار خیابانِ دنیا (GroundStrip) در فضای جهان اسکرول می‌شود.
         backdrop = SceneBackdrop.new()
         backdrop.name = "SceneBackdrop"
-        shake_root.add_child(backdrop)
+        add_child(backdrop)
         scenery = Scenery.new()
         scenery.name = "Scenery"
         scenery.backdrop_on = backdrop.available   # ویدیو نبود → محیط برنامه‌ای قبلی
         shake_root.add_child(scenery)
+
+        # v0.3.0 — نوار خیابان جهان: منطقهٔ خیابانِ قاب ویدیو (که با دوربین ثابت می‌ماند)
+        # با خیابانِ واقعیِ اسکرول‌شدنی در فضای جهان پوشانده می‌شود؛ رنگ‌ها از خود
+        # ویدیوهای روز/شب نمونه‌برداری شده تا مرز افق یک‌دست دیده شود.
+        ground_strip = GroundStrip.new()
+        ground_strip.name = "GroundStrip"
+        ground_strip.world = self
+        ground_strip.visible = backdrop.available
+        shake_root.add_child(ground_strip)
 
         # پس‌زمینهٔ ویدیویی متحرک منو (بند ۳ v0.2.5) — فایل کاربر، Loop، پشت همهٔ محتوا؛
         # فقط در حالت منو پخش می‌شود (Layer −۱۰؛ پخش/توقف با set_active)
@@ -165,9 +194,10 @@ func _ready() -> void:
 
         _add_turret("gatling", TFTD.TOWER_X - 152.0)
 
+        # v0.3.0 — آرش: شخصیت اصلی زمینی؛ شروع در سطح زمین کنار برج
         player = PlayerArash.new()
         player.name = "Arash"
-        player.position = Vector2(TFTD.TOWER_X, TFTD.TOWER_TOP_Y)
+        player.position = Vector2(TFTD.TOWER_X + 150.0, TFTD.GROUND_Y)
         shake_root.add_child(player)
 
         peddler = Peddler.new()
@@ -240,7 +270,10 @@ func _ready() -> void:
         hud.continue_pressed.connect(_on_continue_pressed)
         hud.night_pressed.connect(_on_night_pressed)
         hud.restart_pressed.connect(_on_restart_pressed)
-        hud.move_changed.connect(_on_move_changed)
+        # v0.3.0 — کنترل جدید: جوی‌استیک آنالوگ + دکمهٔ شلیک + پله‌ها
+        hud.move_vec_changed.connect(_on_move_vec_changed)
+        hud.fire_hold_changed.connect(_on_fire_hold_changed)
+        hud.stair_requested.connect(_on_stair_requested)
         hud.pause_pressed.connect(_on_pause_pressed)
         hud.fullscreen_pressed.connect(_toggle_fullscreen)
         hud.save_exit_pressed.connect(_on_save_exit_pressed)
@@ -345,8 +378,143 @@ func _on_continue_pressed() -> void:
 func _on_night_pressed() -> void:
         start_night()
 
-func _on_move_changed(dir: int) -> void:
-        move_dir = dir
+## v0.3.0 — حرکت آنالوگ از جوی‌استیک مجازی (−۱..+۱)؛ رها کردن = توقف
+func _on_move_vec_changed(v: float) -> void:
+        joystick_vec = clampf(v, -1.0, 1.0)
+
+## v0.3.0 — نگه‌داشتن دکمهٔ شلیک لمسی (شلیک پیوسته؛ مستقل از حرکت)
+func _on_fire_hold_changed(on: bool) -> void:
+        fire_hold = on
+
+## v0.3.0 — نشانه‌گیری خودکار دکمهٔ شلیک: نزدیک‌ترین زامبی زنده (دسترسی لمسی راحت)
+func _auto_aim() -> void:
+        var best: Node2D = null
+        var bd := INF
+        for z in zombies:
+                if z.dead:
+                        continue
+                var d: float = absf(z.position.x - player.position.x)
+                if d < bd:
+                        bd = d
+                        best = z
+        if best != null:
+                mouse = Vector2(best.position.x, best.position.y - 22.0)
+        elif absf(joystick_vec) > 0.02:
+                mouse = player.position + Vector2(220.0 * signf(joystick_vec), -60.0)
+        else:
+                mouse = player.position + Vector2(220.0 * float(face_dir_of()), -60.0)
+        update_aim()
+
+func face_dir_of() -> int:
+        return 1 if player.face_dir >= 0 else -1
+
+# ---------------- v0.3.0 — پله‌ها: دسترسی روز به طبقات، محدودیت شب ----------------
+## زون فعال پله‌ها برای وضعیت فعلی آرش: "up" (زمین/در مرکز)، "down" (بام/دریچه)، "" هیچ
+func stair_zone() -> String:
+        if not can_play() or not climb.is_empty():
+                return ""
+        var is_day := mode == "day" and dayness > 0.5 and not going_night
+        if not is_day:
+                return ""
+        if not player.on_roof and absf(player.position.x - TFTD.TOWER_X) <= TFTD.STAIR_ZONE_HALF:
+                return "up"
+        if player.on_roof and absf(player.position.x - (TFTD.TOWER_X + TFTD.ROOF_HATCH_DX)) <= TFTD.ROOF_HATCH_HALF:
+                return "down"
+        return ""
+
+## حلقهٔ پله‌ها: پیش‌نمایش دکمه + اجرای مراحل بالا/پایین رفتن (بدون Teleport)
+func _stair_tick(dt: float) -> void:
+        var zone := stair_zone()
+        if zone == "up":
+                hud.set_stair_prompt(true, TFTD.STAIR_MSG_UP)
+        elif zone == "down":
+                hud.set_stair_prompt(true, TFTD.STAIR_MSG_DOWN)
+        else:
+                hud.set_stair_prompt(false, "")
+        if climb.is_empty():
+                return
+        climb.t += dt
+        var ph := str(climb.get("phase", ""))
+        match ph:
+                "walk_in":
+                        # ورود دیده‌شده تا پشت در (بالا) یا پشت دریچهٔ بام (پایین)
+                        var to_roof0 := bool(climb.get("to_roof", true))
+                        var target_x: float = TFTD.TOWER_X if to_roof0 else TFTD.TOWER_X + TFTD.ROOF_HATCH_DX
+                        var dir_sign := signf(target_x - player.position.x)
+                        if absf(target_x - player.position.x) > 3.0:
+                                player.position.x += dir_sign * TFTD.ARASH_SPEED * dt
+                                player.tick(dt, dir_sign)
+                        else:
+                                climb.phase = "wait"
+                                climb.t = 0.0
+                                player.visible = false     # داخل ساختمان — پشت نما/داخل دریچه
+                "wait":
+                        # مکث کوتاه داخل ساختمان (پله‌ها) — بدون نمایش، بدون Teleport
+                        if climb.t >= TFTD.CLIMB_WAIT_T:
+                                climb.phase = "emerge"
+                                climb.t = 0.0
+                                var to_roof := bool(climb.get("to_roof", true))
+                                if to_roof:
+                                        player.position = Vector2(TFTD.TOWER_X + TFTD.ROOF_HATCH_DX, TFTD.TOWER_TOP_Y)
+                                else:
+                                        player.position = Vector2(TFTD.TOWER_X, TFTD.GROUND_Y)
+                                player.visible = true
+                                spawn_particles(player.position.x, player.position.y - 6, 6,
+                                        Color(0.85, 0.8, 0.7, 0.5), {"speed": 40, "life": 0.4, "size": 2.2, "grav": -30})
+                "emerge":
+                        # ظاهر شدن در مقصد با فید نرم
+                        var k := clampf(climb.t / TFTD.CLIMB_OUT_T, 0.0, 1.0)
+                        player.modulate.a = k
+                        if climb.t >= TFTD.CLIMB_OUT_T:
+                                var to_roof2 := bool(climb.get("to_roof", true))
+                                player.on_roof = to_roof2
+                                player.control_lock = false
+                                player.modulate.a = 1.0
+                                climb = {}
+                                if to_roof2:
+                                        _announce("روی بام شدی", "کنار ارشان از محیط مراقبت کن — با دریچه برگرد")
+                                else:
+                                        _announce("کنار برج شدی", "خیابان در اختیار توست — مواظب زامبی‌ها باش")
+
+## درخواست رفتن به بام / پایین آمدن — از دکمهٔ HUD یا کلید E
+func _on_stair_requested() -> void:
+        var zone := stair_zone()
+        if zone == "":
+                # شب / وسط نبرد: مسیر بسته است — پیام داستانی، بدون گیر افتادن
+                if can_play() and mode != "day":
+                        _announce("پله‌ها شب‌ها بسته‌اند", TFTD.STAIR_MSG_NIGHT)
+                return
+        audio.click()
+        climb = {"phase": "walk_in", "t": 0.0, "to_roof": zone == "up"}
+        player.control_lock = true
+        mouse_down = false
+        fire_hold = false
+
+## بازگشت امن خودکار هنگام غروب — آرش هیچ‌وقت روی بام گیر نمی‌کند (بند ۱۰ دستور)
+func _safe_return_from_roof() -> void:
+        if climb.is_empty() and player.on_roof:
+                climb = {"phase": "walk_in", "t": 0.0, "to_roof": false}
+                player.control_lock = true
+
+## مبدأ نمای دوربین (گوشهٔ بالا-چپ جهان) — برای اورلی‌های تمام‌صفحهٔ فضای جهان
+func cam_top_left() -> Vector2:
+        if cam == null:
+                return Vector2.ZERO
+        return cam.get_screen_center_position() - Vector2(TFTD.W / 2.0, TFTD.H / 2.0)
+
+## صفحه → جهان (برای اجزایی که مختصات صفحهٔ UI می‌دهند — مثل هدف سکه‌ها)
+func screen_to_world(p: Vector2) -> Vector2:
+        return cam_top_left() + p
+
+## اورلی‌های تمام‌صفحه‌ای که در فضای جهان زندگی می‌کنند — دنبال کردن دوربین
+## (کات‌سین افتتاحیه صحنهٔ خودش را در ۰..۹۶۰ می‌کشد → باید روی قاب فعلی بنشیند)
+func _overlay_follow_cam() -> void:
+        var tl := cam_top_left()
+        for c in get_children():
+                if c is IntroCine:
+                        c.position = tl
+        if cine != null and is_instance_valid(cine):
+                cine.view_origin = tl
 
 ## توقف/ادامه — v0.2.7: با منوی توقف دنیا واقعاً متوقف می‌شود (PAUSED مودال است؛
 ## EventManager خودش ModalGate را وارد می‌کند). حین پنجرهٔ مودالِ دیگر یا
@@ -451,7 +619,13 @@ func _on_exit_to_menu() -> void:
 func _to_menu_common() -> void:
         paused = false
         mouse_down = false
-        move_dir = 0
+        move_amt = 0.0
+        fire_hold = false
+        joystick_vec = 0.0
+        climb = {}
+        player.on_roof = false
+        player.control_lock = false
+        player.visible = true
         intro_active = false
         _story_on_done = Callable()
         subs.hide_now()
@@ -571,7 +745,12 @@ func start_game() -> void:
         mouse_down = false
         paused = false
         intermission = TFTD.INTERMISSION_FIRST
-        player.position.x = TFTD.TOWER_X
+        player.position = Vector2(TFTD.TOWER_X + 150.0, TFTD.GROUND_Y)
+        player.on_roof = false
+        player.control_lock = false
+        player.visible = true
+        player.modulate.a = 1.0
+        climb = {}
         player.rapid_left = 0.0
         player.weapon_id = economy.current_weapon
         player.gold_ammo = false
@@ -593,6 +772,9 @@ func start_game() -> void:
         _horde_listen_done = false
         _story_on_done = Callable()
         _update_hud()
+        # v0.3.0 — دوربین بدون تاخیر روی نقطهٔ شروع بنشیند (بدون گِلاید اولِ بازی)
+        if cam != null:
+                cam.reset_smoothing()
         # ---------- شروع سینمایی افتتاحیه — بخش ۶ v0.2.4 + بند ۲ v0.2.5 ----------
         # ویدیوی نهایی سینمایی کاربر (assets/videos + manifest) پخش می‌شود؛
         # وگرنه کات‌سین اسپرایتیِ مرجع (بدون هیچ تصویر ثابتِ جانشین).
@@ -831,6 +1013,9 @@ func start_night() -> void:
         going_night = true
         audio.dusk()
         audio.click()
+        # v0.3.0 — بازگشت امن: اگر آرش روی بام/در حال پله است، قبل از تاریکی پایین می‌آید
+        # (بستن مسیر در شب هیچ‌وقت باعث گیر افتادن شخصیت نمی‌شود — بند ۱۰ دستور)
+        _safe_return_from_roof()
         shop.night_btn.visible = false      # بلافاصله مخفی (hideDayPanel مرجع)
         if shop.ped_dialog_open():
                 shop.close_ped_dialog()     # dlg-on مرجع: با شروع شب دیالوگ بسته می‌شود
@@ -851,7 +1036,7 @@ func spawn_zombie(ztype: String) -> Zombie:
         var z := Zombie.make(ztype, wave, TFTD.CHAPTER_1, self)
         entities.add_child(z)
         zombies.append(z)
-        spawn_particles(8.0 if z.dir > 0 else TFTD.W - 8.0, TFTD.GROUND_Y - 4, 5, Color(0.353, 0.29, 0.2),
+        spawn_particles(8.0 if z.dir > 0 else TFTD.WORLD_W - 8.0, TFTD.GROUND_Y - 4, 5, Color(0.353, 0.29, 0.2),
                 {"speed": 55, "life": 0.4, "size": 2.2, "grav": 180, "up": true})
         _update_hud()
         return z
@@ -1192,7 +1377,7 @@ func placement_check(x: float, y: float, kind: String) -> Dictionary:
                 return {"valid": false, "reason": PLACE_ERR_COINS}
         if y < TFTD.GROUND_Y - 34.0 or y > TFTD.GROUND_Y + 16.0:
                 return {"valid": false, "reason": PLACE_ERR_GROUND}
-        if x < 26.0 or x > TFTD.W - 26.0:
+        if x < 26.0 or x > TFTD.WORLD_W - 26.0:
                 return {"valid": false, "reason": PLACE_ERR_GROUND}
         if absf(x - TFTD.TOWER_X) < TFTD.TOWER_BASE_HALF + 34.0:
                 return {"valid": false, "reason": PLACE_ERR_GROUND}
@@ -1869,32 +2054,59 @@ func _process(delta: float) -> void:
                         placing.pos = mouse
                 _update_placement_state()
 
-        # حرکت آرش روی بام
+        # ---------- v0.3.0 — حرکت آرش (بازسازی کنترل): ----------
+        # زمین = کل دنیا با جوی‌استیک آنالوگ/کیبورد؛ بام = فقط پس از پله‌ها، گشت محدود
+        # کنار ارشان (بدون هم‌پوشانی). حین پله‌ها ورودی قفل است.
+        var mv := 0.0
         if can_play():
                 var kd := 0
                 if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
                         kd -= 1
                 if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
                         kd += 1
-                var mv := move_dir if move_dir != 0 else kd
-                # v0.2.9 — گشت روی بام پهن‌تر + قانون «هیچ‌کدام روی دیگری قرار نگیرند»:
-                # ناحیهٔ ارشان (±ROOF_GAP) به‌صورت دیوار نرم است؛ آرش از هر سمتی که
-                # نزدیک شود همان‌جا متوقف می‌ماند و داخل ناحیه نمی‌رود
-                var nx := clampf(player.position.x + mv * 90.0 * dt,
-                        TFTD.TOWER_X - TFTD.ARASH_ROAM, TFTD.TOWER_X + TFTD.ARASH_ROAM)
-                var az := arshan.position.x
-                if absf(nx - az) < TFTD.ROOF_GAP:
-                        if absf(player.position.x - az) >= TFTD.ROOF_GAP:
-                                nx = az - TFTD.ROOF_GAP if player.position.x < az else az + TFTD.ROOF_GAP
-                        else:
-                                nx = player.position.x
-                player.position.x = nx
+                mv = joystick_vec if absf(joystick_vec) > 0.02 else float(kd)
+                mv = clampf(mv, -1.0, 1.0)
+                if player.control_lock or not climb.is_empty():
+                        mv = 0.0
+        move_amt = mv
+        if can_play():
+                if player.on_roof:
+                        # گشت روی بام + دیوار نرم ناحیهٔ ارشان (هیچ‌کدام روی دیگری قرار نمی‌گیرند)
+                        var nrx := clampf(player.position.x + mv * TFTD.ARASH_SPEED * dt,
+                                TFTD.TOWER_X - TFTD.ARASH_ROAM, TFTD.TOWER_X + TFTD.ARASH_ROAM)
+                        var az := arshan.position.x
+                        if absf(nrx - az) < TFTD.ROOF_GAP:
+                                if absf(player.position.x - az) >= TFTD.ROOF_GAP:
+                                        nrx = az - TFTD.ROOF_GAP if player.position.x < az else az + TFTD.ROOF_GAP
+                                else:
+                                        nrx = player.position.x
+                        player.position.x = nrx
+                        player.position.y = TFTD.TOWER_TOP_Y
+                else:
+                        # سطح زمین: تمام طول دنیا — سرعت ∝ جوی‌استیک (طبیعی و کنترل‌شده)
+                        player.position.x = clampf(
+                                player.position.x + mv * TFTD.ARASH_SPEED * dt,
+                                TFTD.ARASH_X_MIN, TFTD.ARASH_X_MAX)
+                        player.position.y = TFTD.GROUND_Y
                 player.tick(dt, mv)
         else:
-                player.tick(dt, 0)
+                player.tick(dt, 0.0)
+
+        # v0.3.0 — پله‌ها: به‌روزرسانی پیش‌نمایش + اجرای حرکت بین زمین و بام
+        _stair_tick(dt)
+        # دوربین: دنبال کردن نرم آرش (در کات‌سین باخت: برج) — بدون تغییر Zoom
+        if cam != null:
+                if cine != null:
+                        cam.position = Vector2(TFTD.TOWER_X, TFTD.H / 2.0)
+                else:
+                        cam.position = Vector2(player.position.x, TFTD.H / 2.0)
+        _overlay_follow_cam()
 
         update_aim()
-        if mouse_down and can_play() and placing.is_empty():
+        # v0.3.0 — شلیک: لمس/کلیک صحنه + نگه‌داشتن دکمهٔ شلیک (حین حرکت هم — دو ورودی مستقل)
+        if (mouse_down or fire_hold) and can_play() and placing.is_empty() and climb.is_empty():
+                if fire_hold and not mouse_down:
+                        _auto_aim()
                 try_shoot()
 
         # شمارش معکوس موج اول — تا پایان دیالوگ افتتاحیه نگه داشته می‌شود
@@ -1961,6 +2173,7 @@ func _process(delta: float) -> void:
 
         # همگام‌سازی وضعیت رندر
         scenery.dayness = dayness
+        ground_strip.dayness = dayness               # v0.3.0 — خیابان جهان هم‌گذر روز/شب
         # v0.2.8 بند ۴ — پس‌زمینهٔ ویدیویی: کراس‌فید با dayness؛ فقط داخل بازی فعال؛
         # منو/بین‌بازی، استریم‌ها pause می‌شوند (صرفه منابع)
         backdrop.set_dayness(dayness, mode != "menu")
@@ -1969,6 +2182,7 @@ func _process(delta: float) -> void:
         tower_view.dayness = dayness
         tower_view.hp = tower_hp
         tower_view.max_hp = tower_max
+        tower_view.stair_hint = stair_zone() != ""   # v0.3.0 — نشانگر پله‌ها
         player.dayness = dayness
         player.aim_angle = aim_angle
         player.recoil = recoil
@@ -2037,7 +2251,7 @@ func _update_bullets(dt: float) -> void:
                                 continue
                         spawn_particles(b.x, TFTD.GROUND_Y, 4, Color("#6a5a43"), {"speed": 70, "life": 0.3, "size": 2, "grav": 300, "up": true})
                         continue
-                if b.x < -40 or b.x > TFTD.W + 40 or b.y < -40 or b.life <= 0:
+                if b.x < -40 or b.x > TFTD.WORLD_W + 40 or b.y < -40 or b.life <= 0:
                         b.dead = true
                         if b.get("missile", false):
                                 missile_burst(b)
@@ -2079,7 +2293,8 @@ func _update_bullets(dt: float) -> void:
         bullets = bullets.filter(func(b2) -> bool: return not b2.dead)
 
 func _update_coins(dt: float) -> void:
-        var target := hud.coin_target()
+        # v0.3.0 — هدف پرواز سکه‌ها: شمارندهٔ UI در فضای صفحه است → به فضای جهان تبدیل می‌شود
+        var target := screen_to_world(hud.coin_target())
         for c in coins_arr:
                 if c.dead:
                         continue
@@ -2268,3 +2483,7 @@ func _unhandled_input(event: InputEvent) -> void:
                         use_item(4)
                 elif keycode == KEY_U:
                         use_item(5)
+                # v0.3.0 — پله‌ها (دسکتاپ): F = رفتن به بام / پایین آمدن از دریچه
+                elif keycode == KEY_F:
+                        _on_stair_requested()
+                        return

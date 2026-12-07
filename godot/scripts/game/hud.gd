@@ -12,7 +12,11 @@ signal start_pressed
 signal continue_pressed
 signal night_pressed
 signal restart_pressed
-signal move_changed(dir: int)
+# v0.3.0 — سیستم کنترل جدید: جوی‌استیک مجازی آنالوگ + دکمهٔ شلیک + پله‌ها؛
+# سیگنال قدیمی move_changed (دکمه‌های چپ/راست) کامل حذف شد.
+signal move_vec_changed(v: float)
+signal fire_hold_changed(on: bool)
+signal stair_requested
 signal pause_pressed
 signal fullscreen_pressed
 signal save_exit_pressed
@@ -44,9 +48,10 @@ var version_label: Label
 var toast_panel: PanelContainer
 var mute_btn: Button
 var mute_glyph: UiKit.Glyph
-var arrows_box: HBoxContainer
-var btn_left: Button
-var btn_right: Button
+var joystick: GameJoystick
+var btn_fire: Button
+var btn_stair: Button
+var _stair_avail := false
 
 var menu_overlay: Control
 var pause_overlay: Control
@@ -425,28 +430,40 @@ func _build() -> void:
         toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
         root.add_child(toast_panel)
 
-        # ---------- فلش‌های حرکت — فقط دستگاه لمسی؛ گوشهٔ پایین-چپ، بالای ناحیهٔ زیرنویس ----------
-        arrows_box = HBoxContainer.new()
-        arrows_box.name = "Arrows"
-        arrows_box.add_theme_constant_override("separation", 8)
-        arrows_box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-        arrows_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-        arrows_box.grow_horizontal = Control.GROW_DIRECTION_END
-        arrows_box.offset_left = 12
-        arrows_box.offset_bottom = -78
-        arrows_box.visible = false
-        root.add_child(arrows_box)
-        btn_left = UiKit.sec_button("‹", 24, 14)
-        btn_right = UiKit.sec_button("›", 24, 14)
-        for pair in [[btn_left, -1], [btn_right, 1]]:
-                var b: Button = pair[0]
-                var dir: int = pair[1]
-                b.custom_minimum_size = Vector2(56, 46)
-                b.modulate.a = 0.85
-                b.button_down.connect(func() -> void: move_changed.emit(dir))
-                b.button_up.connect(func() -> void: move_changed.emit(0))
-        arrows_box.add_child(btn_left)
-        arrows_box.add_child(btn_right)
+        # ---------- v0.3.0 — کنترل‌های لمسی جدید (بازسازی کنترل حرکت) ----------
+        # جوی‌استیک مجازی پایین-چپ (آنالوگ، چندلمسی) — جایگزین کامل دکمه‌های چپ/راست
+        joystick = GameJoystick.new()
+        root.add_child(joystick)
+        joystick.visible = false
+        joystick.move_vec_changed.connect(func(v: float) -> void: move_vec_changed.emit(v))
+
+        # دکمهٔ شلیک پایین-راست — نگه‌داشتن = شلیک پیوسته (شلیک با لمس صحنه هم هست؛
+        # حرکت و شلیک دو ورودی کاملاً مستقل‌اند)
+        btn_fire = UiKit.sec_button("شلیک", 17, 14)
+        btn_fire.name = "BtnFire"
+        btn_fire.custom_minimum_size = Vector2(96, 60)
+        btn_fire.modulate.a = 0.92
+        btn_fire.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+        btn_fire.grow_vertical = Control.GROW_DIRECTION_BEGIN
+        btn_fire.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+        btn_fire.offset_right = -18.0
+        btn_fire.offset_bottom = -80.0
+        btn_fire.visible = false
+        btn_fire.button_down.connect(func() -> void: fire_hold_changed.emit(true))
+        btn_fire.button_up.connect(func() -> void: fire_hold_changed.emit(false))
+        root.add_child(btn_fire)
+
+        # دکمهٔ پله‌ها — فقط وقتی آرش در زون درِ پله‌ها/دریچهٔ بام است (توسط World)
+        btn_stair = UiKit.sec_button(TFTD.STAIR_MSG_UP, 15, 14)
+        btn_stair.name = "BtnStair"
+        btn_stair.custom_minimum_size = Vector2(190, 46)
+        btn_stair.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+        btn_stair.grow_vertical = Control.GROW_DIRECTION_BEGIN
+        btn_stair.grow_horizontal = Control.GROW_DIRECTION_BOTH
+        btn_stair.offset_bottom = -96.0
+        btn_stair.visible = false
+        btn_stair.pressed.connect(func() -> void: stair_requested.emit())
+        root.add_child(btn_stair)
 
         _build_menu(_over_root)
         _build_pause(_over_root)
@@ -1204,6 +1221,12 @@ func update_hud(ratio: float, hp: int, max_hp: int, coins: int, wave_txt: String
 func coin_target() -> Vector2:
         return coins_label.get_global_rect().get_center()
 
+## v0.3.0 — پرامپت پله‌ها (توسط World در هر فریم به‌روز می‌شود)
+func set_stair_prompt(on: bool, label: String) -> void:
+        _stair_avail = on
+        if label != "":
+                btn_stair.text = label
+
 func announce(big: String, sub: String) -> void:
         ann_big.text = big
         ann_sub.text = sub
@@ -1245,7 +1268,9 @@ func set_menu_mode(v: bool) -> void:
         for n in _topbar_nodes:
                 n.visible = not v
         if v:
-                arrows_box.visible = false
+                joystick.visible = false
+                btn_fire.visible = false
+                btn_stair.visible = false
 
 func show_pause(v: bool) -> void:
         pause_overlay.visible = v
@@ -1285,7 +1310,9 @@ func _toggle_mute() -> void:
 
 # ================= تفکیک PC/لمسی =================
 func _apply_input_mode() -> void:
-        arrows_box.visible = false          # فقط در _process همگام می‌شود
+        joystick.visible = false            # فقط در _process همگام می‌شود
+        btn_fire.visible = false
+        btn_stair.visible = false
 
 ## همگام‌سازی هر فریم: فلش‌ها فقط روی لمس، در گیم‌پلی، بدون رابط باز؛ رادیو فقط روز موج≥۴
 func _process(_delta: float) -> void:
@@ -1301,7 +1328,12 @@ func _process(_delta: float) -> void:
                 ui_blocked = true
         if world != null and world.radio != null and world.radio.panel_open():
                 ui_blocked = true
-        arrows_box.visible = touch_mode and gameplay and not ui_blocked
+        # v0.3.0 — کنترل‌های لمسی: جوی‌استیک/شلیک در گیم‌پلی بدون رابط باز؛
+        # دکمهٔ پله‌ها مستقل از touch_mode است (دسکتاپ هم دارد — با کلید E)
+        var touch_ui := touch_mode and gameplay and not ui_blocked
+        joystick.visible = touch_ui
+        btn_fire.visible = touch_ui
+        btn_stair.visible = _stair_avail and gameplay and not ui_blocked
         # رادیو: روز، موج ≥۴، حل‌نشده (avail مرجع)
         var radio_avail: bool = gameplay and world.mode == "day" \
                 and (world.wave >= 4 or int(world.economy.saved_wave) >= 4) \

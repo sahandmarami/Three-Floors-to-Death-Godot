@@ -28,7 +28,7 @@ func _ready() -> void:
         check("fa_num", Gfx.fa_num(12) == "۱۲")
         check("arash frames = 6", world.player.frames.size() == 6)
         check("initial gatling turret", world.turrets.size() == 1 and world.turrets[0].type == "gatling"
-                and world.turrets[0].position.x == TFTD.TOWER_X - 235.0)
+                and world.turrets[0].position.x == TFTD.TOWER_X - 152.0)
         check("mode menu", world.mode == "menu")
         check("economy exists", world.economy != null)
         check("shop ui exists", world.shop != null and world.shop.panel != null)
@@ -43,7 +43,7 @@ func _ready() -> void:
         check("menu video silent under menu music (v0.2.5)", world.menu_bg.player.volume_db <= -60.0)
         # فاز ۲٫۱: چیپ سلاح حذف شد (مطابق مرجع) — تعویض با ۱/۸/۹ یا تب «سلاح‌ها»
         check("hud weapon chip removed (HTML match)", not ("weapon_chip" in world.hud))
-        check("pc mode: no touch arrows", not world.hud.arrows_box.visible and not world.hud.touch_mode)
+        check("pc mode: no touch arrows (v0.3.0 joystick)", not world.hud.joystick.visible and not world.hud.touch_mode)
         check("top hud pills exist", world.hud.coins_label != null and world.hud.hp_fill != null)
 
         # ---------- شروع بازی ----------
@@ -233,18 +233,23 @@ func _ready() -> void:
                 zfl.burn = 1.0
                 zfl.tick(0.5, TFTD.TOWER_X, TFTD.TOWER_BASE_HALF, 0)
                 check("burn ticks damage", zfl.dead or zfl.hp < burn_hp, "%s → %s" % [burn_hp, zfl.hp])
-        # نصب برجک
+        # نصب برجک — v0.3.0: مختصات قبل از شروع نصب تنظیم می‌شود تا placing.pos
+        # از همان ابتدا روی محل معتبر باشد (خنثی بودن نسبت به وضعیت بلوک‌های قبل)
         world.coins = 300
         world.economy.coins = 300
+        var tur_before := world.turrets.size()
+        economy_bps_set(world, "tesla", false)
         check("placement near tower invalid", not world.placement_valid(TFTD.TOWER_X, TFTD.GROUND_Y))
         check("placement ground valid", world.placement_valid(200.0, TFTD.GROUND_Y))
+        world.mouse = Vector2(200, TFTD.GROUND_Y)
         world.start_placement("gatling")
         check("placement mode on", world.placing.get("type", "") == "gatling")
         world.mouse = Vector2(200, TFTD.GROUND_Y)
         world.handle_place_click()
-        check("turret placed", world.turrets.size() == 3, str(world.turrets.size()))
-        check("turret coins deducted", world.coins == 235, str(world.coins))
+        check("turret placed", world.turrets.size() == tur_before + 1, str(world.turrets.size()))
+        check("turret coins deducted", world.coins == 300 - int(TFTD.TURRETS.gatling.price), str(world.coins))
         # برجک ویژه بدون نقشه
+        world.cancel_placement(false)
         world.start_placement("tesla")
         check("rare turret locked without bp", world.placing.is_empty())
         economy_bps_set(world, "tesla", true)
@@ -427,13 +432,15 @@ func _ready() -> void:
         check("night hint stays hidden after restart", GameConfig.night_hint_shown)
 
         # ---------- v0.2.2 — بخش ۱۰: جهت آرش فقط از حرکت ----------
+        # v0.3.0 — اولویت پوز شلیک: قبل از آزمون جهت، هر پوز شلیک فعال پاک می‌شود
+        world.player.shot_active = false
         world.player.tick(0.016, 1)     # حرکت راست → رو به راست
-        check("face right on move right", world.player.face_dir == 1 and not world.player.sprite.flip_h)
+        check("face right on move right", world.player.face_dir == 1 and world.player.sprite.scale.x > 0.0)
         world.player.aim_angle = PI     # هدف سمت چپ — نباید روی بدن اثر بگذارد
         world.player.tick(0.016, 1)
-        check("aim does not flip body", not world.player.sprite.flip_h)
+        check("aim does not flip body", world.player.sprite.scale.x > 0.0)
         world.player.tick(0.016, -1)    # حرکت چپ
-        check("face left on move left", world.player.face_dir == -1 and world.player.sprite.flip_h)
+        check("face left on move left", world.player.face_dir == -1 and world.player.sprite.scale.x < 0.0)
         world.player.tick(0.016, 0)     # توقف → جهت قبلی حفظ شود
         check("stop keeps facing", world.player.face_dir == -1)
         # لبهٔ برج: حرکت راست تا انتهای بام — جهت نباید خودکار برگردد
@@ -517,7 +524,7 @@ func _ready() -> void:
 
         # ---------- بخش ۳: ارشان — بامِ برج، دفاع مستقل با نسبت مرجع ----------
         check("arshan on roof beside flag (v0.2.5 — مرجع HTML)",
-                world.arshan.position == Vector2(TFTD.TOWER_X + TFTD.ARSHAN_ROOF_DX, TFTD.TOWER_TOP_Y - 1.0),
+                world.arshan.position == Vector2(TFTD.TOWER_X + TFTD.ARSHAN_ROOF_DX, TFTD.TOWER_TOP_Y),
                 str(world.arshan.position))
         check("arshan on top with arash (v0.2.5)", world.arshan.position.y < TFTD.TOWER_TOP_Y + 2.0
                 and absf(world.arshan.position.x - world.player.position.x) < 80.0)

@@ -1,12 +1,15 @@
 class_name SceneBackdrop
-extends Node2D
+extends CanvasLayer
 ## v0.2.8 بند ۴ — پس‌زمینهٔ متحرک محیط گیم‌پلی فصل ۱ (روز/شب) از دارایی‌های کاربر:
 ##   · دو ویدیوی ۱۶ ثانیه‌ای Loop کاربر: «حالت روز» هنگام روز، «حالت شب» هنگام شب
 ##   · کراس‌فید نرم بر اساس dayness (بدون پرش ناگهانی — هم‌گام با گذر روز/شب بازی)
 ##   · فقط ویدیوی زمان فعلی decode می‌شود: ویدیوی غیرفعال pause (صرفهٔ CPU/باتری)
 ##   · بارگذاری تنبل: استریم شب فقط اولین باری که شب فرا می‌رسد ساخته می‌شود
 ##   · پوشش کامل قاب ۹۶۰×۵۶۰ با حفظ نسبت ۱۶:۹ (برش متقارن ۱۷٫۸px — بدون کشیدگی)
-##   · زیر همهٔ عناصر گیم‌پلی (اولین فرزند shake_root؛ شخصیت/برجک/برج/ذرات روی آن)
+##   · v0.3.0 — CanvasLayer(−۱۰): مستقل از دوربین دنبال‌کننده؛ ویدیو «لایهٔ اصلی
+##     محیط» می‌ماند و همیشه قاب را کامل پر می‌کند؛ خیابانِ گیم‌پلی روی آن با
+##     GroundStrip در فضای جهان اسکرول می‌شود (نواحی مهم: بام/برج/شخصیت‌ها روی همه)
+##   · زیر همهٔ عناصر گیم‌پلی (شخصیت/برجک/برج/ذرات روی آن)
 ##   · صدا بی‌صدا (هم‌روال منو) تا با محیط صوتی خودِ بازی تلاقی نکند — فایل اصلی کامل است
 ##   · اگر فایل نبود یا decode نشد → «available=false» و محیطِ برنامه‌ای قبلی
 ##     (Scenery) به‌طور خودکار برمی‌گردد — هیچ چیزی نمی‌شکند
@@ -52,6 +55,7 @@ func _process(delta: float) -> void:
                 _slow_t = maxf(0.0, _slow_t - delta * 2.0)
 
 func _ready() -> void:
+        layer = -10                      # زیر همهٔ محتوای جهان/HUD — هم‌الگوی MenuVideo
         day_player = _make_player(DAY_PATH)
         if day_player != null:
                 add_child(day_player)
@@ -69,10 +73,17 @@ func _make_player(path: String) -> VideoStreamPlayer:
         var p := VideoStreamPlayer.new()
         p.name = "BgPlayer_" + path.get_file().get_basename()
         p.expand = true
-        # پوشش ۱۶:۹ در قاب ۹۶۰×۵۶۰ — همان حساب MenuVideo: عرض ۵۶۰×۱۶/۹ ≈ ۹۹۵٫۶
-        # (کنترل زیر Node2D است؛ سامانهٔ لنگر ناحیهٔ والد ندارد → اندازهٔ صریح)
-        p.position = Vector2(-17.8, 0.0)
-        p.size = Vector2(995.6, 560.0)
+        # v0.3.0 — پوشش کامل قاب با نسبت ۱۶:۹ حفظ‌شده (هم‌الگوی MenuVideo):
+        # عرض = ۵۶۰×۱۶/۹ ≈ ۹۹۵٫۶ → برش متقارن ۱۷٫۸px از هر طرف — بدون کشیدگی
+        p.set_anchors_preset(Control.PRESET_FULL_RECT)
+        p.anchor_left = 0.0
+        p.anchor_right = 1.0
+        p.anchor_top = 0.0
+        p.anchor_bottom = 1.0
+        p.offset_left = -17.8
+        p.offset_right = 17.8
+        p.offset_top = 0.0
+        p.offset_bottom = 0.0
         p.mouse_filter = Control.MOUSE_FILTER_IGNORE
         p.volume_db = -80.0
         p.loop = true

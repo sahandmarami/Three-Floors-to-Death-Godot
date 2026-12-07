@@ -31,6 +31,7 @@ const DF_CAPS := [
         [4.25, 4.6, "برج... از بین رفت."],
 ]
 
+var view_origin := Vector2.ZERO   # v0.3.0 — مبدأ قاب دوربین برای اورلی تمام‌صفحه
 var world: Node = null
 var t := 0.0
 var ended := false
@@ -255,10 +256,12 @@ func _brick_burst(i: int, n: int) -> void:
 
 # ---------------- رندر overlay: نوار سینما + محو پایانی ----------------
 func _draw() -> void:
+        # v0.3.0 — نوارها/محو روی «قاب فعلی دوربین» می‌نشینند (view_origin از World)
+        var vo: Vector2 = view_origin
         # نوارهای سینمایی مرجع (۴۲px بالا/پایین)
-        draw_rect(Rect2(0, 0, TFTD.W, 42), Color(0, 0, 0, 0.92))
-        draw_rect(Rect2(0, TFTD.H - 42, TFTD.W, 42), Color(0, 0, 0, 0.92))
+        draw_rect(Rect2(vo.x, vo.y, TFTD.W, 42), Color(0, 0, 0, 0.92))
+        draw_rect(Rect2(vo.x, vo.y + TFTD.H - 42, TFTD.W, 42), Color(0, 0, 0, 0.92))
         # محو تیرهٔ پایان
         var fade := clampf((t - float(DF_T.fadeStart)) / float(DF_T.fadeDur), 0.0, 1.0)
         if fade > 0.0:
-                draw_rect(Rect2(0, 0, TFTD.W, TFTD.H), Color(0.031, 0.008, 0.016, fade))
+                draw_rect(Rect2(vo.x, vo.y, TFTD.W, TFTD.H), Color(0.031, 0.008, 0.016, fade))

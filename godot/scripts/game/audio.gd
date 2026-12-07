@@ -2,7 +2,12 @@ class_name AudioSys
 extends Node
 ## موتور صوتی فاز ۰٫۲٫۲ — بازسازی وفادار Snd + SFX + MUSIC + VOICE نسخهٔ HTML (v43).
 ## همهٔ جلوه‌ها و قطعه‌ها «رویه‌ای» همان‌طور که مرجع در مرورگر می‌سازد؛ اینجا در حافظه
-## رندر می‌شوند (AudioStreamWAV) — هیچ فایل صوتی جدیدی تولید/ذخیره نمی‌شود.
+## رندر می‌شوند (AudioStreamWAV). v0.3.0 — بند ۱۷ دستور فصل ۱: صداهای واقعیِ قابل
+## تفکیک از دو ویدیوی ضبط‌شدهٔ اجرای بازی استخراج و در assets/audio/extracted/
+## ذخیره شدند (شلیک کلت/شاتگان) و در همین تابع با اولویت پخش می‌شوند؛ اگر فایل
+## استخراجی نبود یا باز نشد، رندر برنامه‌ایِ همان جلوه خودکار جایگزین می‌شود.
+## صداهای غیرقابل تفکیک از موسیقی پس‌زمینه (برخورد/مرگ/سکه/...) رندر برنامه‌ای قبلی‌اند
+## و در گزارش نسخه مستند شده‌اند؛ هیچ موسیقی/افکت تازه‌ای بدون اجازهٔ کاربر ساخته نشده.
 ## گفتار: کلیپ‌های اصلی MP3 پروژه (VOICES23 مرجع) + بلیپ جایگزین شخصیت‌محور.
 ## مسیر همهٔ خروجی‌ها به باس‌های SFX/Music/Voice → دکمهٔ قطع صدا (Master) همه را قطع می‌کند.
 
@@ -248,10 +253,28 @@ static func _mix(layers: Array) -> PackedFloat32Array:
         return out
 
 # ============================================================ SFX کتابخانه
-## رندر/کش هر جلوه — هر نام یک AudioStreamWAV
-func _sfx(name: String) -> AudioStreamWAV:
+# v0.3.0 — صداهای استخراج‌شده از ویدیوهای ضبط‌شدهٔ کاربر (فقط قابل‌تفکیک‌ها؛ بند ۱۷):
+# کلید = نام جلوه، مقدار = مسیر فایل OGG داخل پروژه. غیبت فایل → رندر برنامه‌ای.
+const EXTRACTED_SFX := {
+        "shootP": "res://assets/audio/extracted/pistol.ogg",     # ویدیوی اجرای مرجع — شلیک کلت
+        "shootS": "res://assets/audio/extracted/shotgun.ogg",    # ویدیوی اجرای مرجع — شلیک شاتگان
+}
+var _extracted_cache := {}           # نام جلوه → AudioStreamOggVorbis
+
+## رندر/کش هر جلوه — اولویت: فایل استخراجی کاربر؛ نبود → رندر برنامه‌ای (AudioStreamWAV)
+func _sfx(name: String) -> AudioStream:
         if _sfx_cache.has(name):
                 return _sfx_cache[name]
+        if EXTRACTED_SFX.has(name):
+                var xp: String = EXTRACTED_SFX[name]
+                if _extracted_cache.has(xp):
+                        return _extracted_cache[xp]
+                if ResourceLoader.exists(xp) or FileAccess.file_exists(xp):
+                        var xs: AudioStream = load(xp)
+                        if xs != null:
+                                _extracted_cache[xp] = xs
+                                return xs
+                        push_warning("[AudioSys] فایل استخراجی باز نشد — رندر برنامه‌ای: " + xp)
         var layers: Array = []
         match name:
                 "click":

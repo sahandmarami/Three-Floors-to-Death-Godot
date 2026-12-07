@@ -9,6 +9,7 @@ var dayness := 0.0
 var anim_time := 0.0
 var hp := 100.0
 var max_hp := 100.0
+var stair_hint := false            # v0.3.0 — نمایش نشانگر پله‌ها روی در (توسط World)
 # v0.2.8 بند ۵ — نمای بیرونی برج از تصویر کاربر (ورودی ساختمان سه‌طبقه):
 # کلید سبز گرفته شده؛ سه برشِ هم‌ارز سه طبقهٔ ۶۶px + نوار بالای بام (آنتن/پرچم).
 # سینمای تخریب (جابه‌جایی/چرخش/محو هر طبقه)، ترک‌ها، آوار و نور در دست‌نخورده
@@ -165,6 +166,14 @@ func _draw() -> void:
         if d < 0.6:
                 var doorGlow := 0.5 + 0.2 * sin(anim_time * 2.1)
                 Gfx.glow(self, Vector2(cx, GY - 10.0 * K), 24.0 * K, Color(1.0, 0.72, 0.35), (1.0 - d) * doorGlow * 0.30)
+        # v0.3.0 — نشانگر پله‌ها: فلش طلایی بالای در هنگام روزِ آزاد (راهنمای دسترسی به طبقات)
+        if stair_hint:
+                var pulse := 0.62 + 0.38 * sin(anim_time * 5.0)
+                var ay := GY - 40.0 * K - sin(anim_time * 5.0) * 3.0
+                var ac := Color(1.0, 0.847, 0.451, pulse)
+                var pts2 := PackedVector2Array([Vector2(cx - 9, ay - 8), Vector2(cx + 9, ay - 8), Vector2(cx, ay + 2)])
+                draw_colored_polygon(pts2, ac)
+                Gfx.glow(self, Vector2(cx, ay - 2), 16.0, Color(1.0, 0.847, 0.451), pulse * 0.4)
         # پنجره‌های قوس‌دار نورانی — هر پنجره با طبقهٔ خودش فرو می‌آید
         if fac:
                 _draw_facade_windows(GY, cx, d)

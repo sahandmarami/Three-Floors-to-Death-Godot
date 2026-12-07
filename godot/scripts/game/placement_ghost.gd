@@ -32,10 +32,10 @@ func _draw() -> void:
         var y0 := TFTD.GROUND_Y - 34.0
         var y1 := TFTD.GROUND_Y + 16.0
 
-        # ---- زمین مجاز (نوار سبز ملایم) ----
-        draw_rect(Rect2(26.0, y0, TFTD.W - 52.0, y1 - y0), Color(0.42, 0.85, 0.5, 0.10))
-        draw_line(Vector2(26.0, y0), Vector2(TFTD.W - 26.0, y0), Color(0.42, 0.85, 0.5, 0.35), 1.5, true)
-        draw_line(Vector2(26.0, y1), Vector2(TFTD.W - 26.0, y1), Color(0.42, 0.85, 0.5, 0.25), 1.0, true)
+        # ---- زمین مجاز (نوار سبز ملایم) — v0.3.0 در کل عرض جهان ----
+        draw_rect(Rect2(26.0, y0, TFTD.WORLD_W - 52.0, y1 - y0), Color(0.42, 0.85, 0.5, 0.10))
+        draw_line(Vector2(26.0, y0), Vector2(TFTD.WORLD_W - 26.0, y0), Color(0.42, 0.85, 0.5, 0.35), 1.5, true)
+        draw_line(Vector2(26.0, y1), Vector2(TFTD.WORLD_W - 26.0, y1), Color(0.42, 0.85, 0.5, 0.25), 1.0, true)
 
         # ---- غیرمجاز: اطراف پایهٔ برج ----
         var bx := TFTD.TOWER_BASE_HALF + 34.0
