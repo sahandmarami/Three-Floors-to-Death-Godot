@@ -341,9 +341,11 @@ func toggle_panel() -> void:
         _apply_collapsed()
 
 func open_panel(for_tab: String) -> void:
-        # انحصار رابط‌ها (بخش ۶): باز شدن پنل = بستن دیالوگ دستفروش
+        # انحصار رابط‌ها (بخش ۶): باز شدن پنل = بستن درست دیالوگ دستفروش
+        # v0.3.4 §7 — قبلاً ped_dialog.visible=false بود بدون آزادسازی قفل مودال
+        # «ped» → درخت برای همیشه متوقف می‌ماند و همهٔ دکمه‌ها «از کار می‌افتادند»
         if ped_dialog.visible:
-                ped_dialog.visible = false
+                close_ped_dialog()
         if for_tab != "":
                 tab = for_tab
         collapsed = false
@@ -660,6 +662,11 @@ func open_ped_dialog() -> void:
         _ped_coins_sync = int(world.coins)
         _fit_ped_scroll()
         ped_dialog.visible = true
+        # v0.3.4 §7 — پنل ساخت‌وساز واقعاً پنهان می‌شود → قفل «shop» هم باید آزاد شود
+        # (قبلاً فقط visible=false بود؛ قفل SHOP_OPEN می‌ماند و کوله/رادیو «الان نمی‌شود»)
+        if panel.visible:
+                panel.visible = false
+                closed.emit()
         # v0.2.7 بخش ۱۰ — پنجرهٔ دستفروش هم مودال است: دنیا متوقف می‌شود اما
         # دیالوگِ خودِ تعامل (خداحافظی ملاقات ۱) اجازهٔ فعالیت دارد (keep_subs)
         if world != null and world.gate != null:
@@ -1103,6 +1110,22 @@ func _tile_status(kind: String) -> Dictionary:
                         out.price_txt = Gfx.fa_num(int(TFTD.UPGRADES.repair.price))
                         out.tip = "جون برج: " + Gfx.fa_num(hp) + "/" + Gfx.fa_num(mx) + " — ترمیم ۵۰٪"
                 return out
+## v0.3.4 §5 — وضعیت کاشی مین/تیغ (قیمت/سقف/تعداد فعال)
+        if kind == "mine" or kind == "blade":
+                var tr_max := int(TFTD.BALANCE.mine_max) if kind == "mine" else int(TFTD.BALANCE.blade_max)
+                var tr_price := int(TFTD.BALANCE.mine_price) if kind == "mine" else int(TFTD.BALANCE.blade_price)
+                var tr_have := 0
+                for tr in world.traps:
+                        if is_instance_valid(tr) and tr.ttype == kind:
+                                tr_have += 1
+                if tr_have >= tr_max:
+                        out.price_txt = "سقف پر"
+                        out.color = Color(0.8, 0.82, 0.9)
+                        out.tip = str(bd_name(kind)) + " — حداکثر " + Gfx.fa_num(tr_max) + " روی نقشه"
+                else:
+                        out.price_txt = Gfx.fa_num(tr_price)
+                        out.tip = (Gfx.fa_num(tr_have) + " عدد فعال • " if tr_have > 0 else "") + str(bd_name(kind)) + " — کلیک = انتخاب محل روی جاده"
+                return out
         if TFTD.TURRETS.has(kind):
                 var td: Dictionary = TFTD.TURRETS[kind]
                 if bool(td.get("rare", false)) and not bool(eco.bps[kind]):
@@ -1135,13 +1158,29 @@ func _tile_status(kind: String) -> Dictionary:
         return out
 
 func _on_tile(kind: String) -> void:
+        # v0.3.4 §4 — رفع باگ اصلی خرید: قبلاً همهٔ سلاح‌ها به weapon_selected می‌رفتند
+        # و select_weapon برای سلاحِ ناخریده بی‌صدا return می‌کرد — خرید هرگز از UI
+        # انجام نمی‌شد. حالا: مالِ خودت = تجهیز؛ نخریده = خرید (با پیام/گارد پول)
         if kind == "pistol" or kind == "shotgun" or kind == "mg":
-                weapon_selected.emit(kind)
+                if world != null and world.economy != null and bool(world.economy.weapon_owned.get(kind, false)):
+                        weapon_selected.emit(kind)
+                else:
+                        buy_requested.emit(kind)
+                return
+        if kind == "mine" or kind == "blade":
+                placement_requested.emit(kind)
                 return
         if TFTD.TURRETS.has(kind):
                 placement_requested.emit(kind)
                 return
         buy_requested.emit(kind)
+
+## نام کاشی از BUILD_DEFS — برای وضعیت تله‌ها
+func bd_name(kind: String) -> String:
+        for d in TFTD.BUILD_DEFS:
+                if str(d.kind) == kind:
+                        return str(d.name)
+        return kind
 
 # ================= افکت‌ها =================
 ## لرزش/قرمز شدن کاشی هنگام نداشتن پول کافی (هم‌ارز denyBPItem مرجع)

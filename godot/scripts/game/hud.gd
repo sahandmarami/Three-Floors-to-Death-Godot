@@ -27,6 +27,7 @@ signal night_hint_ack
 signal backpack_pressed
 signal radio_pressed
 signal exit_requested
+signal shelter_requested      # v0.3.4 §3 — ورود/خروج پناهگاه امن
 
 var font_black: FontFile = null
 var font_semi: FontFile = null
@@ -57,6 +58,9 @@ var joystick: GameJoystick
 var btn_fire: Button
 var btn_stair: Button
 var _stair_avail := false
+var btn_shelter: Button                 # v0.3.4 §3 — دکمهٔ ورود/خروج پناهگاه
+var shelter_banner: PanelContainer      # v0.3.4 §3 — نشانهٔ واضح «در پناهگاه» روی صفحه
+var _shelter_avail := false
 
 var menu_overlay: Control
 var pause_overlay: Control
@@ -115,9 +119,13 @@ func detect_touch() -> bool:
                 return true
         return false  # X11/Windows/macOS دسکتاپ — کیبورد/ماوس
 
-## ارتقای خودکار به حالت لمس وقتی رویداد لمس واقعی رسید (لپ‌تاپ لمس‌دار)
+## ارتقای خودکار به حالت لمس وقتی رویداد لمس «واقعی» رسید (لپ‌تاپ لمس‌دار)
+## v0.3.4 §5 — رفع باگ دسکتاپ: رویداد لمسِ شبیه‌سازی‌شده از ماوس (emulate_touch_from_mouse)
+## دیگر حالت لمس را فعال نمی‌کند — فقط دستگاه لمس واقعی (device ≥ ۰) یا موبایل؛
+## قبلاً اولین کلیک ماوس روی دسکتاپ کل جریان را لمسی می‌کرد، کلیک = تأیید نصب
+## از کار می‌افتاد و جوی‌استیک/شلیک بی‌جا ظاهر می‌شدند.
 func _input(ev: InputEvent) -> void:
-        if ev is InputEventScreenTouch and ev.pressed and not touch_mode:
+        if ev is InputEventScreenTouch and ev.pressed and not touch_mode and int(ev.device) >= 0:
                 touch_mode = true
                 _apply_input_mode()
                 set_process_input(false)
@@ -512,10 +520,13 @@ func _build() -> void:
 
         # ---------- v0.3.0 — کنترل‌های لمسی جدید (بازسازی کنترل حرکت) ----------
         # جوی‌استیک مجازی پایین-چپ (آنالوگ، چندلمسی) — جایگزین کامل دکمه‌های چپ/راست
+        # v0.3.4 §6 — حاشیهٔ مناسب از لبهٔ صفحه + فاصله از ناحیهٔ زیرنویس
         joystick = GameJoystick.new()
         root.add_child(joystick)
         joystick.visible = false
         joystick.move_vec_changed.connect(func(v: float) -> void: move_vec_changed.emit(v))
+        joystick.offset_left = 14.0
+        joystick.offset_bottom = -84.0
 
         # ---------- v0.3.2 بخش ۴ — دکمهٔ شلیک دایره‌ای شوتر (پایین-راست) ----------
         # دایرهٔ کامل ۱۰۸×۱۰۸ با آیکون نشانه‌گیر؛ محدودهٔ لمس بزرگ برای شست؛
@@ -575,6 +586,42 @@ func _build() -> void:
         btn_stair.visible = false
         btn_stair.pressed.connect(func() -> void: stair_requested.emit())
         root.add_child(btn_stair)
+
+        # v0.3.4 §3 — دکمهٔ پناهگاه امن (ورود/خروج) — بالای دکمهٔ پله‌ها تا تداخل نکنند
+        btn_shelter = UiKit.sec_button(TFTD.SHELTER_MSG_ENTER, 15, 14)
+        btn_shelter.name = "BtnShelter"
+        btn_shelter.custom_minimum_size = Vector2(220, 46)
+        btn_shelter.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+        btn_shelter.grow_vertical = Control.GROW_DIRECTION_BEGIN
+        btn_shelter.grow_horizontal = Control.GROW_DIRECTION_BOTH
+        btn_shelter.offset_bottom = -152.0
+        btn_shelter.visible = false
+        btn_shelter.pressed.connect(func() -> void: shelter_requested.emit())
+        root.add_child(btn_shelter)
+
+        # v0.3.4 §3 — نشانهٔ واضح حضور در پناهگاه (چیپ سبز بالای صفحه، بدون مسیر ورودی)
+        shelter_banner = PanelContainer.new()
+        var shb := StyleBoxFlat.new()
+        shb.bg_color = Color(0.14, 0.36, 0.18, 0.92)
+        shb.set_corner_radius_all(999)
+        shb.border_color = Color(0.435, 0.808, 0.384, 0.8)
+        shb.set_border_width_all(2)
+        shb.content_margin_left = 16
+        shb.content_margin_right = 16
+        shb.content_margin_top = 6
+        shb.content_margin_bottom = 6
+        shelter_banner.add_theme_stylebox_override("panel", shb)
+        shelter_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+        shelter_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+        shelter_banner.offset_top = 64.0
+        var sh_box := HBoxContainer.new()
+        sh_box.add_theme_constant_override("separation", 7)
+        sh_box.add_child(_glyph("shield", 15, Color(0.7, 0.95, 0.66)))
+        sh_box.add_child(_rtl(_label("در پناهگاه امن — دفاع ادامه دارد", 13, Color(0.82, 0.95, 0.78), font_semi)))
+        shelter_banner.add_child(sh_box)
+        shelter_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        shelter_banner.visible = false
+        root.add_child(shelter_banner)
 
         _build_menu(_over_root)
         _build_pause(_over_root)
@@ -1103,6 +1150,8 @@ func _build_confirm(root: Control) -> void:
         acts.add_child(confirm_no)
         confirm_yes = UiKit.gold_button("بله، انجامش بده", 15, 14, 54)
         confirm_yes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        # v0.3.4 §7 — رفع باگ: دکمهٔ «بله» هیچ‌جا وصل نبود و اورلی باز می‌ماند
+        confirm_yes.pressed.connect(_on_confirm_yes)
         acts.add_child(confirm_yes)
 
         root.add_child(confirm_overlay)
@@ -1123,6 +1172,14 @@ func ask_confirm(title: String, msg: String, danger: bool, on_yes: Callable) -> 
                 yes_sb.border_color = Color(0, 0, 0, 0)
         confirm_yes.add_theme_stylebox_override("normal", yes_sb)
         confirm_overlay.visible = true
+
+## v0.3.4 §7 — اجرای callback «بله» + بستن اورلی (قبلاً دکمه وصل نبود و اورلی گیر می‌کرد)
+func _on_confirm_yes() -> void:
+        confirm_overlay.visible = false
+        if _confirm_yes.is_valid():
+                var cb := _confirm_yes
+                _confirm_yes = Callable()
+                cb.call()
 
 # ================= پیام آموزشی شب — فقط یک‌بار =================
 func _build_night_hint(root: Control) -> void:
@@ -1408,6 +1465,8 @@ func set_menu_mode(v: bool) -> void:
                 joystick.visible = false
                 btn_fire.visible = false
                 btn_stair.visible = false
+                btn_shelter.visible = false
+                shelter_banner.visible = false
 
 func show_pause(v: bool) -> void:
         pause_overlay.visible = v
@@ -1447,6 +1506,28 @@ func hide_overlays() -> void:
         confirm_overlay.visible = false
         night_hint_overlay.visible = false
         set_menu_mode(false)
+        # v0.3.4 §7 — همگام‌سازی کامل وضعیت توقف: آیکون نوار بالا هم به pause برمی‌گردد
+        if pause_tex_btn != null:
+                pause_tex_btn.texture_normal = UiKit.btn_tex("icon_pause.png")
+        set_shelter_banner(false)
+        set_shelter_prompt(false, "")
+
+# ================= v0.3.4 §3 — رابط پناهگاه =================
+## دکمهٔ ورود/خروج پناهگاه (مثل دکمهٔ پله‌ها — توسط World همگام می‌شود)
+func set_shelter_prompt(on: bool, label: String) -> void:
+        _shelter_avail = on
+        if on and btn_shelter != null:
+                btn_shelter.text = label
+                btn_shelter.visible = true
+        elif btn_shelter != null and _shelter_avail == false:
+                btn_shelter.visible = false
+        elif btn_shelter != null:
+                btn_shelter.visible = false
+
+## نشانهٔ واضح «در پناهگاه» — چیپ سبز بالای صفحه
+func set_shelter_banner(on: bool) -> void:
+        if shelter_banner != null:
+                shelter_banner.visible = on
 
 # ================= صدا =================
 func _toggle_mute() -> void:
@@ -1461,8 +1542,10 @@ func _apply_input_mode() -> void:
         joystick.visible = false            # فقط در _process همگام می‌شود
         btn_fire.visible = false
         btn_stair.visible = false
+        btn_shelter.visible = false         # v0.3.4 §3
 
-## همگام‌سازی هر فریم: فلش‌ها فقط روی لمس، در گیم‌پلی، بدون رابط باز؛ رادیو فقط روز موج≥۴
+## همگام‌سازی هر فریم: فلش‌ها فقط روی لمس، در گیم‌پلی، بدون رابط باز
+## v0.3.4 §10 — رادیو: روزِ موج≥۴، یا شبِ موج≥۴ وقتی تصمیم شب ۳ «بررسی همان امشب» بوده
 func _process(_delta: float) -> void:
         if menu_overlay.visible:
                 return
@@ -1477,14 +1560,18 @@ func _process(_delta: float) -> void:
         if world != null and world.radio != null and world.radio.panel_open():
                 ui_blocked = true
         # v0.3.0 — کنترل‌های لمسی: جوی‌استیک/شلیک در گیم‌پلی بدون رابط باز؛
-        # دکمهٔ پله‌ها مستقل از touch_mode است (دسکتاپ هم دارد — با کلید E)
+        # دکمهٔ پله‌ها مستقل از touch_mode است (دسکتاپ هم دارد — با کلید F)
         var touch_ui := touch_mode and gameplay and not ui_blocked
         joystick.visible = touch_ui
         btn_fire.visible = touch_ui
         btn_stair.visible = _stair_avail and gameplay and not ui_blocked
-        # رادیو: روز، موج ≥۴، حل‌نشده (avail مرجع)
-        var radio_avail: bool = gameplay and world.mode == "day" \
-                and (world.wave >= 4 or int(world.economy.saved_wave) >= 4) \
+        # v0.3.4 §3 — دکمهٔ پناهگاه مستقل از touch_mode (دسکتاپ هم دارد — کلید X)
+        btn_shelter.visible = _shelter_avail and gameplay and not ui_blocked
+        # رادیو: روز، موج ≥۴، حل‌نشده + حالت «بررسی همان امشب» شب‌هنگام (avail مرجع)
+        var radio_ok: bool = world.wave >= 4 or int(world.economy.saved_wave) >= 4
+        var radio_mode: bool = world.mode == "day" or \
+                (world.mode == "playing" and str(world.economy.d1_choice) == "probe")
+        var radio_avail: bool = gameplay and radio_mode and radio_ok \
                 and not bool(world.economy.radio_done)
         radio_btn.visible = radio_avail and not ui_blocked
 

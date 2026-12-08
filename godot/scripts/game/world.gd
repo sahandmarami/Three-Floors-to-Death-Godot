@@ -110,6 +110,13 @@ var gate: ModalGate                # v0.2.7 بخش ۱۰ — دروازهٔ مر�
 var _ped_pending := {}             # ورود به‌تعویق‌افتادهٔ فروشنده {look, dir} — وضعیت: در انتظار
 var _ped_grace := 0.0              # مهلتِ آرام پس از IDLE شدن، پیش از ورود فروشنده
 var video_player: StoryVideoPlayer # پخش‌کنندهٔ ویدیوهای داستان — بخش ۶ v0.2.4
+# ---- v0.3.4 §5 — مین و تیغ خاردار نصب‌شده روی زمین ----
+var traps: Array = []              # PlacedTrap های زنده روی نقشه
+# ---- v0.3.4 §3 — پناهگاه امن آرش داخل ساختمان (ورودی همکف) ----
+# حالت‌ها: "" آزاد | "entering" در حال ورود دیده‌شده | "in" داخل پناهگاه | "exiting" خروج
+var shelter_state := ""
+var shelter_t := 0.0               # فاز راه‌رفتن ورود/خروج
+var shelter_dir := 1               # سمت خروج (سمت آخرین نگاه آرش هنگام خروج)
 
 # v0.2.9 بند ۶ — حالت نصب کامل: نوع + موقعیت پیش‌نمایش + وضعیت اعتبار + دلیل فارسی
 var placing: Dictionary = {}       # {"type": kind, "pos": Vector2, "valid": bool, "reason": String}
@@ -123,6 +130,9 @@ const PLACE_ERR_OCCUPIED := "این جایگاه قبلاً پر شده است."
 const PLACE_ERR_COINS := "سکه کافی برای خرید این برجک نداری."
 const PLACE_ERR_MAX := "سقف برجک‌ها پر است!"
 const PLACE_ERR_BP := "نقشهٔ ساخت این برجک را نداری!"
+# v0.3.4 §5 — پیام‌های نصب مین/تیغ (مین روی جاده معنا دارد — مسیر خودِ زامبی‌ها)
+const TRAP_ERR_GROUND := "تله روی جاده/جدول نصب می‌شود — جایی که زامبی‌ها رد می‌شوند."
+const TRAP_ERR_MAX := "سقف تله‌ها پر است — اول تله‌های قبلی را مصرف کن!"
 var peddler_stock: Array = []      # کالاهای کمیاب این بازدید
 var ped_line_idx := 0
 var _autosave_t := 0.0
@@ -299,6 +309,8 @@ func _ready() -> void:
         hud.backpack_pressed.connect(_toggle_backpack)
         hud.radio_pressed.connect(_open_radio)
         hud.exit_requested.connect(_on_exit_game)
+        # v0.3.4 §3 — دکمهٔ تعامل پناهگاه (ورود/خروج)
+        hud.shelter_requested.connect(_on_shelter_requested)
 
         shop = ShopUi.new()
         shop.world = self
@@ -547,6 +559,96 @@ func _safe_return_from_roof() -> void:
                 climb = {"phase": "walk_in", "t": 0.0, "to_roof": false}
                 player.control_lock = true
 
+# ================= v0.3.4 §3 — پناهگاه امن آرش =================
+## زون پناهگاه: ورودی همکفِ برج (بدون تصویر جدید — ناحیهٔ درِ موجود)
+func shelter_zone() -> bool:
+        return can_play() and climb.is_empty() and not player.on_roof \
+                and not player.downed and shelter_state == "" \
+                and absf(player.position.x - TFTD.TOWER_X) <= float(TFTD.BALANCE.shelter_half) + 26.0
+
+## پناهگاه امن هنوز معتبر؟ — آسیب سنگین برج = به خطر افتادن امنیت (بالانس دستور)
+func shelter_safe() -> bool:
+        return tower_hp / maxf(1.0, tower_max) > float(TFTD.BALANCE.shelter_breach)
+
+## دکمهٔ تعامل پناهگاه (ورود/خروج) — مانند پله‌ها با راه‌رفتنِ دیده‌شده، بدون تلپورت
+func _on_shelter_requested() -> void:
+        if not can_play() or player.downed or not climb.is_empty():
+                return
+        if shelter_state == "":
+                if shelter_zone():
+                        _shelter_enter()
+        elif shelter_state == "in":
+                _shelter_exit()
+
+func _shelter_enter() -> void:
+        shelter_state = "entering"
+        shelter_t = 0.0
+        player.control_lock = true
+        mouse_down = false
+        fire_hold = false
+        # زامبی‌های تعقیب‌کننده فوراً به مأموریت ساختمان برمی‌گردند
+        _release_chase_all()
+
+func _shelter_exit() -> void:
+        shelter_state = "exiting"
+        shelter_t = 0.0
+        # خروج در سمت آخرین نگاه — طبیعی و بدون پرش
+        shelter_dir = 1 if player.facing_direction >= 0 else -1
+
+## پایان پاک‌سازی پناهگاه (منو/شروع تازه/بارگذاری)
+func _shelter_reset() -> void:
+        shelter_state = ""
+        shelter_t = 0.0
+        player.modulate.a = 1.0
+        player.control_lock = false
+        hud.set_shelter_prompt(false, "")
+
+## حلقهٔ پناهگاه — حرکت دیده‌شده به داخل در + نشانه‌گیری دکمه + نقض امنیت
+func _shelter_tick(dt: float) -> void:
+        var in_zone := shelter_zone() or shelter_state != ""
+        if shelter_state == "":
+                hud.set_shelter_prompt(in_zone and shelter_safe(), TFTD.SHELTER_MSG_ENTER)
+                return
+        match shelter_state:
+                "entering":
+                        hud.set_shelter_prompt(false, "")
+                        shelter_t += dt
+                        var tx := TFTD.TOWER_X
+                        var d1 := signf(tx - player.position.x)
+                        if absf(tx - player.position.x) > 3.0:
+                                player.position.x += d1 * TFTD.ARASH_SPEED * 0.72 * dt
+                                player.tick(dt, d1)
+                        else:
+                                shelter_state = "in"
+                                player.visible = true
+                                player.modulate.a = float(TFTD.BALANCE.shelter_alpha)
+                                player.tick(dt, 0.0)
+                                hud.set_shelter_banner(true)
+                                hud.set_shelter_prompt(true, TFTD.SHELTER_MSG_EXIT)
+                                _announce("در پناهگاه هستی", "زامبی‌ها نمی‌توانند آسیب بزنند — دفاع از برج ادامه دارد؛ خروج با دکمهٔ خروج")
+                "in":
+                        # پناهگاه در برابر زامبی فقط تا آسیب سنگین برج امن است
+                        hud.set_shelter_banner(shelter_safe())
+                        hud.set_shelter_prompt(shelter_safe(), TFTD.SHELTER_MSG_EXIT)
+                        if not shelter_safe():
+                                _announce("پناهگاه دیگر امن نیست!", "برج سنگین آسیب دیده — زامبی‌ها تا ورودی می‌رسند")
+                                _shelter_exit()
+                "exiting":
+                        shelter_t += dt
+                        var ex := TFTD.TOWER_X + shelter_dir * (float(TFTD.BALANCE.shelter_half) + 30.0)
+                        var d2 := signf(ex - player.position.x)
+                        if absf(ex - player.position.x) > 3.0:
+                                player.modulate.a = lerpf(float(TFTD.BALANCE.shelter_alpha), 1.0, minf(1.0, shelter_t / float(TFTD.BALANCE.shelter_walk_t)))
+                                player.position.x += d2 * TFTD.ARASH_SPEED * 0.72 * dt
+                                player.tick(dt, d2)
+                        else:
+                                player.modulate.a = 1.0
+                                shelter_state = ""
+                                player.control_lock = false
+                                hud.set_shelter_banner(false)
+                                hud.set_shelter_prompt(false, "")
+
+
 ## مبدأ نمای دوربین (گوشهٔ بالا-چپ جهان) — برای اورلی‌های تمام‌صفحهٔ فضای جهان
 func cam_top_left() -> Vector2:
         if cam == null:
@@ -600,6 +702,9 @@ func _toggle_backpack() -> void:
         if bp_ui.panel_open():
                 bp_ui.close_panel()
         else:
+                # v0.3.4 §5 — باز شدن کوله حین نصب: با پیام روشن لغو می‌شود (نه بی‌صدا)
+                if not placing.is_empty():
+                        cancel_placement(true)
                 # انحصار رابط‌ها: فروشگاه/دستفروش/رادیو بسته شوند
                 if shop.panel_open():
                         shop._on_close()
@@ -615,13 +720,18 @@ func _toggle_backpack() -> void:
                 bp_ui.open_panel()
 
 ## باز کردن معمای رادیو (بخش ۸) — v0.2.4: فقط در حالت آزاد؛ در غیر این صورت در صف می‌ماند
+## v0.3.4 §10 — گیت موج ۴: اگر تصمیم شب ۳ «بررسی همان امشب» بوده، رادیو همان شبِ موج ۴ (حین شلیک هم) باز است
 func _open_radio() -> void:
         if radio.panel_open():
                 radio.close_panel()
                 return
         audio.click()
-        if int(economy.saved_wave) >= 4 or wave >= 4:
+        var radio_ok := int(economy.saved_wave) >= 4 or wave >= 4 \
+                        or (str(economy.d1_choice) == "probe" and wave >= 4)
+        if radio_ok:
                 # قانون ۲ کاربر: اگر بازیکن مشغول رویداد دیگری است، رادیو در صف انتظار می‌ماند
+                if not placing.is_empty():
+                        cancel_placement(true)
                 if not events.is_idle():
                         if not events.has_pending("radio"):
                                 events.enqueue("radio", EventManager.St.RADIO_ACTIVE, func() -> void: _radio_open_now())
@@ -677,6 +787,8 @@ func _to_menu_common() -> void:
         player.on_roof = false
         player.control_lock = false
         player.visible = true
+        # v0.3.4 §3 — پاک‌سازی وضعیت پناهگاه در بازگشت به منو
+        _shelter_reset()
         intro_active = false
         _story_on_done = Callable()
         subs.hide_now()
@@ -774,8 +886,14 @@ func start_game() -> void:
                         t.queue_free()
         turrets = []
         _add_turret("gatling", TFTD.TOWER_X - 152.0)
+        # v0.3.4 §5 — پاک‌سازی تله‌ها در شروع تازه
+        for tr in traps:
+                if is_instance_valid(tr):
+                        tr.queue_free()
+        traps = []
         peddler_stock = []
         placing = {}
+        _shelter_reset()          # v0.3.4 §3 — پناهگاه هم ریست کامل
         adren_t = 0.0
         regen = 0.0
         combo = 0
@@ -893,6 +1011,7 @@ func _on_subs_advanced() -> void:
 
 ## ادامهٔ بازی از سیو — شروع از روزِ موج ذخیره‌شده (هم‌ارز applySave مرجع)
 ## v0.2.4 بخش ۴ — دو موجودی پس از بارگذاری هم جدا می‌مانند؛ ویدیو دوباره پخش نمی‌شود
+## v0.3.4 §8 — بازیابی کامل موقعیت‌ها: برجک‌ها + تله‌ها + موقعیت/سلامتی آرش
 func continue_game() -> void:
         var d := Economy.load_save_data()
         if d.is_empty():
@@ -908,6 +1027,36 @@ func continue_game() -> void:
         dayness = 1.0
         day_target = 1.0
         going_night = false
+        # ---------- v0.3.4 §8 — بازیابی برجک‌های نصب‌شده (سیوهای قدیمی بدون این فیلد = پیش‌فرض) ----------
+        var tlist: Array = d.get("turrets", [])
+        if not tlist.is_empty():
+                for t in turrets:
+                        if is_instance_valid(t):
+                                t.queue_free()
+                turrets = []
+                for tr in tlist:
+                        if typeof(tr) == TYPE_DICTIONARY:
+                                var tt := str(tr.get("t", "gatling"))
+                                if TFTD.TURRETS.has(tt):
+                                        _add_turret(tt, float(tr.get("x", TFTD.TOWER_X - 152.0)), float(tr.get("y", -1.0)))
+                if turrets.is_empty():
+                        _add_turret("gatling", TFTD.TOWER_X - 152.0)
+        # ---------- v0.3.4 §8 — بازیابی تله‌های زنده (مین/تیغ) ----------
+        for tr2 in traps:
+                if is_instance_valid(tr2):
+                        tr2.queue_free()
+        traps = []
+        for tl in d.get("traps", []):
+                if typeof(tl) == TYPE_DICTIONARY:
+                        var tk := str(tl.get("t", "mine"))
+                        if tk == "mine" or tk == "blade":
+                                _add_trap(tk, float(tl.get("x", TFTD.TOWER_X - 200.0)), int(tl.get("d", 6)))
+        # ---------- v0.3.4 §8 — بازیابی موقعیت و سلامتی آرش ----------
+        var ax := float(d.get("arashX", TFTD.TOWER_X + 150.0))
+        player.position.x = clampf(ax, TFTD.ARASH_X_MIN, TFTD.ARASH_X_MAX)
+        player.position.y = TFTD.GROUND_Y
+        player_hp = clampf(float(d.get("playerHp", float(TFTD.BALANCE.player_hp_max))), 1.0, float(TFTD.BALANCE.player_hp_max))
+        player_max = float(TFTD.BALANCE.player_hp_max)
         player.weapon_id = economy.current_weapon
         player.gold_ammo = bool(economy.buffs.goldAmmo)
         arshan.reset_run()
@@ -1459,6 +1608,9 @@ func buy_gear(kind: String) -> void:
 ## ۲) بیرون پایهٔ برج ۳) فاصله از برجک‌های موجود (جایگاه پر)
 ## ۴) دور از چاله‌ها — سکه/سقف هم این‌جا چک می‌شوند تا وضعیتِ پیش‌نمایش کامل باشد
 func placement_check(x: float, y: float, kind: String) -> Dictionary:
+        # v0.3.4 §5 — مین/تیغ: روی جاده (مسیر خودِ زامبی‌ها) + جدول؛ فاصله از هم؛ سقف جدا
+        if kind == "mine" or kind == "blade":
+                return _trap_check(x, y, kind)
         var td: Dictionary = TFTD.TURRETS[kind]
         if turrets.size() >= TFTD.MAX_TURRETS:
                 return {"valid": false, "reason": PLACE_ERR_MAX}
@@ -1480,6 +1632,37 @@ func placement_check(x: float, y: float, kind: String) -> Dictionary:
                         return {"valid": false, "reason": PLACE_ERR_GROUND}
         return {"valid": true, "reason": ""}
 
+## v0.3.4 §5 — اعتبارسنجی نصب مین/تیغ: نوار جاده + جدول (فقط جایی که زامبی رد می‌شود)
+func _trap_check(x: float, y: float, kind: String) -> Dictionary:
+        var max_n := int(TFTD.BALANCE.mine_max) if kind == "mine" else int(TFTD.BALANCE.blade_max)
+        var have := 0
+        for tr in traps:
+                if is_instance_valid(tr) and tr.ttype == kind:
+                        have += 1
+        if have >= max_n:
+                return {"valid": false, "reason": TRAP_ERR_MAX}
+        var price := int(TFTD.BALANCE.mine_price) if kind == "mine" else int(TFTD.BALANCE.blade_price)
+        if coins < price:
+                return {"valid": false, "reason": PLACE_ERR_COINS}
+        # نوار جاده + جدول: زامبی‌ها در y ≈ GROUND_Y−۲۷..GROUND_Y رد می‌شوند
+        var y_min_t := TFTD.GROUND_Y - 34.0
+        var y_max_t := TFTD.GROUND_Y + float(TFTD.BALANCE.placement_y_max)
+        if y < y_min_t or y > y_max_t:
+                return {"valid": false, "reason": TRAP_ERR_GROUND}
+        if x < 26.0 or x > TFTD.WORLD_W - 26.0:
+                return {"valid": false, "reason": TRAP_ERR_GROUND}
+        # داخل پایهٔ برج ممنوع (در پناهگاه تله نگذار)
+        if absf(x - TFTD.TOWER_X) < 96.0:
+                return {"valid": false, "reason": TRAP_ERR_GROUND}
+        # فاصله از تله‌ها و برجک‌ها
+        for tr in traps:
+                if is_instance_valid(tr) and absf(tr.position.x - x) < 30.0:
+                        return {"valid": false, "reason": PLACE_ERR_OCCUPIED}
+        for t in turrets:
+                if is_instance_valid(t) and absf(t.position.x - x) < 34.0:
+                        return {"valid": false, "reason": PLACE_ERR_OCCUPIED}
+        return {"valid": true, "reason": ""}
+
 ## سازگاری با تست‌های قدیمی — امضای بدون نوع
 func placement_valid(x: float, y: float, kind: String = "gatling") -> bool:
         return bool(placement_check(x, y, kind).valid)
@@ -1491,27 +1674,51 @@ func start_placement(kind: String) -> void:
         if player_down:
                 _announce("الان نمی‌شود", "آرش از پا افتاده — اول احیا کن")
                 return
+        # v0.3.4 §3 — حین حضور در پناهگاه نصب انجام نمی‌شود (اول خروج)
+        if shelter_state != "":
+                _announce("الان نمی‌شود", "اول از پناهگاه خارج شو")
+                return
+        var is_trap := kind == "mine" or kind == "blade"
         if not placing.is_empty():
                 if str(placing.get("type", "")) == kind:
                         cancel_placement(true)
                 else:
-                        placing = {"type": kind}
+                        # v0.3.4 — تعویض هدف نصب با ریست کامل وضعیت (قبلاً کلید pos/valid جا می‌ماند)
+                        cancel_placement(false)
+                        _start_placement_now(kind, is_trap)
                 return
-        var td: Dictionary = TFTD.TURRETS[kind]
-        if bool(td.get("rare", false)) and not bool(economy.bps[kind]):
+        _start_placement_now(kind, is_trap)
+
+func _start_placement_now(kind: String, is_trap: bool) -> void:
+        var td: Dictionary = TFTD.TURRETS[kind] if not is_trap else {}
+        var price := int(TFTD.BALANCE.mine_price) if kind == "mine" else (int(TFTD.BALANCE.blade_price) if kind == "blade" else int(td.price))
+        var item_name := ("مین" if kind == "mine" else "تیغ خاردار") if is_trap else str(td.name)
+        if not is_trap:
+                if bool(td.get("rare", false)) and not bool(economy.bps[kind]):
+                        audio.deny()
+                        _announce("نقشهٔ ساخت نداری!", "این برجک ویژه فقط از «دستفروش مرموز» باز می‌شود")
+                        shop.deny_tile(kind)
+                        return
+                if turrets.size() >= TFTD.MAX_TURRETS:
+                        audio.deny()
+                        shop.deny_tile(kind)
+                        _announce("سقف برجک‌ها پر است!", "حداکثر " + Gfx.fa_num(TFTD.MAX_TURRETS) + " برجک روی نقشه جا می‌شود")
+                        return
+        else:
+                var max_n := int(TFTD.BALANCE.mine_max) if kind == "mine" else int(TFTD.BALANCE.blade_max)
+                var have := 0
+                for tr in traps:
+                        if is_instance_valid(tr) and tr.ttype == kind:
+                                have += 1
+                if have >= max_n:
+                        audio.deny()
+                        shop.deny_tile(kind)
+                        _announce(TRAP_ERR_MAX, "")
+                        return
+        if coins < price:
                 audio.deny()
-                _announce("نقشهٔ ساخت نداری!", "این برجک ویژه فقط از «دستفروش مرموز» باز می‌شود")
                 shop.deny_tile(kind)
-                return
-        if turrets.size() >= TFTD.MAX_TURRETS:
-                audio.deny()
-                shop.deny_tile(kind)
-                _announce("سقف برجک‌ها پر است!", "حداکثر " + Gfx.fa_num(TFTD.MAX_TURRETS) + " برجک روی نقشه جا می‌شود")
-                return
-        if coins < int(td.price):
-                audio.deny()
-                shop.deny_tile(kind)
-                _deny_message(int(td.price))
+                _deny_message(price)
                 return
         placing = {"type": kind, "pos": Vector2(mouse), "valid": false, "reason": ""}
         place_reject_n = 0
@@ -1520,7 +1727,7 @@ func start_placement(kind: String) -> void:
         shop.collapsed = true
         shop._apply_collapsed()
         shop.show_placement(kind)
-        _announce("نصب " + str(td.name), "محل نصب را لمس/کلیک کن — سبز = مجاز، قرمز = غیرمجاز")
+        _announce("نصب " + item_name, "محل نصب را لمس/کلیک کن — سبز = مجاز، قرمز = غیرمجاز")
 
 func cancel_placement(notify: bool) -> void:
         if placing.is_empty():
@@ -1539,13 +1746,14 @@ func confirm_placement() -> void:
                 _announce(PLACE_ERR_SELECT, "")
                 return
         var kind := str(placing.get("type", ""))
-        var td: Dictionary = TFTD.TURRETS[kind]
+        var is_trap := kind == "mine" or kind == "blade"
+        var td: Dictionary = TFTD.TURRETS[kind] if not is_trap else {}
+        var price := int(TFTD.BALANCE.mine_price) if kind == "mine" else (int(TFTD.BALANCE.blade_price) if kind == "blade" else int(td.price))
         var p: Vector2 = placing.get("pos", mouse)
         var chk := placement_check(p.x, p.y, kind)
         if not bool(chk.valid):
                 # ناموفق — هیچ سکه‌ای کم نمی‌شود؛ دلیل مشخص فارسی + لغش شدید نشانگر؛
-                # v0.3.1 بخش ۱۷.۲: تأیید ناموفق دیگر «نشانگر قرمز معلق» نمی‌گذارد —
-                # سه تلاش ناموفق = لغو خودکار نصب با پیام روشن
+                # v0.3.4 §5: پنج تلاش ناموفق = لغو خودکار نصب با پیام روشن (قبلاً ۳ و خیلی زود بود)
                 audio.deny()
                 placing.valid = false
                 placing.reason = str(chk.reason)
@@ -1556,27 +1764,41 @@ func confirm_placement() -> void:
                 shop.deny_tile(kind)
                 push_warning("[Placement] rejected: kind=%s pos=%s reason=%s n=%d" % [kind, str(p), str(chk.reason), place_reject_n])
                 _update_placement_state()
-                if place_reject_n >= 3:
+                if place_reject_n >= int(TFTD.BALANCE.placement_reject_max):
                         cancel_placement(false)
-                        _announce("نصب لغو شد", "سه بار محلِ نامجاز تأیید شد — برای نصب دوباره از فروشگاه شروع کن")
+                        _announce("نصب لغو شد", "پنج بار محلِ نامجاز تأیید شد — برای نصب دوباره از فروشگاه شروع کن")
                 return
-        if coins < int(td.price):
+        if coins < price:
                 # بین پیش‌نمایش و تأیید سکه کم شده؟ — خطای واقعی: لاگ + پیام
-                push_error("[Placement] coins changed during placement: %d < %d" % [coins, int(td.price)])
+                push_error("[Placement] coins changed during placement: %d < %d" % [coins, price])
                 audio.deny()
                 _announce(PLACE_ERR_COINS, "")
                 cancel_placement(false)
                 return
-        coins -= int(td.price)
+        coins -= price
         economy.coins = coins
-        _add_turret(kind, p.x, p.y)
+        if is_trap:
+                _add_trap(kind, p.x)
+        else:
+                _add_turret(kind, p.x, p.y)
         audio.place_t()
         spawn_particles(p.x, p.y, 14, Color("#cfd8e6"), {"speed": 130, "life": 0.5, "size": 2.4, "grav": 320, "up": true})
         placing = {}
         shop.hide_placement()
+        # v0.3.4 §5 — پیام نصب موفق (دستور: «پیام نصب موفق نمایش داده شود»)
+        var ok_name := ("مین" if kind == "mine" else "تیغ خاردار") if is_trap else str(TFTD.TURRETS[kind].name)
+        _announce(ok_name + " نصب شد", "وسیله روی زمین فعال است")
         economy.save_game()
         _update_hud()
         shop.refresh_all()
+
+## v0.3.4 §5 — افزودن تلهٔ نصب‌شده به دنیا (مین/تیغ — PlacedTrap واقعی روی زمین)
+func _add_trap(ttype: String, x: float, dur := 6) -> PlacedTrap:
+        var tr := PlacedTrap.new(ttype, x, dur)
+        tr.world = self
+        entities.add_child(tr)
+        traps.append(tr)
+        return tr
 
 ## سازگاری با کدهای قبلی
 func handle_place_click() -> void:
@@ -1625,6 +1847,9 @@ func update_aim() -> void:
         aim_angle = atan2(mouse.y - a.y, mouse.x - a.x)
 
 func try_shoot() -> void:
+        # v0.3.4 §3 — داخل پناهگاه شلیک نمی‌شود (آرش پشت درِ ساختمان است)
+        if shelter_state != "":
+                return
         if fire_timer > 0:
                 return
         var wid := economy.current_weapon
@@ -1721,6 +1946,13 @@ func hit_zombie(z: Zombie, dmg: float, bx: float, by: float, dir: int, crit: boo
                 add_text(z.position.x, ty, Gfx.fa_num(int(round(total))), Color(1, 1, 1, 0.85), 11)
         spawn_particles(bx, by, 2, Color("#8fd06a"), {"speed": 110, "life": 0.3, "size": 2, "grav": 400})
         spawn_particles(bx, by, 2, Color("#7a2f2f"), {"speed": 90, "life": 0.35, "size": 2, "grav": 500})
+        # v0.3.4 §2 — واکنش زامبی به ضربهٔ برجک تک‌تیرانداز: لرش قوی‌تر + لرزش کوتاه کنترل‌شدهٔ دوربین در محل اصابت
+        if src == "sniper":
+                z.stagger = maxf(z.stagger, float(TFTD.TURRETS.sniper.get("stagger", 0.35)))
+                if GameConfig.shake_on:
+                        shake = maxf(shake, 3.2)
+        elif src == "mine":
+                z.stagger = maxf(z.stagger, 0.4)
         if randf() < 0.3:
                 add_decal(z.position.x, false)
         hit_mark = 0.14
@@ -1943,7 +2175,10 @@ func damage_tower(amount: float, src_x: float) -> void:
 ## · صفر شدن سلامتی = حالت ازپاافتادگی (۶ ثانیه فرصت احیا با آیتم درمان)
 ## · حین ازپاافتادگی گاز ثبت نمی‌شود؛ ارشان/برجک‌ها/تله به دفاع ادامه می‌دهند
 func damage_player(amount: float, src_x: float) -> void:
+        # v0.3.4 §3 — داخل پناهگاه زامبی‌ها نمی‌توانند آسیب بزنند (تا وقتی امن است)
         if mode != "playing" or player_iframe > 0.0 or player.on_roof or player_down:
+                return
+        if shelter_state == "in" and shelter_safe():
                 return
         player_hp = maxf(0.0, player_hp - economy.bite_damage(amount))
         player_iframe = float(TFTD.BALANCE.player_iframe)
@@ -2277,6 +2512,19 @@ func _process(delta: float) -> void:
                         placing.pos = mouse
                 _update_placement_state()
 
+        # ---- v0.3.4 §5 — تله‌های نصب‌شده (مین/تیغ) ----
+        for i in range(traps.size() - 1, -1, -1):
+                var tr3: PlacedTrap = traps[i]
+                if not is_instance_valid(tr3):
+                        traps.remove_at(i)
+                        continue
+                tr3.tick(dt, zombies)
+                if tr3._dead:
+                        traps.remove_at(i)
+
+        # ---- v0.3.4 §3 — حلقهٔ پناهگاه ----
+        _shelter_tick(dt)
+
         # ---------- v0.3.0 — حرکت آرش (بازسازی کنترل) ----------
         # v0.3.1 بخش ۳ — نرمی حرکت: شتاب کوتاه در شروع/تغییر جهت و توقف طبیعی هنگام
         # رهاکردن جوی‌استیک (بدون پرش سرعت)، بدون تغییر در پاسخ‌گویی (~۷۰ms)
@@ -2291,7 +2539,8 @@ func _process(delta: float) -> void:
                 mv_raw = joystick_vec if absf(joystick_vec) > 0.02 else float(kd)
                 mv_raw = clampf(mv_raw, -1.0, 1.0)
                 # v0.3.2 بخش ۷ — حین ازپاافتادگی ورودی حرکت قفل است (شمارش احیا جریان دارد)
-                if player.control_lock or not climb.is_empty() or player.downed:
+                # v0.3.4 §3 — حین حضور در پناهگاه هم حرکت قفل است (خروج با دکمهٔ خروج)
+                if player.control_lock or not climb.is_empty() or player.downed or shelter_state != "":
                         mv_raw = 0.0
         _move_vel = move_toward(_move_vel, mv_raw,
                         (13.0 if absf(mv_raw) > 0.05 else 19.0) * dt)
@@ -2651,10 +2900,10 @@ func _unhandled_input(event: InputEvent) -> void:
         # پردازش می‌شود (با Process Mode ALWAYS — حتی هنگام توقفِ مودال)؛
         # این‌جا دیگر تکرار نمی‌شود تا هیچ خطی دو بار جلو نپرد.
         if mode == "menu":
-                if (event is InputEventMouseButton and event.pressed) or \
-                        (event is InputEventScreenTouch and event.pressed):
-                        start_game()
-                elif event is InputEventKey and event.pressed and (event.keycode == KEY_ENTER or event.keycode == KEY_SPACE):
+                # v0.3.4 §8 — گارد منو: فقط Enter/Space بازی تازه می‌سازد؛ هر کلیک/لمسِ
+                # آزاد بازی جدید نمی‌سازد (قبلاً یک لمس وسط صفحه بعد از «ذخیره و خروج»
+                # بازی تازه می‌ساخت و اتوسیو، سیوی ذخیره‌شده را بازنویسی می‌کرد)
+                if event is InputEventKey and event.pressed and (event.keycode == KEY_ENTER or event.keycode == KEY_SPACE):
                         start_game()
                 return
         # دکمهٔ برگشت موبایل — بستن پنجرهٔ باز (بخش ۴: کوله با برگشت بسته شود)
@@ -2764,4 +3013,8 @@ func _unhandled_input(event: InputEvent) -> void:
                 # v0.3.0 — پله‌ها (دسکتاپ): F = رفتن به بام / پایین آمدن از دریچه
                 elif keycode == KEY_F:
                         _on_stair_requested()
+                        return
+                # v0.3.4 §3 — پناهگاه (دسکتاپ): X = ورود/خروج پناهگاه امن
+                elif keycode == KEY_X:
+                        _on_shelter_requested()
                         return

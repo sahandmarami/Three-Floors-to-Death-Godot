@@ -140,10 +140,29 @@ func collect_save() -> Dictionary:
                 d["peddlerStock"] = world.peddler_stock.duplicate(true)
                 d["peddlerHere"] = bool(peddler.here) and world.peddler.active
                 d["peddlerLook"] = int(world.peddler.look)
+                # ---- v0.3.4 §8 — موقعیت‌های واقعی جهان در سیو: برجک‌ها/تله‌ها/آرش ----
+                var tlist := []
+                for t0 in world.turrets:
+                        if is_instance_valid(t0):
+                                tlist.append({"t": str(t0.type), "x": float(t0.position.x), "y": float(t0.position.y)})
+                d["turrets"] = tlist
+                var trlist := []
+                for tr0 in world.traps:
+                        if is_instance_valid(tr0):
+                                trlist.append({"t": str(tr0.ttype), "x": float(tr0.position.x), "d": int(tr0.dur)})
+                d["traps"] = trlist
+                d["arashX"] = float(world.player.position.x)
+                d["playerHp"] = float(world.player_hp)
+                d["shelterIn"] = bool(world.shelter_state == "in")
         else:
                 d["peddlerStock"] = []
                 d["peddlerHere"] = false
                 d["peddlerLook"] = 0
+                d["turrets"] = []
+                d["traps"] = []
+                d["arashX"] = 0.0
+                d["playerHp"] = float(TFTD.BALANCE.player_hp_max)
+                d["shelterIn"] = false
         d["videosSeen"] = videos_seen.duplicate()
         return d
 

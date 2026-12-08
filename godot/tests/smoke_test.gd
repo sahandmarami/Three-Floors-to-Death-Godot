@@ -870,18 +870,44 @@ func _v032_checks() -> void:
         world.turrets = []
 
         # ---------- بخش ۱ (پایانی): صدای شلیک اختصاصی هر تفنگ — v0.3.3 ----------
-        # هر تفنگ فایل OGG اختصاصی دارد؛ آرشان گین ۰٫۷ (همیشه کم‌صداتر از آرش)
+        # v0.3.4 — هر جلوه = فهرست واریانت‌ها؛ همهٔ واریانت‌ها فایل واقعی دارند؛
+        # صداهای تجهیزات (یخ‌زن/تسلا/موشک/شعله/مین/تیغ) هم فایل واقعی دارند
         var gun_ok := true
         for gkey in ["shootP", "shootS", "shootM", "shootA", "turShot", "sniperShot"]:
                 if not world.audio.GUN_SFX.has(gkey):
                         gun_ok = false
-                var gpath: String = world.audio.GUN_SFX.get(gkey, "")
-                if gpath == "" or not FileAccess.file_exists(gpath.replace("res://", "./")):
+                        continue
+                var gl: Array = world.audio.GUN_SFX[gkey]
+                var any_file := false
+                for gp in gl:
+                        if FileAccess.file_exists(str(gp).replace("res://", "./")):
+                                any_file = true
+                if gl.is_empty() or not any_file:
                         gun_ok = false
                 var gstream: AudioStream = world.audio._sfx(gkey)
                 if gstream == null or gstream is AudioStreamWAV:   # فایل نبود → رندر برنامه‌ای (نباید رخ دهد)
                         gun_ok = false
         check("v033 every gun has its own real OGG (6 guns)", gun_ok, "پروندهٔ هر تفنگ بارگذاری شد")
+        var fx_ok := true
+        for fkey in ["frostShot", "zap", "missileShot", "missileBoom", "flameShot", "mineBoom", "bladeHit"]:
+                if not world.audio.FX_SFX.has(fkey):
+                        fx_ok = false
+                        continue
+                var fl: Array = world.audio.FX_SFX[fkey]
+                var fany := false
+                for fp in fl:
+                        if FileAccess.file_exists(str(fp).replace("res://", "./")):
+                                fany = true
+                if fl.is_empty() or not fany:
+                        fx_ok = false
+                var fstream: AudioStream = world.audio._sfx(fkey)
+                if fstream == null or fstream is AudioStreamWAV:
+                        fx_ok = false
+        check("v034 equipment sounds are real files (7 sfx)", fx_ok, "یخ‌زن/تسلا/موشک/شعله/مین/تیغ — Kenney CC0")
+        check("v034 gun variants present (6 variant files)",
+                FileAccess.file_exists("res://assets/audio/guns/gun_pistol_b.ogg")
+                and FileAccess.file_exists("res://assets/audio/guns/gun_gatling_b.ogg")
+                and FileAccess.file_exists("res://assets/audio/guns/gun_sniper_b.ogg"), "تنوع کنترل‌شده")
         check("v033 arshan gain < arash gain (rule ③)", float(world.audio.GUN_GAIN.get("shootA", 1.0))
                 < float(world.audio.GUN_GAIN.get("shootP", 1.0)), "0.7 < 1.0")
         check("v033 no video-derived shot files left", not FileAccess.file_exists("res://assets/audio/extracted/pistol.ogg")

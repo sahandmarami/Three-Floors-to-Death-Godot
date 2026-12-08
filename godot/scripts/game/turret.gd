@@ -262,6 +262,15 @@ func _draw() -> void:
                 if night > 0.25:
                         Gfx.glow(self, Vector2(0, -16), 26.0, Color(1.0, 0.86, 0.6), 0.16 * night)
                 # برجک اسپرایتی — بدنه با فریم‌های کاربر (فرزند Sprite2D)؛ فقط سایه این‌جا
+                # v0.3.4 §2 — افکت خروج گلوله «قابل مشاهده»: فلش دهانهٔ واقعی روی نوک لوله
+                # (قبلاً در حالت اسپرایتی فلش رسم نمی‌شد و شلیک بی‌بازخورد تصویری بود)
+                if flash > 0.0:
+                        var mz: Vector2 = _muzzle_world()
+                        var fl_a: float = flash / (0.09 if type == "sniper" else 0.07)
+                        var fl_r: float = (11.0 if type == "sniper" else 7.5) * fl_a
+                        draw_circle(mz, fl_r, Color(1.0, 0.92, 0.62, 0.75 * fl_a))
+                        draw_circle(mz, fl_r * 0.55, Color(1.0, 0.98, 0.85, 0.9 * fl_a))
+                        draw_circle(mz, fl_r * 1.9, Color(1.0, 0.85, 0.5, 0.18 * fl_a))
                 return
         if type == "gatling":
                 _draw_gatling(d, OUT)

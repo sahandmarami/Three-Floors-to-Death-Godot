@@ -606,6 +606,17 @@ class Glyph extends Control:
                                 c.draw_line(Vector2(-12 * s, 0), Vector2(-5.5 * s, 0), col, 2.6 * s)
                                 c.draw_line(Vector2(5.5 * s, 0), Vector2(12 * s, 0), col, 2.6 * s)
                                 c.draw_circle(Vector2.ZERO, 2.2 * s, col)
+                        "shield":
+                                # v0.3.4 §3 — سپر پناهگاه: بدنهٔ سپر + تیک امنیت
+                                var shp := PackedVector2Array([
+                                        Vector2(0, -10 * s), Vector2(8.6 * s, -6.4 * s),
+                                        Vector2(7.4 * s, 4.4 * s), Vector2(0, 10.4 * s),
+                                        Vector2(-7.4 * s, 4.4 * s), Vector2(-8.6 * s, -6.4 * s)])
+                                c.draw_colored_polygon(shp, col)
+                                c.draw_line(Vector2(-3.4 * s, 0.2 * s), Vector2(-1.0 * s, 3.2 * s),
+                                        Color(0.06, 0.12, 0.1), 2.0 * s, true)
+                                c.draw_line(Vector2(-1.0 * s, 3.2 * s), Vector2(3.8 * s, -3.6 * s),
+                                        Color(0.06, 0.12, 0.1), 2.0 * s, true)
                         "person":
                                 # سر و تنه — قرص سلامتی آرش (متمایز از قلبِ برج)
                                 c.draw_circle(Vector2(0, -6.2 * s), 4.6 * s, col)

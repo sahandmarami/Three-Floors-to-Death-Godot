@@ -260,35 +260,64 @@ static func _mix(layers: Array) -> PackedFloat32Array:
 # v0.3.3 — صدای شلیک واقعی و «متفاوت» برای هر تفنگ (CC0 — Prepared SFX Library):
 # هر تفنگ سلاح/کالیبر خودش را دارد؛ کلید = نام جلوه، مقدار = مسیر OGG داخل پروژه.
 # غیبت فایل یا خطای بازکردن → رندر برنامه‌ای همان جلوه (بدون سکوت).
+## v0.3.4 — هر جلوه «فهرست فایل» است: واریانت دوم هم‌سلاح (فاصلهٔ متوسط از همان
+## کتابخانهٔ CC0) + پخش تصادفی بین واریانت‌ها + لغزش pitch در play() = «تنوع کنترل‌شده»
+## بدون تکرار آزاردهنده. نبود همهٔ واریانت‌ها → اولین موجود؛ نبود همه → رندر برنامه‌ای.
 const GUN_SFX := {
-        "shootP": "res://assets/audio/guns/gun_pistol.ogg",      # کلت آرش — M1911 .45
-        "shootS": "res://assets/audio/guns/gun_shotgun.ogg",     # شاتگان آرش — Winchester Model 12 پمپی
-        "shootM": "res://assets/audio/guns/gun_mg.ogg",          # مسلسل آرش — AK-47 (تک‌گلوله × rate خودکار)
-        "shootA": "res://assets/audio/guns/gun_arshan.ogg",      # اهرمی آرشان — S&W 642 .38 (سبک‌تر از کلت آرش)
-        "turShot": "res://assets/audio/guns/gun_gatling.ogg",    # برجک مسلسل — PPSh-41
-        "sniperShot": "res://assets/audio/guns/gun_sniper.ogg",  # برجک تک‌تیرانداز — Mosin Nagant + اکو
+        "shootP": ["res://assets/audio/guns/gun_pistol.ogg", "res://assets/audio/guns/gun_pistol_b.ogg"],      # کلت آرش — M1911 .45 (نزدیک/متوسط)
+        "shootS": ["res://assets/audio/guns/gun_shotgun.ogg", "res://assets/audio/guns/gun_shotgun_b.ogg"],    # شاتگان آرش — Winchester Model 12 پمپی
+        "shootM": ["res://assets/audio/guns/gun_mg.ogg", "res://assets/audio/guns/gun_mg_b.ogg"],              # مسلسل آرش — AK-47 (تک‌گلوله × rate خودکار)
+        "shootA": ["res://assets/audio/guns/gun_arshan.ogg", "res://assets/audio/guns/gun_arshan_b.ogg"],      # اهرمی آرشان — S&W 642 .38 (سبک‌تر از کلت آرش)
+        "turShot": ["res://assets/audio/guns/gun_gatling.ogg", "res://assets/audio/guns/gun_gatling_b.ogg"],    # برجک مسلسل — PPSh-41 (رگبار مکانیکی)
+        "sniperShot": ["res://assets/audio/guns/gun_sniper.ogg", "res://assets/audio/guns/gun_sniper_b.ogg"],  # برجک تک‌تیرانداز — Mosin Nagant + اکو
+}
+## v0.3.4 — صداهای واقعی تجهیزات (Kenney «Sci-Fi Sounds» — CC0): یخ‌زن/تسلا/موشک/شعله + مین/تیغ
+const FX_SFX := {
+        "frostShot": ["res://assets/audio/fx/fx_frost_shot.ogg", "res://assets/audio/fx/fx_frost_shot_b.ogg"],   # برجک یخ‌زن — شات انرژی الکترونیکی
+        "zap": ["res://assets/audio/fx/fx_tesla_zap.ogg", "res://assets/audio/fx/fx_tesla_zap_b.ogg"],           # برجک تسلا — آذرخش
+        "missileShot": ["res://assets/audio/fx/fx_missile_shot.ogg"],                                            # برجک موشک — پرتاب
+        "missileBoom": ["res://assets/audio/fx/fx_missile_boom.ogg"],                                            # انفجار موشک
+        "flameShot": ["res://assets/audio/fx/fx_flame_shot.ogg"],                                                # برجک شعله‌افکن
+        "mineBoom": ["res://assets/audio/fx/fx_mine_boom.ogg"],                                                  # مین — انفجار بم
+        "bladeHit": ["res://assets/audio/fx/fx_blade_hit.ogg"],                                                  # تیغ خاردار — اصابت فلزی
 }
 # گین پخش هر جلوه — قانون: صدای آرشان همیشه ضعیف‌تر از آرش (دستور دائمی کاربر)
+# v0.3.4 — متعادل‌سازی: برجک‌های پس‌زمینه‌ای ≤ ۰٫۸؛ انفجار بم مین کمی بلندتر برای بازخورد
 const GUN_GAIN := {
         "shootP": 1.0, "shootS": 1.0, "shootM": 0.9,
         "shootA": 0.7,            # آرشان — همیشه کم‌صداتر از آرش
         "turShot": 0.75,          # برجک پس‌زمینه‌ای — نباید از سلاح بازیکن بلندتر باشد
-        "sniperShot": 1.0,
+        "sniperShot": 0.95,
+        "frostShot": 0.8, "zap": 0.75, "missileShot": 0.85,
+        "missileBoom": 0.9, "flameShot": 0.6,
+        "mineBoom": 1.0, "bladeHit": 0.7,
 }
 var _file_sfx_cache := {}            # مسیر فایل → AudioStream (کش مشترک)
 
-## رندر/کش هر جلوه — اولویت: فایل واقعی تفنگ (GUN_SFX)؛ نبود → رندر برنامه‌ای (AudioStreamWAV)
+## رندر/کش هر جلوه — اولویت: فایل واقعی (GUN_SFX/FX_SFX — واریانت تصادفی)؛ نبود → رندر برنامه‌ای (AudioStreamWAV)
 func _sfx(name: String) -> AudioStream:
         if _sfx_cache.has(name):
                 return _sfx_cache[name]
+        var table: Array = []
         if GUN_SFX.has(name):
-                var xp: String = GUN_SFX[name]
-                if _file_sfx_cache.has(xp):
-                        return _file_sfx_cache[xp]
-                if ResourceLoader.exists(xp) or FileAccess.file_exists(xp):
+                table = GUN_SFX[name]
+        elif FX_SFX.has(name):
+                table = FX_SFX[name]
+        if not table.is_empty():
+                # واریانت‌های موجود — انتخاب تصادفی (تنوع کنترل‌شده)
+                var avail: Array = []
+                for xp0 in table:
+                        if ResourceLoader.exists(xp0) or FileAccess.file_exists(xp0):
+                                avail.append(xp0)
+                if not avail.is_empty():
+                        var xp: String = avail[randi() % avail.size()]
+                        if _file_sfx_cache.has(xp):
+                                _sfx_cache[name] = _file_sfx_cache[xp]
+                                return _sfx_cache[name]
                         var xs: AudioStream = load(xp)
                         if xs != null:
                                 _file_sfx_cache[xp] = xs
+                                _sfx_cache[name] = xs
                                 return xs
                         push_warning("[AudioSys] فایل شلیک باز نشد — رندر برنامه‌ای: " + xp)
         var layers: Array = []
@@ -490,6 +519,8 @@ func missile_boom() -> void: gated("missileBoom", 90)
 func flame_shot() -> void: gated("flameShot", 70)
 func place_t() -> void: play("placeT")
 func peddler() -> void: play("peddler")
+func mine_boom() -> void: play("mineBoom")       # v0.3.4 — مین
+func blade_hit() -> void: gated("bladeHit", 120)  # v0.3.4 — تیغ خاردار
 
 ## کمبو صعودی — SFX.combo(n) مرجع: f = 420 × ۱٫۱۴^min(n,18)
 func combo(n: int) -> void:

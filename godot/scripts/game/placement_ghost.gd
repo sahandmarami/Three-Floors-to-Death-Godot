@@ -27,10 +27,14 @@ func _draw() -> void:
         if world == null or world.placing.is_empty():
                 return
         var kind := str(world.placing.get("type", ""))
-        if kind == "" or not TFTD.TURRETS.has(kind):
+        var is_trap := kind == "mine" or kind == "blade"
+        if kind == "" or (not is_trap and not TFTD.TURRETS.has(kind)):
                 return
         var p: Vector2 = world.placing.get("pos", Vector2(TFTD.TOWER_X, TFTD.GROUND_Y))
         var valid := bool(world.placing.get("valid", false))
+        if is_trap:
+                _draw_trap(p, valid, kind)
+                return
         # v0.3.1 بخش ۱۷.۲ — نوار مجاز = فقط جدول کنار خیابان (نه وسط جاده)
         var y0 := TFTD.GROUND_Y + float(TFTD.BALANCE.placement_y_min)
         var y1 := TFTD.GROUND_Y + float(TFTD.BALANCE.placement_y_max)
@@ -89,6 +93,69 @@ func _draw() -> void:
                 draw_texture(tex, Vector2(float(off.x) - 320.0, float(off.y) - 320.0), col)
                 draw_set_transform_matrix(Transform2D())
         # نشانگر تماس پایه — دایرهٔ کوچک روی زمین
+        var mc := Color(0.55, 1.0, 0.62, 0.9) if valid else Color(1.0, 0.4, 0.35, 0.9)
+        draw_arc(p, 7.0, 0, TAU, 24, mc, 2.0, true)
+        draw_circle(p, 2.4, mc)
+
+## v0.3.4 §5 — پیش‌نمایش مین/تیغ: نوار مجاز = جاده + جدول؛ شبح برداری هم‌سبک PlacedTrap
+func _draw_trap(p: Vector2, valid: bool, kind: String) -> void:
+        var y0 := TFTD.GROUND_Y - 34.0
+        var y1 := TFTD.GROUND_Y + float(TFTD.BALANCE.placement_y_max)
+        # نوار مجاز تله (روی مسیر زامبی‌ها)
+        draw_rect(Rect2(26.0, y0, TFTD.WORLD_W - 52.0, y1 - y0),
+                Color(0.42, 0.85, 0.5, 0.12) if kind == "blade" else Color(0.95, 0.62, 0.3, 0.12))
+        draw_line(Vector2(26.0, y0), Vector2(TFTD.WORLD_W - 26.0, y0),
+                Color(0.42, 0.85, 0.5, 0.45) if kind == "blade" else Color(0.95, 0.62, 0.3, 0.45), 1.8, true)
+        draw_line(Vector2(26.0, y1), Vector2(TFTD.WORLD_W - 26.0, y1),
+                Color(0.42, 0.85, 0.5, 0.3) if kind == "blade" else Color(0.95, 0.62, 0.3, 0.3), 1.2, true)
+        # غیرمجاز: پایهٔ برج (پناهگاه) + نزدیکی تله‌ها/برجک‌ها
+        draw_rect(Rect2(TFTD.TOWER_X - 96.0, y0, 192.0, y1 - y0), Color(0.9, 0.3, 0.25, 0.16))
+        for tr in world.traps:
+                if is_instance_valid(tr):
+                        draw_line(Vector2(tr.position.x - 30.0, y0), Vector2(tr.position.x - 30.0, y1),
+                                Color(0.9, 0.3, 0.25, 0.28), 2.0, true)
+                        draw_line(Vector2(tr.position.x + 30.0, y0), Vector2(tr.position.x + 30.0, y1),
+                                Color(0.9, 0.3, 0.25, 0.28), 2.0, true)
+        for t in world.turrets:
+                if is_instance_valid(t):
+                        draw_line(Vector2(t.position.x - 34.0, y0), Vector2(t.position.x - 34.0, y1),
+                                Color(0.9, 0.3, 0.25, 0.28), 2.0, true)
+                        draw_line(Vector2(t.position.x + 34.0, y0), Vector2(t.position.x + 34.0, y1),
+                                Color(0.9, 0.3, 0.25, 0.28), 2.0, true)
+        # شبح — همان رسم برداری PlacedTrap (شفاف‌تر) در دو رنگ مجاز/غیرمجاز
+        var col := Color(0.62, 1.0, 0.68, 0.85) if valid else Color(1.0, 0.45, 0.4, 0.85)
+        if reject_flash > 0.0:
+                col = Color(1.0, 0.22, 0.18, 0.9)
+        draw_set_transform_matrix(Gfx.mtx(Vector2(p.x, p.y), 0, 1.0, 1.0))
+        if kind == "mine":
+                Gfx.ellipse_fill(self, 0, 0, 11.0, 4.6, Color(col.r, col.g, col.b, 0.35))
+                draw_arc(Vector2(0, 0), 10.0, 0, TAU, 20, col, 1.6, true)
+                draw_circle(Vector2(0, -5), 2.6, col)
+                draw_circle(Vector2(0, -5), 5.4, Color(col.r, col.g, col.b, 0.18))
+        else:
+                var hw := float(TFTD.BALANCE.blade_half_w)
+                draw_line(Vector2(-hw - 4, 1), Vector2(hw + 4, 1), col, 1.4, true)
+                for k in range(6):
+                        var xk := -hw + float(k) * (2.0 * hw / 5.0)
+                        draw_line(Vector2(xk - 3.5, 0), Vector2(xk + 3.5, 0), Color(col.r, col.g, col.b, 0.7), 2.4, true)
+                        draw_line(Vector2(xk - 1.5, -1), Vector2(xk + 2.0, -8.0 - 2.0 * float(k % 2)), col, 2.0, true)
+        draw_set_transform_matrix(Transform2D())
+        # حلقهٔ برد اثر (مین) / پهنای اثر (تیغ)
+        if kind == "mine":
+                draw_arc(Vector2(p.x, p.y), float(TFTD.BALANCE.mine_radius), 0, TAU, 60,
+                        Color(0.95, 0.62, 0.3, 0.2), 1.6, true)
+        else:
+                draw_line(Vector2(p.x - float(TFTD.BALANCE.blade_half_w), p.y - 12), Vector2(p.x - float(TFTD.BALANCE.blade_half_w), p.y + 8),
+                        Color(0.55, 0.75, 1.0, 0.3), 1.4, true)
+                draw_line(Vector2(p.x + float(TFTD.BALANCE.blade_half_w), p.y - 12), Vector2(p.x + float(TFTD.BALANCE.blade_half_w), p.y + 8),
+                        Color(0.55, 0.75, 1.0, 0.3), 1.4, true)
+        # دیسک انتخاب + نشانگر پایه
+        var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() / 1000.0 * 4.0)
+        var dc := Color(0.45, 0.95, 0.55, 0.40 * pulse) if valid else Color(0.95, 0.35, 0.3, 0.40 * pulse)
+        if reject_flash > 0.0:
+                dc = Color(1.0, 0.22, 0.18, 0.75 * reject_flash)
+        var dr := 26.0 + (10.0 * reject_flash if reject_flash > 0.0 else 0.0)
+        Gfx.ellipse_fill(self, p.x, p.y, dr, dr * 0.34, dc)
         var mc := Color(0.55, 1.0, 0.62, 0.9) if valid else Color(1.0, 0.4, 0.35, 0.9)
         draw_arc(p, 7.0, 0, TAU, 24, mc, 2.0, true)
         draw_circle(p, 2.4, mc)

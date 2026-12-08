@@ -135,9 +135,21 @@ func after_wave(w: int) -> void:
         var on_done := Callable()
         if w == 3 and str(world.economy.d1_choice) == "":
                 on_done = _show_decision_d1
-        get_tree().create_timer(1.2, false).timeout.connect(func() -> void:
-                if is_instance_valid(self) and world != null and world.mode == "day" \
-                                and not world.paused and not _decision_open:
+        # v0.3.4 §10 — کارت تصمیم/دیالوگ هرگز گم نمی‌شود: اگر در لحظهٔ تایمر
+        # مودال دیگری (فروشنده/رادیو/مکث) باز باشد، به‌جای حذف، بازهٔ بررسی تکرار می‌شود
+        _schedule_after_wave(ids, on_done, 1.2)
+
+func _schedule_after_wave(ids: Array, on_done: Callable, delay: float) -> void:
+        get_tree().create_timer(delay, false).timeout.connect(func() -> void:
+                if not is_instance_valid(self) or world == null:
+                        return
+                var blocked: bool = world.mode != "day" or world.paused or _decision_open
+                if not blocked and world.events != null:
+                        blocked = not world.events.is_idle()
+                if blocked:
+                        # صبر: دوباره بررسی کن (هر ۲ ثانیه) — هیچ رویداد داستانی از بین نمی‌رود
+                        _schedule_after_wave(ids, on_done, 2.0)
+                else:
                         play(ids, on_done))
 
 ## تصمیم D1_N03 مرجع — «آنتنِ برج هارمونیکِ عجیب می‌دهد. امشب چه کنیم؟»
@@ -206,11 +218,16 @@ func _choose_d1(key: String, root: Control) -> void:
         world.economy.d1_choice = key
         world.economy.save_game()
         decision_chosen.emit("D1_N03", key)
-        # v0.2.7 بخش ۱۰ — آزادسازی وضعیت مودال؛ دنیا از همان وضعیت ادامه می‌دهد
+        # v0.3.2 بخش ۱۰ — آزادسازی وضعیت مودال؛ دنیا از همان وضعیت ادامه می‌دهد
         if world.events.is_owner("decision"):
                 world.events.release("decision")
         world.paused = false
         if key == "probe":
-                play(["CH1_N03_DEC_PROBE_01"])
+                # v0.3.4 §10 — «بررسی همان امشب» حالا اثر واقعی دارد: رادیو همان شبِ موج ۴
+                # حین گیم‌پلی هم باز است (دکمهٔ رادیو) — بازیکن می‌تواند همان شب کوک کند؛
+                # اگر انتخاب «فردا» باشد، رادیو صبحِ بعدِ موج ۴ همان‌طور که قبل بود باز می‌شود
+                play(["CH1_N03_DEC_PROBE_01"], func() -> void:
+                        world.hud.announce("بی‌سیم روی بام روشن شد", "همین امشب می‌توانی کوک کنی — آیکون رادیو بالای صفحه"))
         else:
-                play(["CH1_N03_DEC_REST_01"])
+                play(["CH1_N03_DEC_REST_01"], func() -> void:
+                        world.hud.announce("بررسی به فردا موکول شد", "از روزِ بعدِ شب چهار، آیکون رادیو فعال است"))

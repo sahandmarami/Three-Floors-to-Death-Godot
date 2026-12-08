@@ -28,11 +28,15 @@ enum St { IDLE, RADIO_ACTIVE, MERCHANT_ACTIVE, DIALOGUE_ACTIVE, CUTSCENE_ACTIVE,
 ## v0.2.7 بخش ۱۰ — نقشهٔ مودال‌ها: true = زیرنویس/دیالوگ هم مخفی و منجمد
 ## (پنجرهٔ توضیحات، رادیو، کارت تصمیم، منوی توقف). پنجرهٔ دستفروش مستقیماً
 ## با ModalGate و با اجازهٔ فعالیت دیالوگ خودش مودال می‌شود.
+## v0.3.4 §11 — فروشگاه/کوله هم مودال واقعی شدند (دستور: «هنگام باز بودن پنل
+## Modal، بازی پشت آن متوقف شود») — زامبی/شلیک/حرکت پشت پنل ادامه نمی‌یابد
 const MODAL_FREEZE := {
         St.PAUSED: true,
         St.RADIO_ACTIVE: true,
         St.INFO_WINDOW: true,
         St.DECISION_ACTIVE: true,
+        St.SHOP_OPEN: true,
+        St.INVENTORY_OPEN: true,
 }
 
 const RETRY_INTERVAL := 0.5          # دورهٔ بررسی صف به‌تعویق‌افتاده‌ها
