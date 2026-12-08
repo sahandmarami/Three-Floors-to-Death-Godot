@@ -3,9 +3,13 @@ extends Node
 ## موتور صوتی فاز ۰٫۲٫۲ — بازسازی وفادار Snd + SFX + MUSIC + VOICE نسخهٔ HTML (v43).
 ## همهٔ جلوه‌ها و قطعه‌ها «رویه‌ای» همان‌طور که مرجع در مرورگر می‌سازد؛ اینجا در حافظه
 ## رندر می‌شوند (AudioStreamWAV). v0.3.0 — بند ۱۷ دستور فصل ۱: صداهای واقعیِ قابل
-## تفکیک از دو ویدیوی ضبط‌شدهٔ اجرای بازی استخراج و در assets/audio/extracted/
-## ذخیره شدند (شلیک کلت/شاتگان) و در همین تابع با اولویت پخش می‌شوند؛ اگر فایل
-## استخراجی نبود یا باز نشد، رندر برنامه‌ایِ همان جلوه خودکار جایگزین می‌شود.
+## تفکیک از دو ویدیوی ضبط‌شدهٔ اجرای بازی استخراج شده بودند؛ v0.3.3 — به فرمان کاربر
+## («از یه جا چند تا صدای جذاب شلیک متفاوت بگرد و برای هر تفنگ صداگذاری کن»)
+## صدای شلیک «هر تفنگ» جدا و واقعی شد: کتابخانهٔ CC0 «The Free Firearm Sound Library»
+## (Prepared SFX Library — Ben Jaszczak و همکاران؛ CC0 بدون نیاز به ارجاع) — برش و
+## نرمال‌سازی با اسکریپت پروژه؛ فایل‌های قبلیِ حاصل از ویدیوی اجرا حذف شدند تا هیچ
+## صدای شلیکِ مشتق از ضبط ویدیو باقی نماند. هر کلید در GUN_SFX نبود/باز نشد →
+## رندر برنامه‌ایِ همان جلوه خودکار جایگزین می‌شود (بدون سکوت).
 ## صداهای غیرقابل تفکیک از موسیقی پس‌زمینه (برخورد/مرگ/سکه/...) رندر برنامه‌ای قبلی‌اند
 ## و در گزارش نسخه مستند شده‌اند؛ هیچ موسیقی/افکت تازه‌ای بدون اجازهٔ کاربر ساخته نشده.
 ## گفتار: کلیپ‌های اصلی MP3 پروژه (VOICES23 مرجع) + بلیپ جایگزین شخصیت‌محور.
@@ -253,28 +257,40 @@ static func _mix(layers: Array) -> PackedFloat32Array:
         return out
 
 # ============================================================ SFX کتابخانه
-# v0.3.0 — صداهای استخراج‌شده از ویدیوهای ضبط‌شدهٔ کاربر (فقط قابل‌تفکیک‌ها؛ بند ۱۷):
-# کلید = نام جلوه، مقدار = مسیر فایل OGG داخل پروژه. غیبت فایل → رندر برنامه‌ای.
-const EXTRACTED_SFX := {
-        "shootP": "res://assets/audio/extracted/pistol.ogg",     # ویدیوی اجرای مرجع — شلیک کلت
-        "shootS": "res://assets/audio/extracted/shotgun.ogg",    # ویدیوی اجرای مرجع — شلیک شاتگان
+# v0.3.3 — صدای شلیک واقعی و «متفاوت» برای هر تفنگ (CC0 — Prepared SFX Library):
+# هر تفنگ سلاح/کالیبر خودش را دارد؛ کلید = نام جلوه، مقدار = مسیر OGG داخل پروژه.
+# غیبت فایل یا خطای بازکردن → رندر برنامه‌ای همان جلوه (بدون سکوت).
+const GUN_SFX := {
+        "shootP": "res://assets/audio/guns/gun_pistol.ogg",      # کلت آرش — M1911 .45
+        "shootS": "res://assets/audio/guns/gun_shotgun.ogg",     # شاتگان آرش — Winchester Model 12 پمپی
+        "shootM": "res://assets/audio/guns/gun_mg.ogg",          # مسلسل آرش — AK-47 (تک‌گلوله × rate خودکار)
+        "shootA": "res://assets/audio/guns/gun_arshan.ogg",      # اهرمی آرشان — S&W 642 .38 (سبک‌تر از کلت آرش)
+        "turShot": "res://assets/audio/guns/gun_gatling.ogg",    # برجک مسلسل — PPSh-41
+        "sniperShot": "res://assets/audio/guns/gun_sniper.ogg",  # برجک تک‌تیرانداز — Mosin Nagant + اکو
 }
-var _extracted_cache := {}           # نام جلوه → AudioStreamOggVorbis
+# گین پخش هر جلوه — قانون: صدای آرشان همیشه ضعیف‌تر از آرش (دستور دائمی کاربر)
+const GUN_GAIN := {
+        "shootP": 1.0, "shootS": 1.0, "shootM": 0.9,
+        "shootA": 0.7,            # آرشان — همیشه کم‌صداتر از آرش
+        "turShot": 0.75,          # برجک پس‌زمینه‌ای — نباید از سلاح بازیکن بلندتر باشد
+        "sniperShot": 1.0,
+}
+var _file_sfx_cache := {}            # مسیر فایل → AudioStream (کش مشترک)
 
-## رندر/کش هر جلوه — اولویت: فایل استخراجی کاربر؛ نبود → رندر برنامه‌ای (AudioStreamWAV)
+## رندر/کش هر جلوه — اولویت: فایل واقعی تفنگ (GUN_SFX)؛ نبود → رندر برنامه‌ای (AudioStreamWAV)
 func _sfx(name: String) -> AudioStream:
         if _sfx_cache.has(name):
                 return _sfx_cache[name]
-        if EXTRACTED_SFX.has(name):
-                var xp: String = EXTRACTED_SFX[name]
-                if _extracted_cache.has(xp):
-                        return _extracted_cache[xp]
+        if GUN_SFX.has(name):
+                var xp: String = GUN_SFX[name]
+                if _file_sfx_cache.has(xp):
+                        return _file_sfx_cache[xp]
                 if ResourceLoader.exists(xp) or FileAccess.file_exists(xp):
                         var xs: AudioStream = load(xp)
                         if xs != null:
-                                _extracted_cache[xp] = xs
+                                _file_sfx_cache[xp] = xs
                                 return xs
-                        push_warning("[AudioSys] فایل استخراجی باز نشد — رندر برنامه‌ای: " + xp)
+                        push_warning("[AudioSys] فایل شلیک باز نشد — رندر برنامه‌ای: " + xp)
         var layers: Array = []
         match name:
                 "click":
@@ -413,10 +429,11 @@ func _sfx(name: String) -> AudioStream:
         _sfx_cache[name] = w
         return w
 
-## پخش یک جلوه از استخر (۶ صدا هم‌زمان کافی است)
+## پخش یک جلوه از استخر (۱۰ صدا هم‌زمان) — گین تفنگ‌محور × ولوم صدازننده
 func play(name: String, vol := 1.0) -> void:
         if _pool.is_empty():
                 return
+        vol *= float(GUN_GAIN.get(name, 1.0))
         for p in _pool:
                 if not p.playing:
                         p.stream = _sfx(name)
@@ -443,6 +460,7 @@ func click() -> void: play("click")
 func shoot_pistol() -> void: play("shootP")
 func shoot_shotgun() -> void: play("shootS")
 func shoot_mg() -> void: play("shootM")
+func shoot_arshan() -> void: play("shootA")   # v0.3.3 — صدای اختصاصی اهرمی آرشان
 func hit() -> void: gated("hit", 60)
 func crit() -> void: gated("crit", 60)
 func death() -> void: gated("death", 70)

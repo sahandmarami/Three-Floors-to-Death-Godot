@@ -869,11 +869,23 @@ func _v032_checks() -> void:
                         t3.queue_free()
         world.turrets = []
 
-        # ---------- بخش ۱ (پایانی): صدای شلیک اختصاصی ارشان ----------
-        check("v032 no dedicated arshan gunshot bound (muted until file)",
-                not world.audio.EXTRACTED_SFX.has("arshanShot")
-                and not world.audio.EXTRACTED_SFX.has("shootA"),
-                "فایل اختصاصی تحویل نشده — بی‌صدا طبق دستور")
+        # ---------- بخش ۱ (پایانی): صدای شلیک اختصاصی هر تفنگ — v0.3.3 ----------
+        # هر تفنگ فایل OGG اختصاصی دارد؛ آرشان گین ۰٫۷ (همیشه کم‌صداتر از آرش)
+        var gun_ok := true
+        for gkey in ["shootP", "shootS", "shootM", "shootA", "turShot", "sniperShot"]:
+                if not world.audio.GUN_SFX.has(gkey):
+                        gun_ok = false
+                var gpath: String = world.audio.GUN_SFX.get(gkey, "")
+                if gpath == "" or not FileAccess.file_exists(gpath.replace("res://", "./")):
+                        gun_ok = false
+                var gstream: AudioStream = world.audio._sfx(gkey)
+                if gstream == null or gstream is AudioStreamWAV:   # فایل نبود → رندر برنامه‌ای (نباید رخ دهد)
+                        gun_ok = false
+        check("v033 every gun has its own real OGG (6 guns)", gun_ok, "پروندهٔ هر تفنگ بارگذاری شد")
+        check("v033 arshan gain < arash gain (rule ③)", float(world.audio.GUN_GAIN.get("shootA", 1.0))
+                < float(world.audio.GUN_GAIN.get("shootP", 1.0)), "0.7 < 1.0")
+        check("v033 no video-derived shot files left", not FileAccess.file_exists("res://assets/audio/extracted/pistol.ogg")
+                and not FileAccess.file_exists("res://assets/audio/extracted/shotgun.ogg"), "extracted/ حذف شد")
 
 # ---------- کمکی‌های تست ----------
 func economy_hp_after(w: World) -> float:
