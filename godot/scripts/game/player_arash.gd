@@ -35,7 +35,15 @@ var walk_t := 0.0
 var idle_t := 0.0
 var dayness := 0.0
 var anim_time := 0.0
-var face_dir := 1                       # جهت نگاه — حرکت/شلیک/حفظ در سکون
+# ---- v0.3.2 بخش ۳ — متغیر واحدِ جهت شخصیت (facing_direction) ----
+# همهٔ سیستم‌ها فقط از همین می‌خوانند: فلیپ اسپرایت، جهت حرکت، موقعیت دهانه،
+# جهت اولیهٔ گلوله، مسیر گلوله و افکت شلیک. رهاکردن جوی‌استیک = حفظ آخرین جهت.
+var facing_direction := 1
+var face_dir: int:                # سازگاری با کدها/تست‌های قبلی — همان متغیر واحد
+        get:
+                return facing_direction
+        set(v):
+                facing_direction = v
 # ---- v0.3.1 بخش ۴ — آسیب‌پذیری آرش: فلش ضربه + نوار سلامتی بالای سر ----
 var hit_flash := 0.0                    # فلش قرمز پس از گاز زامبی
 var iframe := 0.0                       # محافظت فعلی (از World همگام می‌شود — چشمکشیدن)
@@ -51,6 +59,8 @@ var shot_side := 1                      # جهت بدن هنگام شلیک = س
 # ---- v0.3.0 — وضعیت مکانی (توسط World مدیریت می‌شود) ----
 var on_roof := false                    # روی بام (پس از پله‌ها)
 var control_lock := false               # حین پله‌ها: ورودی حرکت/شلیک قفل
+# ---- v0.3.2 بخش ۷ — حالت ازپاافتادگی (سلامتی آرش مستقل از ساختمان) ----
+var downed := false                     # آرش روی زمین — ورودی قفل، دفاع ادامه دارد
 
 func _ready() -> void:
         # ---- Walk (۶ فریم کاربر) ----
@@ -109,6 +119,7 @@ func _set_body_flip(side: int) -> void:
         sprite.scale.y = TFTD.ARASH_SCALE
 
 ## شروع انیمیشن شلیک برای سلاح فعلی — از فریم شعلهٔ دهانه؛ side = سمت هدف
+## v0.3.2 بخش ۳ — جهت بدنِ حین شلیک = جهت گلوله = همان facing_direction واحد
 func play_shot(wid: String, side: int) -> void:
         if not shot_frames.has(wid):
                 return
@@ -118,6 +129,7 @@ func play_shot(wid: String, side: int) -> void:
         shot_fps = float(sd.fps)
         shot_t = 0.0
         shot_side = 1 if side >= 0 else -1
+        facing_direction = shot_side    # بعد از پایان شلیک هم به همان سمت نگاه می‌ماند
         shot_active = true
 
 ## دهانهٔ گلوله در مختصات جهانی — انتهای واقعی لوله در پوز شلیک (هم‌زمان با انیمیشن)
@@ -133,6 +145,25 @@ func tick(dt: float, move: float) -> void:
         anim_time += dt
         # v0.3.1 — محو فلش ضربه + بازگشت رنگ بدن (بدون گرفتن کنترل از بازیکن)
         hit_flash = maxf(0.0, hit_flash - dt * 3.4)
+        # ---- v0.3.2 بخش ۷ — حالت ازپاافتادگی: بدن افتاده روی زمین، بدون کنترل ----
+        if downed:
+                hit_flash = 0.0
+                moving = false
+                shot_active = false
+                walk_t = 0.0
+                idle_t = 0.0
+                if idle_frames.has(weapon_id):
+                        sprite.texture = idle_frames[weapon_id][0]
+                        sprite.offset = TFTD.ARASH_IDLE_SETS[weapon_id].off
+                elif frames.size() > 0:
+                        sprite.texture = frames[0]
+                        sprite.offset = TFTD.ARASH_WALK_OFF
+                # افتادن به پهلو در جهت آخرین نگاه — حول لنگر کف پا (بدون دارایی جدید)
+                sprite.rotation_degrees = -90.0 * float(facing_direction)
+                _set_body_flip(facing_direction)
+                modulate = Color(1.0, 0.58, 0.56, modulate.a)
+                return
+        sprite.rotation_degrees = 0.0
         if hit_flash > 0.0:
                 modulate = Color(1.0, 0.42, 0.4, modulate.a)
         else:
@@ -160,18 +191,18 @@ func tick(dt: float, move: float) -> void:
                         sprite.texture = frames[int(walk_t) % frames.size()]
                 sprite.offset = TFTD.ARASH_WALK_OFF
                 if move > 0.0:
-                        face_dir = 1
+                        facing_direction = 1
                 elif move < 0.0:
-                        face_dir = -1
-                _set_body_flip(face_dir)
+                        facing_direction = -1
+                _set_body_flip(facing_direction)
         else:
                 # ---- IDLE مسلحِ همان سلاح (اسلحه داخل خود اسپرایت — بدون لایهٔ اضافه) ----
                 walk_t = 0.0
                 if move > 0.0:
-                        face_dir = 1
+                        facing_direction = 1
                 elif move < 0.0:
-                        face_dir = -1
-                _set_body_flip(face_dir)
+                        facing_direction = -1
+                _set_body_flip(facing_direction)
                 if idle_frames.has(weapon_id):
                         var iset: Dictionary = TFTD.ARASH_IDLE_SETS[weapon_id]
                         var iarr: Array = idle_frames[weapon_id]
@@ -186,7 +217,18 @@ func tick(dt: float, move: float) -> void:
 func _draw() -> void:
         # سایهٔ زیر پا — هم‌مقیاس با بدن (لنگر = کف پا روی سطح)
         var k := TFTD.GUN_K
-        Gfx.ellipse_fill(self, 0, 1, 11 * k, 3 * k, Color(0, 0, 0, 0.3))
+        # ---- v0.3.2 بخش ۷ — حین ازپاافتادگی: سایهٔ پهنِ بدن افتاده + حلقهٔ احیا ----
+        if downed:
+                Gfx.ellipse_fill(self, 0, 2, 26 * k, 6 * k, Color(0, 0, 0, 0.35))
+                var pulse := 0.45 + 0.3 * sin(anim_time * 6.0)
+                Gfx.ellipse_stroke(self, 0, 2, 30 * k, 9 * k, Color(1.0, 0.5, 0.45, pulse), 2.2)
+                # نوار سلامتی آرش بالای سر (صفر — فقط چشمک هشدار احیا)
+                if player_hp <= 0.01:
+                        var bw := 34.0
+                        var by := -82.0
+                        Gfx.rr_fill(self, -bw / 2 - 1.5, by - 1.5, bw + 3, 7, 3, Color(0, 0, 0, 0.55))
+                        Gfx.rr_fill(self, -bw / 2, by, 2.0, 4.2, 2, Color(0.878, 0.294, 0.227))
+                return
         # حلقهٔ شلیک سریع (خط ۴۲۴۴)
         if rapid_left > 0:
                 var a := 0.4 + 0.3 * sin(anim_time * 10)

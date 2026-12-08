@@ -15,10 +15,13 @@ signal move_vec_changed(v: float)
 
 const BASE_R := 62.0                 # شعاع پایه (فضای UI)
 const KNOB_R := 26.0
-const DEADZONE := 0.14               # کف مرده — ضد لرزش خروجی
-# ناحیهٔ لمس بزرگ‌تر از پایه است تا شروع حرکت از هر نقطهٔ ناحیه راحت باشد
-const AREA_W := 300.0
-const AREA_H := 220.0
+const DEADZONE := 0.12               # v0.3.2 بخش ۳ — کف مردهٔ ملایم‌تر (حرکت چپ/راست راحت‌تر)
+# v0.3.2 بخش ۳ — ناحیهٔ لمس بزرگ‌تر از قبل؛ جای طبیعی شست: پایین-چپ، بالای ناحیهٔ زیرنویس
+const AREA_W := 340.0
+const AREA_H := 260.0
+# حساسیت افقی — v0.3.2 بخش ۳: حتی با زاویهٔ ~۴۵ درجه هم قدرت کامل چپ/راست؛
+# هر دو سمت دقیقاً یک‌فرمول‌اند (تقارن کامل — بدون بایاس جهت)
+const H_SENS := 0.74
 
 var _touch_idx := -1                 # ایندکس لمسی فعال (−۱ = هیچ)
 var _mouse_active := false           # جلسهٔ ماوس دسکتاپ
@@ -33,12 +36,13 @@ func _init() -> void:
         mouse_filter = Control.MOUSE_FILTER_STOP
 
 func _ready() -> void:
-        # چسبیده به پایین-چپ، بالای ناحیهٔ زیرنویس
+        # چسبیده به پایین-چپ — v0.3.2 بخش ۳: کمی پایین‌تر (جای طبیعی شست) ولی
+        # نه روی دکمه‌ها/نوار بالایی و نه زیر ناحیهٔ زیرنویس دیالوگ‌ها
         set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
         grow_vertical = Control.GROW_DIRECTION_BEGIN
         grow_horizontal = Control.GROW_DIRECTION_END
-        offset_left = 6.0
-        offset_bottom = -74.0
+        offset_left = 4.0
+        offset_bottom = -62.0
 
 func _gui_input(ev: InputEvent) -> void:
         if ev is InputEventScreenTouch:
@@ -82,7 +86,10 @@ func _update_drag(pos: Vector2) -> void:
                 # v0.3.1 بخش ۳ — نقشه‌برداری نرم: صفرِ دقیق روی لبهٔ کف مرده و یکِ کامل
                 # روی لبهٔ پایه؛ دیگر پرش سرعت هنگام عبور از کف مرده وجود ندارد
                 var mag := (len_ / BASE_R - DEADZONE) / (1.0 - DEADZONE)
-                v = signf(d.x) * minf(1.0, mag) * absf(d.x / maxf(0.001, len_))
+                # v0.3.2 بخش ۳ — مؤلفهٔ افقی با حساسیت H_SENS: کشیدن مورب هم قدرت
+                # چپ/راست می‌دهد (عدد بزرگ‌تر از len_) — چپ و راست متقارن و بی‌تلاش
+                var hx := absf(d.x) / maxf(H_SENS * len_, 0.001)
+                v = signf(d.x) * minf(1.0, mag) * minf(1.0, hx)
         move_vec_changed.emit(v)
         queue_redraw()
 

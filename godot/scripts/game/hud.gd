@@ -40,6 +40,11 @@ var wave_label: Label
 var coins_label: Label
 var hp_fill: ColorRect
 var hp_text: Label
+var php_fill: ColorRect            # v0.3.2 بخش ۷ — نوار سلامتی آرش در نوار بالا (مستقل از برج)
+var php_text: Label
+var down_card: PanelContainer      # v0.3.2 بخش ۷ — بنر ازپاافتادگی + شمارش معکوس احیا
+var down_sub: Label
+var over_title: Label              # عنوان صفحهٔ باخت — دو نوع شکست جدا (بخش ۷)
 var ann_big: Label
 var ann_sub: Label
 var continue_btn: TextureButton        # v0.2.4 — دکمهٔ تصویری شیت (TexBtn)
@@ -69,6 +74,7 @@ var win_stat_lbls: Array = []
 var backpack_btn: UiKit.TexBtn        # v0.2.4 — آیکون کوله از شیت
 var shop_top_btn: UiKit.TexBtn          # v0.2.4 — دکمهٔ فروشگاه نوار بالا (سبد خرید)
 var pause_tex_btn: UiKit.TexBtn         # v0.2.4 — توقف/ادامه با آیکون شیت
+var fire_glyph: UiKit.Glyph             # v0.3.2 بخش ۴ — آیکون نشانه‌گیر دکمهٔ دایره‌ای شلیک
 var radio_btn: Button
 
 var _ann_card: PanelContainer
@@ -244,6 +250,39 @@ func _build() -> void:
         wave_pill.add_child(wave_box)
         right_group.add_child(wave_pill)
 
+        # v0.3.2 بخش ۷ — قرص سلامتی آرش (نماد «شخص» + آبی) — کاملاً متمایز از قلبِ برج
+        # تا بازیکن سلامتی خودش را با استحکام ساختمان اشتباه نگیرد
+        var php_pill := UiKit.hud_pill()
+        php_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        var php_box := HBoxContainer.new()
+        php_box.layout_direction = Control.LAYOUT_DIRECTION_RTL
+        php_box.add_theme_constant_override("separation", 7)
+        php_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        php_box.add_child(_glyph("person", 17, Color("#8fd6ff")))
+        var php_track := Panel.new()
+        var ptsb := StyleBoxFlat.new()
+        ptsb.bg_color = Color("#0c1424")
+        ptsb.border_color = Color("#2c4a6e")
+        ptsb.set_border_width_all(1)
+        ptsb.set_corner_radius_all(8)
+        php_track.add_theme_stylebox_override("panel", ptsb)
+        php_track.custom_minimum_size = Vector2(HP_BAR_W, HP_BAR_H)
+        php_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        php_fill = ColorRect.new()
+        php_fill.color = Color("#5fd0f6")
+        php_fill.set_anchors_preset(Control.PRESET_FULL_RECT)
+        php_fill.offset_left = 1
+        php_fill.offset_top = 1
+        php_fill.offset_bottom = -1
+        php_fill.offset_right = -1
+        php_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        php_track.add_child(php_fill)
+        php_box.add_child(php_track)
+        php_text = _rtl(_label("۱۰۰/۱۰۰", 12, Color("#eef2ff"), font_bold))
+        php_box.add_child(php_text)
+        php_pill.add_child(php_box)
+        right_group.add_child(php_pill)
+
         # جون برج (#healthBar داخل hud-item) — RTL: قلب راست، نوار وسط، متن چپ
         var hp_pill := UiKit.hud_pill()
         hp_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -298,8 +337,8 @@ func _build() -> void:
         right_group.add_child(info_gap)
 
         # دکمهٔ فروشگاه — v0.2.7 بند ۱۳: «گوشهٔ بالا-راست» (آخرین عضو گروه راست،
-        # نزدیک‌ترین به لبهٔ فیزیکی)؛ همان ۴۶×۴۶ و هم‌تراز بقیهٔ دکمه‌های رابط
-        shop_top_btn = UiKit.icon_tex_button("icon_cart.png", 46, "ShopTopBtn")
+        # نزدیک‌ترین به لبهٔ فیزیکی)؛ v0.3.2 بخش ۲: ۵۲×۵۲ — محدودهٔ لمس مناسب انگشت
+        shop_top_btn = UiKit.icon_tex_button("icon_cart.png", 52, "ShopTopBtn")
         shop_top_btn.tooltip_text = "فروشگاه و ساخت‌وساز (B)"
         shop_top_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         shop_top_btn.pressed.connect(func() -> void:
@@ -320,15 +359,15 @@ func _build() -> void:
         left_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
         topbar.add_child(left_group)
 
-        # دکمهٔ آیکونی کوله‌پشتی — آیکون شیت
-        backpack_btn = UiKit.icon_tex_button("icon_backpack.png", 46, "BackpackBtn")
+        # دکمهٔ آیکونی کوله‌پشتی — آیکون شیت (v0.3.2 بخش ۲: ۵۲×۵۲ لمس‌پذیر)
+        backpack_btn = UiKit.icon_tex_button("icon_backpack.png", 52, "BackpackBtn")
         backpack_btn.tooltip_text = "کوله‌پشتی"
         backpack_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         backpack_btn.pressed.connect(func() -> void: backpack_pressed.emit())
         left_group.add_child(backpack_btn)
 
-        # صدا — گلیف برداری داخل قاب هم‌سبکِ آیکون‌های شیت (هم‌اندازه و هم‌تراز بقیه)
-        mute_btn = UiKit.icon_button(46, 12, false)
+        # صدا — گلیف برداری داخل قاب هم‌سبکِ آیکون‌های شیت (۵۲×۵۲ لمس‌پذیر)
+        mute_btn = UiKit.icon_button(52, 12, false)
         mute_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         var msb := UiKit.icon_frame_style()
         mute_btn.add_theme_stylebox_override("normal", msb)
@@ -341,8 +380,8 @@ func _build() -> void:
         mute_btn.pressed.connect(_toggle_mute)
         left_group.add_child(mute_btn)
 
-        # توقف — آیکون شیت؛ هنگام توقف به آیکون «شروع» تبدیل می‌شود
-        pause_tex_btn = UiKit.icon_tex_button("icon_pause.png", 46, "PauseTopBtn")
+        # توقف — آیکون شیت؛ هنگام توقف به آیکون «شروع» تبدیل می‌شود (۵۲×۵۲ لمس‌پذیر)
+        pause_tex_btn = UiKit.icon_tex_button("icon_pause.png", 52, "PauseTopBtn")
         pause_tex_btn.tooltip_text = "توقف بازی (P)"
         pause_tex_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         pause_tex_btn.pressed.connect(func() -> void: pause_pressed.emit())
@@ -411,6 +450,42 @@ func _build() -> void:
         root.add_child(ann_card)
         _ann_card = ann_card
 
+        # ---------- v0.3.2 بخش ۷ — بنر ازپاافتادگی آرش + شمارش معکوس احیا ----------
+        # زیر کادر پیام، مرکز-بالا؛ روی شخصیت/در برج/جوی‌استیک نمی‌نشیند؛
+        # با پایان احیا یا شکست پنهان می‌شود
+        down_card = PanelContainer.new()
+        down_card.name = "PlayerDownCard"
+        var dsb := StyleBoxFlat.new()
+        dsb.bg_color = Color(0.24, 0.05, 0.05, 0.93)
+        dsb.set_corner_radius_all(14)
+        dsb.border_color = Color(0.95, 0.42, 0.36, 0.85)
+        dsb.set_border_width_all(2)
+        dsb.content_margin_left = 18
+        dsb.content_margin_right = 18
+        dsb.content_margin_top = 9
+        dsb.content_margin_bottom = 9
+        dsb.shadow_color = Color(0, 0, 0, 0.5)
+        dsb.shadow_size = 10
+        down_card.add_theme_stylebox_override("panel", dsb)
+        down_card.set_anchors_preset(Control.PRESET_CENTER_TOP)
+        down_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+        down_card.offset_top = 112
+        down_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        down_card.visible = false
+        var dv := VBoxContainer.new()
+        dv.add_theme_constant_override("separation", 2)
+        dv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        var down_big := _rtl(_label("آرش از پا افتاد!", 17, Color("#ffb3ab"), font_black))
+        down_big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        down_big.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        dv.add_child(down_big)
+        down_sub = _rtl(_label("", 12, Color("#ffe3de"), font_semi))
+        down_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        down_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        dv.add_child(down_sub)
+        down_card.add_child(dv)
+        root.add_child(down_card)
+
         # ---------- توست «ذخیره شد» (#saveToast — پایین‌راست) ----------
         toast_panel = PanelContainer.new()
         var tsb2 := StyleBoxFlat.new()
@@ -442,20 +517,51 @@ func _build() -> void:
         joystick.visible = false
         joystick.move_vec_changed.connect(func(v: float) -> void: move_vec_changed.emit(v))
 
-        # دکمهٔ شلیک پایین-راست — نگه‌داشتن = شلیک پیوسته (شلیک با لمس صحنه هم هست؛
-        # حرکت و شلیک دو ورودی کاملاً مستقل‌اند)
-        btn_fire = UiKit.sec_button("شلیک", 17, 14)
+        # ---------- v0.3.2 بخش ۴ — دکمهٔ شلیک دایره‌ای شوتر (پایین-راست) ----------
+        # دایرهٔ کامل ۱۰۸×۱۰۸ با آیکون نشانه‌گیر؛ محدودهٔ لمس بزرگ برای شست؛
+        # بازخورد تصویری فشار: پس‌زمینه روشن + آیکون سفید؛ نگه‌داشتن = شلیک پیوسته
+        # (سلاح خودکار) / تک‌شلیک (نیمه‌خودکار — منطق در world.gd)
+        btn_fire = Button.new()
         btn_fire.name = "BtnFire"
-        btn_fire.custom_minimum_size = Vector2(96, 60)
-        btn_fire.modulate.a = 0.92
+        btn_fire.text = ""
+        btn_fire.focus_mode = Control.FOCUS_NONE
+        btn_fire.custom_minimum_size = Vector2(108, 108)
+        btn_fire.modulate.a = 0.94
+        var fsb := StyleBoxFlat.new()
+        fsb.bg_color = Color(0.086, 0.129, 0.243, 0.94)
+        fsb.set_corner_radius_all(54)                      # دایرهٔ کامل
+        fsb.border_color = Color(1.0, 0.784, 0.353, 0.9)
+        fsb.set_border_width_all(3)
+        fsb.shadow_color = Color(0, 0, 0, 0.45)
+        fsb.shadow_size = 8
+        btn_fire.add_theme_stylebox_override("normal", fsb)
+        var fh := fsb.duplicate()
+        fh.bg_color = Color(0.13, 0.19, 0.36, 0.96)
+        fh.border_color = Color("#ffd873")
+        btn_fire.add_theme_stylebox_override("hover", fh)
+        var fp := fsb.duplicate()
+        fp.bg_color = Color(0.17, 0.24, 0.45, 0.98)
+        fp.border_color = Color("#fff2c8")
+        fp.set_border_width_all(4)
+        btn_fire.add_theme_stylebox_override("pressed", fp)
+        btn_fire.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+        fire_glyph = _glyph("crosshair", 48, UiKit.GOLD, 1.15)
+        fire_glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        btn_fire.add_child(UiKit.centered(fire_glyph))
         btn_fire.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
         btn_fire.grow_vertical = Control.GROW_DIRECTION_BEGIN
         btn_fire.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-        btn_fire.offset_right = -18.0
-        btn_fire.offset_bottom = -80.0
+        btn_fire.offset_right = -16.0
+        btn_fire.offset_bottom = -78.0
         btn_fire.visible = false
-        btn_fire.button_down.connect(func() -> void: fire_hold_changed.emit(true))
-        btn_fire.button_up.connect(func() -> void: fire_hold_changed.emit(false))
+        btn_fire.button_down.connect(func() -> void:
+                fire_glyph.col = Color("#ffffff")
+                fire_glyph.queue_redraw()
+                fire_hold_changed.emit(true))
+        btn_fire.button_up.connect(func() -> void:
+                fire_glyph.col = UiKit.GOLD
+                fire_glyph.queue_redraw()
+                fire_hold_changed.emit(false))
         root.add_child(btn_fire)
 
         # دکمهٔ پله‌ها — فقط وقتی آرش در زون درِ پله‌ها/دریچهٔ بام است (توسط World)
@@ -1080,6 +1186,7 @@ func _build_gameover(root: Control) -> void:
         tr.add_theme_constant_override("separation", 10)
         tr.add_child(_glyph("skull", 34, Color("#ff8d7a")))
         var h1 := _rtl(_label("باختی!", 29, UiKit.GOLD, font_black))
+        over_title = h1                      # v0.3.2 بخش ۷ — عنوان بین دو نوع شکست عوض می‌شود
         tr.add_child(h1)
         v.add_child(tr)
 
@@ -1223,6 +1330,31 @@ func update_hud(ratio: float, hp: int, max_hp: int, coins: int, wave_txt: String
         coins_label.text = Gfx.fa_num(coins)
         wave_label.text = wave_txt
 
+## v0.3.2 بخش ۷ — همگام‌سازی قرص سلامتی آرش (مستقل از جون برج)
+func update_player_hp(hp: float, mx: float) -> void:
+        if php_fill == null:
+                return
+        var r := clampf(hp / maxf(1.0, mx), 0.0, 1.0)
+        php_fill.anchor_right = r
+        php_fill.color = Color("#5fd0f6") if r > 0.5 else (Color("#f0b53a") if r > 0.25 else Color("#ef4d38"))
+        php_text.text = "%s/%s" % [Gfx.fa_num(int(ceil(hp))), Gfx.fa_num(int(mx))]
+
+## v0.3.2 بخش ۷ — بنر ازپاافتادگی: نمایش/پنهان‌سازی
+func show_player_down(on: bool, total: float) -> void:
+        if down_card == null:
+                return
+        down_card.visible = on
+        if on:
+                update_player_down(total)
+
+## v0.3.2 بخش ۷ — شمارش معکوس زندهٔ احیا (هر فریم از World)
+func update_player_down(left: float) -> void:
+        if down_sub == null or not down_card.visible:
+                return
+        var ms := maxi(0, int(round(left * 10.0)))
+        down_sub.text = "احیا با آیتم درمان از کوله • %s٫%s ثانیه" % [
+                Gfx.fa_num(ms / 10), Gfx.fa_num(ms % 10)]
+
 func coin_target() -> Vector2:
         return coins_label.get_global_rect().get_center()
 
@@ -1285,7 +1417,18 @@ func show_pause(v: bool) -> void:
 
 func show_gameover(kills: int, max_combo: int, wave: int) -> void:
         over_overlay.visible = true
+        # v0.3.2 بخش ۷ — عنوان استاندارد = تخریب ساختمان
+        if over_title != null:
+                over_title.text = "باختی!"
         over_subtitle.text = "تا مرحلهٔ %s دوام آوردی" % Gfx.fa_num(wave)
+        over_stats.text = "کشتار: %s   •   بهترین کمبو: ×%s" % [Gfx.fa_num(kills), Gfx.fa_num(max_combo)]
+
+## v0.3.2 بخش ۷ — شکست جداگانهٔ «از دست رفتن آرش» (بدون تخریب ساختمان)
+func show_gameover_arash(kills: int, max_combo: int, wave: int) -> void:
+        over_overlay.visible = true
+        if over_title != null:
+                over_title.text = "آرش از پا افتاد!"
+        over_subtitle.text = "کسی از دفاع برج نماند — تا مرحلهٔ %s" % Gfx.fa_num(wave)
         over_stats.text = "کشتار: %s   •   بهترین کمبو: ×%s" % [Gfx.fa_num(kills), Gfx.fa_num(max_combo)]
 
 func show_victory(kills: int, earned: int, max_combo: int, tur_kills: int, hp_left: int) -> void:

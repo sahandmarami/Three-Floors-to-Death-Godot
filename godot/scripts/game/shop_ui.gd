@@ -267,8 +267,9 @@ func _build_panel() -> void:
         scroll = ScrollContainer.new()
         scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
         scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-        # v0.2.4 بخش ۵ — پنل کوچک‌تر: ۳۴۰px (۳۵٪ صفحه)؛ برج و شخصیت‌ها در پس‌زمینه دیده می‌شوند
-        scroll.custom_minimum_size = Vector2(328, 0)
+        # v0.3.2 بخش ۵/۹ — پنل جمع‌وجورتر: ۲۵۰px (۲۶٪ صفحه) — فضای دید میدان نصب
+        # بیشتر می‌شود؛ فهرست همچنان اسکرول‌شونده و خوانا است
+        scroll.custom_minimum_size = Vector2(250, 0)
         var scroll_pad := MarginContainer.new()
         scroll_pad.add_theme_constant_override("margin_left", 6)
         scroll_pad.add_theme_constant_override("margin_right", 6)
@@ -332,7 +333,8 @@ func _apply_collapsed() -> void:
                 body.visible = not collapsed
         head_chev.kind = "chev_up" if collapsed else "chev_down"
         head_chev.queue_redraw()
-        panel.custom_minimum_size.x = 170 if collapsed else 300
+        # v0.3.2 بخش ۵/۹ — عرض جمع‌وجور: ۱۵۰ جمع‌شده / ۲۵۰ باز
+        panel.custom_minimum_size.x = 150 if collapsed else 250
 
 func toggle_panel() -> void:
         collapsed = not collapsed
@@ -844,7 +846,7 @@ func _make_tile(kind: String, tex_path: String, vec_kind: String) -> Button:
         b.text = ""
         b.focus_mode = Control.FOCUS_NONE
         b.text_direction = Control.TEXT_DIRECTION_RTL
-        b.custom_minimum_size = Vector2(134, 124)
+        b.custom_minimum_size = Vector2(112, 110)
         b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         var sb := StyleBoxFlat.new()
         sb.bg_color = UiKit.TILE_A.lerp(UiKit.TILE_B, 0.42)
@@ -869,7 +871,7 @@ func _make_tile(kind: String, tex_path: String, vec_kind: String) -> Button:
         v.mouse_filter = Control.MOUSE_FILTER_IGNORE
         b.add_child(v)
         var ic_holder := CenterContainer.new()
-        ic_holder.custom_minimum_size = Vector2(0, 52)
+        ic_holder.custom_minimum_size = Vector2(0, 44)
         ic_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
         v.add_child(ic_holder)
         if tex_path != "":
@@ -877,13 +879,13 @@ func _make_tile(kind: String, tex_path: String, vec_kind: String) -> Button:
                 ic.texture = _tex(tex_path)
                 ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
                 ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-                ic.custom_minimum_size = Vector2(48, 48)
+                ic.custom_minimum_size = Vector2(40, 40)
                 ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
                 ic_holder.add_child(ic)
         else:
                 var vi := VecIcon.new()
                 vi.kind = vec_kind
-                vi.custom_minimum_size = Vector2(48, 48)
+                vi.custom_minimum_size = Vector2(40, 40)
                 vi.mouse_filter = Control.MOUSE_FILTER_IGNORE
                 ic_holder.add_child(vi)
         var nm := _rtl(_label("", 12, Color("#eef1fa"), font_semi))
@@ -1009,7 +1011,8 @@ func refresh() -> void:
 ## بقیه با اسکرول (نه بزرگ‌شدن پنل) تا برج و شخصیت‌ها دیده شوند
 func _fit_scroll() -> void:
         var rows := int(ceil(grid.get_child_count() / 2.0))
-        scroll.custom_minimum_size.y = clampf(rows * 124.0 + maxf(0, rows - 1) * 6.0 + 8.0, 0.0, 262.0)
+        # v0.3.2 بخش ۵/۹ — کاشی جمع‌وجور ۱۱۰px؛ سقف ارتفاع ۲۴۰ تا میدان مبارزه دیده شود
+        scroll.custom_minimum_size.y = clampf(rows * 110.0 + maxf(0, rows - 1) * 6.0 + 8.0, 0.0, 240.0)
 
 ## متن نام/قیمت/وضعیت همهٔ کاشی‌های فروشگاه (هم‌ارز tileStatus مرجع — خط ۲۰۰۹۲)
 ## توضیح اولین کالای زبانه به‌صورت پیش‌فرض در خط وضعیت می‌ماند (خوانا روی موبایل)

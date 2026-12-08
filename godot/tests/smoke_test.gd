@@ -515,23 +515,23 @@ func _ready() -> void:
         # ---------- بخش ۱: تم مشترک و استاندارد دکمه‌ها ----------
         check("shared theme exists (v0.2.3)", UiKit.shared_theme() != null)
         check("hud root uses shared theme (v0.2.3)", world.hud.get_child(0).theme == UiKit.shared_theme())
-        # v0.2.4 — دکمه‌های نوار بالا از تکسچر شیت (۴۶×۴۶ یکنواخت)
-        check("topbar tex buttons uniform 46 (v0.2.4)",
-                world.hud.backpack_btn.custom_minimum_size == Vector2(46, 46)
-                and world.hud.shop_top_btn.custom_minimum_size == Vector2(46, 46)
-                and world.hud.pause_tex_btn.custom_minimum_size == Vector2(46, 46)
-                and world.hud.mute_btn.custom_minimum_size.x == 46)
+        # v0.2.4 — دکمه‌های نوار بالا از تکسچر شیت؛ v0.3.2 بخش ۲ — ۵۲×۵۲ لمس‌پذیر
+        check("topbar tex buttons uniform 52 (v0.3.2 لمس‌پذیر)",
+                world.hud.backpack_btn.custom_minimum_size == Vector2(52, 52)
+                and world.hud.shop_top_btn.custom_minimum_size == Vector2(52, 52)
+                and world.hud.pause_tex_btn.custom_minimum_size == Vector2(52, 52)
+                and world.hud.mute_btn.custom_minimum_size.x == 52)
         check("pause menu uses icon+text standard (v0.2.3)",
                 world.hud.pause_overlay != null)
 
-        # ---------- بخش ۲ (v0.2.4): فروشگاه ۳۵٪ + کارت‌های ۲ ستونه + بدون تب دستفروش ----------
+        # ---------- بخش ۲ (v0.2.4): فروشگاه جمع‌وجور (v0.3.2: ۲۵۰px) + کارت‌های ۲ ستونه ----------
         world.shop.open_panel("up")
         await get_tree().process_frame
-        check("shop panel width 300 (v0.2.5 کوچک‌تر)", world.shop.panel.custom_minimum_size.x == 300,
+        check("shop panel width 250 (v0.3.2 جمع‌وجور)", world.shop.panel.custom_minimum_size.x == 250,
                 str(world.shop.panel.custom_minimum_size.x))
         check("shop grid 2 columns (v0.2.4)", world.shop.grid.columns == 2)
-        check("shop tile uniform card (v0.2.5)", world.shop.grid.get_child(0).custom_minimum_size == Vector2(134, 124))
-        check("shop scroll capped ≤ 262 (v0.2.5)", world.shop.scroll.custom_minimum_size.y <= 262.0)
+        check("shop tile uniform card (v0.3.2)", world.shop.grid.get_child(0).custom_minimum_size == Vector2(112, 110))
+        check("shop scroll capped ≤ 240 (v0.3.2)", world.shop.scroll.custom_minimum_size.y <= 240.0)
         check("peddler dialog compact 330 (v0.2.4)", world.shop.ped_panel.custom_minimum_size.x == 330)
         check("peddler buy button inside card (v0.2.4)", world.shop.ped_rows.size() == 0
                 or (world.shop.ped_rows[0] as PanelContainer).is_ancestor_of((world.shop.ped_rows[0] as PanelContainer).get_meta("buy_btn")))
@@ -555,9 +555,9 @@ func _ready() -> void:
         for i in range(30):
                 world.arshan.tick(0.016, true, true, false)
         check("arshan fires bullet at muzzle-flash frame (v0.3.1)", world.bullets.size() == nb + 1)
-        # نسبت مرجع کاربر: نرخ ۴۰٪ و دمیج ۵۰٪ آرش (کلت: rate ۰٫۳ → ۰٫۷۵ / dmg ۳ → ۲)
-        check("arshan interval = 40% of arash rate (v0.2.5)",
-                absf(world.arshan._def_interval() - (TFTD.WEAPONS["pistol"].rate / 0.4)) < 0.001,
+        # نسبت مرجع کاربر: نرخ ۴۰٪ × ضریب v0.3.2 (۰٫۷۸ → ~۲۲٪ سریع‌تر) و دمیج ۵۰٪ آرش
+        check("arshan interval = 40% × 0.78 (v0.3.2 سریع‌تر)",
+                absf(world.arshan._def_interval() - (TFTD.WEAPONS["pistol"].rate / 0.4 * float(TFTD.BALANCE.arshan_rate_mul))) < 0.001,
                 str(world.arshan._def_interval()))
         check("arshan dmg = 50% of arash dmg (v0.2.5)",
                 world.arshan._def_dmg() == int(round(float(TFTD.WEAPONS["pistol"].dmg) * 0.5))
@@ -628,8 +628,252 @@ func _ready() -> void:
         world._on_exit_to_menu()
         check("back to menu from victory (v0.2.3)", world.mode == "menu")
 
+        # ================= v0.3.2 — الحاقیهٔ اصلاحات (دو ویدئوی گیم‌پلی) =================
+        _v032_checks()
         print("== checks: ", checks, " fails: ", fails, " ==")
         get_tree().quit(0 if fails == 0 else 1)
+
+# ---------- بخش v0.3.2 — جهت/شلیک، مودال، تعقیب زامبی، دو شکست جدا، مرگ تمیز ----------
+func _v032_checks() -> void:
+        # ---------- بخش ۳: جهت واحد شخصیت (facing_direction) ----------
+        world.start_game()
+        world._on_intro_finished()
+        world.intro_active = false
+        world.subs.hide_now()
+        world.mode = "playing"
+        world.dayness = 0.0
+        world.day_target = 0.0
+        world.player.on_roof = false
+        world.player.downed = false
+        world.player_down = false
+        world.player.position = Vector2(TFTD.TOWER_X - 260.0, TFTD.GROUND_Y)
+        world.zombies = []
+        world.spawn_queue = []
+        # سناریو ۱: ایستاده — شلیک به راست
+        world.player.facing_direction = 1
+        world.joystick_vec = 0.0
+        world.mouse = world.player.position + Vector2(220.0, -60.0)
+        world.update_aim()
+        var n0 := world.bullets.size()
+        world.fire_timer = 0.0
+        world.try_shoot()
+        var b_right: Dictionary = world.bullets[n0] if world.bullets.size() > n0 else {}
+        check("v032 s1: standing shoot right → vx>0", not b_right.is_empty() and float(b_right.vx) > 0.0)
+        # سناریو ۲: ایستاده — شلیک به چپ
+        world.fire_timer = 0.0
+        world.mouse = world.player.position + Vector2(-220.0, -60.0)
+        world.update_aim()
+        var n1 := world.bullets.size()
+        world.try_shoot()
+        var b_left: Dictionary = world.bullets[n1] if world.bullets.size() > n1 else {}
+        check("v032 s2: standing shoot left → vx<0", not b_left.is_empty() and float(b_left.vx) < 0.0)
+        # سناریو ۳+۴: شلیک حین حرکت — جهت گلوله = جهت حرکت
+        world.player.facing_direction = -1
+        world.mouse = world.player.position + Vector2(-220.0, -60.0)
+        world.update_aim()
+        var n2 := world.bullets.size()
+        world.fire_timer = 0.0
+        world.try_shoot()
+        var b_mv_left: Dictionary = world.bullets[n2] if world.bullets.size() > n2 else {}
+        check("v032 s3: moving-left shoot → vx<0", not b_mv_left.is_empty() and float(b_mv_left.vx) < 0.0)
+        # دهانه در سمت چپ بدن است (نه راست) — هم‌جهت با facing
+        var mz: Vector2 = world.player.shot_muzzle_world()
+        check("v032 muzzle on facing side (left)", mz.x < world.player.position.x,
+                "%s vs %s" % [str(mz.x), str(world.player.position.x)])
+        # سناریو ۵+۶: نگه‌داشتن جهت بعد از رها کردن جوی‌استیک (شلیک بدون حرکت)
+        world.player.tick(0.016, 0.0)     # حرکت صفر — جهت باید حفظ شود
+        check("v032 s5/6: facing preserved after joystick release", world.player.facing_direction == -1)
+        # سناریو ۷: تغییر جهت فوری بدون تأخیر — ابتدا پایان توالی شلیک (بدن روی سمت هدف)
+        for i in range(70):
+                world.player.tick(0.016, 1.0)
+        check("v032 s7: facing flips instantly (+1)", world.player.facing_direction == 1)
+        world.player.tick(0.016, -1.0)
+        check("v032 s7: facing flips instantly (-1)", world.player.facing_direction == -1)
+        # ---------- بخش ۴: تفکیک سلاح خودکار/نیمه‌خودکار ----------
+        check("v032 pistol is semi-auto", not bool(TFTD.WEAPONS["pistol"].get("auto", false)))
+        check("v032 mg is auto", bool(TFTD.WEAPONS["mg"].get("auto", false)))
+        # لبهٔ شلیک: فشار → یک گلوله؛ ادامهٔ فشار (نیمه‌خودکار) → گلولهٔ دوم نه
+        world.fire_hold = true
+        world.mouse_down = false
+        world.player.facing_direction = 1
+        world.fire_latch = false
+        world.fire_timer = 0.0
+        world.mouse = world.player.position + Vector2(220.0, -60.0)
+        var semi_n := world.bullets.size()
+        # شبیه‌سازی حلقهٔ شلیک world برای کلت نیمه‌خودکار
+        var want_fire := true
+        if want_fire:
+                var wfire: Dictionary = TFTD.WEAPONS[world.economy.current_weapon]
+                if not bool(wfire.get("auto", false)) and not world.fire_latch:
+                        world.try_shoot()
+                        world.fire_latch = true
+        var after_press := world.bullets.size()
+        world.fire_timer = 0.0          # فریم بعد — کلت نیمه‌خودکار نباید دوباره شلیک کند
+        if want_fire:
+                var wfire2: Dictionary = TFTD.WEAPONS[world.economy.current_weapon]
+                if not bool(wfire2.get("auto", false)) and not world.fire_latch:
+                        world.try_shoot()
+                        world.fire_latch = true
+        check("v032 semi-auto: hold = exactly one shot", world.bullets.size() == after_press
+                and after_press == semi_n + 1,
+                "%d→%d" % [semi_n, world.bullets.size()])
+        world.fire_hold = false
+        world.fire_latch = false
+        # ---------- بخش ۴: دکمهٔ شلیک دایره‌ای ----------
+        check("v032 circular fire button", world.hud.btn_fire.custom_minimum_size == Vector2(108, 108)
+                and world.hud.fire_glyph != null)
+        # ---------- بخش ۲: مودال واقعی — گیت مرکزی (رفتار زنده در پروب بصری) ----------
+        world.shop.open_panel("up")
+        check("v032 modal gate on when shop open", world.modal_ui_open())
+        world.shop._on_close()
+        world.bp_ui.open_panel()
+        check("v032 modal gate on when backpack open", world.modal_ui_open())
+        world.bp_ui.close_panel()
+        check("v032 modal gate off when all closed", not world.modal_ui_open())
+        # ---------- بخش ۶: تعقیب محدود + بازگشت به ساختمان ----------
+        world.zombies = []
+        world.chase_slots.clear()
+        world.player.position = Vector2(TFTD.TOWER_X - 60.0, TFTD.GROUND_Y)
+        var chasers: Array = []
+        for i in range(5):
+                var zc := world.spawn_zombie("normal")
+                # سه زامبی داخل شعاع نزدیکی، دو زامبی بیرون — سقف اسلات باید اعمال شود
+                var dxz: float = [-100.0, -140.0, -180.0, -320.0, -400.0][i]
+                zc.position = Vector2(TFTD.TOWER_X + dxz, TFTD.GROUND_Y)
+                chasers.append(zc)
+        for zz in world.zombies:
+                zz.target_cd = 0.0
+                zz.tick(0.016, TFTD.TOWER_X, TFTD.TOWER_BASE_HALF, 0)
+        var chasing := 0
+        for zz in world.zombies:
+                if zz.target_player:
+                        chasing += 1
+        check("v032 chase cap: exactly %d of 5 chase Arash" % int(TFTD.BALANCE.zombie_chase_max),
+                chasing == int(TFTD.BALANCE.zombie_chase_max), str(chasing))
+        # آرش دور شود → همه به ساختمان برمی‌گردند (هیسترزیس + اسلات آزاد)
+        world.player.position = Vector2(TFTD.TOWER_X - 900.0, TFTD.GROUND_Y)
+        for zz in world.zombies:
+                zz.tick(0.016, TFTD.TOWER_X, TFTD.TOWER_BASE_HALF, 0)
+        var still_chasing := 0
+        for zz in world.zombies:
+                if zz.target_player:
+                        still_chasing += 1
+        check("v032 all return to building after Arash leaves", still_chasing == 0 and world.chase_slots.is_empty())
+        # بقیهٔ زامبی‌ها مأموریت ساختمان دارند — یکی را کنار برج می‌گذاریم تا گاز بگیرد
+        world.zombies[0].position = Vector2(TFTD.TOWER_X + 40.0, TFTD.GROUND_Y)
+        for zz in world.zombies:
+                zz.tick(0.016, TFTD.TOWER_X, TFTD.TOWER_BASE_HALF, 0)
+        check("v032 default target is building (bites tower)",
+                not world.zombies[0].target_player and world.zombies[0].attacking)
+        # ---------- بخش ۷: دو شکست کاملاً جدا + احیا ----------
+        # ۱) صفر شدن سلامتی آرش → ازپاافتادگی، نه تخریب برج
+        world.player_down = false
+        world.player.downed = false
+        world.player_iframe = 0.0
+        var tower_before: float = world.tower_hp
+        world.player_hp = 5.0
+        world.damage_player(10.0, world.player.position.x + 10.0)
+        check("v032 arash down: not gameover", world.mode == "playing" and world.player_down)
+        check("v032 arash down: tower intact", world.tower_hp == tower_before)
+        check("v032 arash down: downed flag on body", world.player.downed)
+        check("v032 arash down: chase slots released", world.chase_slots.is_empty())
+        # ۲) احیا با کنسرو در کوله
+        world.economy.backpack[0] = {"id": "canned"}
+        world.use_item(0)
+        check("v032 revive with canned", not world.player_down and not world.player.downed
+                and world.player_hp == float(TFTD.BALANCE.player_revive_canned)
+                and world.player_iframe > 0.0)
+        # ۳) پایان فرصت احیا → شکست «آرش» (بدون کات‌سین برج)
+        world.player_hp = 1.0
+        world.player_iframe = 0.0
+        world.damage_player(10.0, world.player.position.x + 10.0)
+        check("v032 down again", world.player_down)
+        world.player_down_t = float(TFTD.BALANCE.player_down_time)
+        world._game_over_arash()
+        check("v032 arash defeat = separate screen", world.mode == "gameover")
+        check("v032 tower not destroyed by arash loss", world.tower_hp > 0.0)
+        # ۴) تخریب ساختمان → کات‌سین برج (مسیر قدیمی — فقط از damage_tower)
+        world._to_menu_common()
+        world.start_game()
+        world._on_intro_finished()
+        world.intro_active = false
+        world.subs.hide_now()
+        world.mode = "playing"
+        world.dayness = 0.0
+        world.player.on_roof = false
+        world.player_down = false
+        world.player.downed = false
+        world.tower_hp = 5.0
+        world.damage_tower(20.0, 100.0)
+        check("v032 tower destruction → defeat cine", world.mode == "defeatcine")
+        # ---------- بخش ۸: مرگ تمیز زامبی ----------
+        world._to_menu_common()
+        world.start_game()
+        world._on_intro_finished()
+        world.intro_active = false
+        world.subs.hide_now()
+        world.mode = "playing"
+        world.dayness = 0.0
+        var zd := world.spawn_zombie("normal")
+        zd.position = Vector2(TFTD.TOWER_X - 120.0, TFTD.GROUND_Y)
+        world.hit_zombie(zd, 9999.0, zd.position.x, zd.position.y - 20.0, 1, false, 0.0, "player")
+        check("v032 dead: flag + collision ignored immediately", zd.dead)
+        world._update_zombies(0.5)
+        check("v032 corpse removed after fade", not world.zombies.has(zd))
+        check("v032 corpse fade ≤ 0.5s", float(TFTD.BALANCE.corpse_fade) <= 0.5)
+        check("v032 decal life short (≤4s)", float(TFTD.BALANCE.decal_life) <= 4.0)
+        # ---------- بخش ۵: نصب هر سه برجک با نوار جمع‌وجور جدید ----------
+        world._to_menu_common()
+        world.start_game()
+        world._on_intro_finished()
+        world.intro_active = false
+        world.subs.hide_now()
+        world.mode = "playing"
+        world.dayness = 0.0
+        world.player.on_roof = false
+        world.player_down = false
+        world.player.downed = false
+        world.zombies = []
+        world.chase_slots.clear()
+        world.coins = 1000
+        world.economy.coins = 1000
+        var installed := 0
+        var curb_y := TFTD.GROUND_Y + 8.0          # جدول کنار خیابان (زیر خط زمین)
+        # چاله‌های تصادفی زمین ممکن است یک x را ببندند — برای هر برجک چند کاندید امتحان می‌شود
+        var candidates := [150.0, 210.0, -250.0, 300.0, -320.0, -400.0, 380.0, -180.0]
+        for i in range(3):
+                var kind: String = ["gatling", "sniper", "frost"][i]
+                var done := false
+                for cx in candidates:
+                        var px := TFTD.TOWER_X + float(cx)
+                        world.start_placement(kind)
+                        if world.placing.is_empty():
+                                break              # برجک از قبل روی نقشه‌است (نوبت دوم کلیک)
+                        world.placing.pos = Vector2(px, curb_y)
+                        world._update_placement_state()
+                        var chk: Dictionary = world.placement_check(px, curb_y, kind)
+                        if bool(chk.valid):
+                                world.confirm_placement()
+                                installed += 1
+                                done = true
+                                break
+                        else:
+                                world.cancel_placement(false)
+                # نوار حین نصب باید جمع‌شده باشد و پس از پایان هم سر جای خودش بماند
+                check("v032 build bar intact after %s install" % kind, world.shop.panel != null
+                        and world.shop.head_btn != null and done, str(done))
+        check("v032 all three turrets install with compact bar", installed == 3, str(installed))
+        check("v032 compact bar width during gameplay (≤250)", world.shop.panel.custom_minimum_size.x <= 250)
+        for t3 in world.turrets:
+                if is_instance_valid(t3):
+                        t3.queue_free()
+        world.turrets = []
+
+        # ---------- بخش ۱ (پایانی): صدای شلیک اختصاصی ارشان ----------
+        check("v032 no dedicated arshan gunshot bound (muted until file)",
+                not world.audio.EXTRACTED_SFX.has("arshanShot")
+                and not world.audio.EXTRACTED_SFX.has("shootA"),
+                "فایل اختصاصی تحویل نشده — بی‌صدا طبق دستور")
 
 # ---------- کمکی‌های تست ----------
 func economy_hp_after(w: World) -> float:

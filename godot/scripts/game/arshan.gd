@@ -137,8 +137,8 @@ func _fire_now() -> void:
         })
         world.spawn_particles(m.x, m.y, 3, Color("#ffe9a8"),
                 {"speed": 90, "life": 0.16, "size": 2, "grav": 0, "dir": a, "spread": PI / 3.0})
-        if world.audio != null:
-                world.audio.shoot_pistol()
+        # v0.3.2 — صدای شلیک اختصاصی ارشان هنوز تحویل نشده؛ به‌جای استفادهٔ نامناسب از
+        # صدای کلتِ آرش، تا تحویل فایل بی‌صدا است (گزارش نهایی: مشخصات فایل موردنیاز)
 
 ## نزدیک‌ترین زامبی زندهٔ داخل برد — هدف دفاعی (هر دو سمت)
 func _find_target() -> Node2D:
@@ -155,11 +155,13 @@ func _find_target() -> Node2D:
                         best = z
         return best
 
-## فاصلهٔ شلیک ارشان — ≈ ۴۰٪ سرعتِ آرش (نرخ مرجع کاربر) + کف ایمنی
+## فاصلهٔ شلیک ارشان — v0.3.2: ~۲۲٪ سریع‌تر از قبل (دستور: کاهش ۲۰..۲۵٪ فاصله)؛
+## آسیب هر گلوله بدون تغییر و همچنان ۵۰٪ آرش — فقط پشتیبانی مؤثرتر
 func _def_interval() -> float:
         if world == null or world.economy == null:
                 return 0.75
-        return maxf(MIN_INTERVAL, world.economy.fire_rate(world.economy.current_weapon, false) / RATE_RATIO)
+        return maxf(MIN_INTERVAL, world.economy.fire_rate(world.economy.current_weapon, false) / RATE_RATIO \
+                        * float(TFTD.BALANCE.arshan_rate_mul))
 
 ## دمیج گلولهٔ ارشان — ≈ ۵۰٪ دمیجِ آرش (نسبت مرجع کاربر) × بالانس متمرکز + کف ۱
 func _def_dmg() -> int:

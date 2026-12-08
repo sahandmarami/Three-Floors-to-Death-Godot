@@ -63,6 +63,14 @@ var player_hp := 100.0
 var player_max := 100.0
 var player_iframe := 0.0           # محافظت کوتاه پس از ضربه (ضد ضربهٔ چندفریمی)
 var player_regen_t := 0.0          # ثانیه از آخرین آسیب (شفای ملایم پس از تأخیر)
+# ---- v0.3.2 بخش ۷ — ازپاافتادگی آرش: مستقل از سلامتی ساختمان ----
+var player_down := false           # آرش روی زمین — دفاع ادامه دارد، شمارش احیا جریان دارد
+var player_down_t := 0.0           # ثانیه از لحظهٔ افتادن (سقف = BALANCE.player_down_time)
+# ---- v0.3.2 بخش ۶ — اسلات‌های تعقیب: فقط چند زامبی محدود روی آرش قفل می‌شوند ----
+var chase_slots: Array = []        # زامبی‌های تعقیب‌کنندهٔ فعلی (سقف: BALANCE.zombie_chase_max)
+# ---- v0.3.2 بخش ۴ — لبهٔ شلیک نیمه‌خودکار: هر فشار = یک شلیک؛ خودکار = پیوسته ----
+var fire_latch := false
+var _scene_touch_idx := -1        # v0.3.2 بخش ۲ — ایندکس لمسِ فعال روی صحنه (برای درگ نشانه‌گیری)
 var announce_t := 0.0
 var lightning_test := 0.0
 var cam: Camera2D                  # v0.3.0 — دوربین دنبال‌کنندهٔ آرش
@@ -389,28 +397,64 @@ func _on_night_pressed() -> void:
 func _on_move_vec_changed(v: float) -> void:
         joystick_vec = clampf(v, -1.0, 1.0)
 
+## v0.3.2 بخش ۶ — مدیریت اسلات تعقیب آرش:
+## فقط تا سقف zombie_chase_max زامبی هم‌زمان بازیکن را رها می‌کنند و می‌روند
+## سراغ ساختمان؛ درخواستِ اضافه رد می‌شود. با رفتن آرش از محدودهٔ رهاکردن یا
+## مرگ زامبی، اسلات آزاد و نزدیک‌ترین درخواست‌دهندهٔ بعدی با فاصلهٔ زمانی می‌گیرد.
+func chase_request(z: Zombie, pd: float, was_shot: bool) -> bool:
+        if chase_slots.has(z):
+                return true                       # صاحب اسلات است — پایدار می‌ماند (ضد پرش هدف)
+        var aggro := float(TFTD.BALANCE.zombie_aggro)
+        if pd > aggro and not (was_shot and pd < aggro * 2.2):
+                return false
+        if chase_slots.size() >= int(TFTD.BALANCE.zombie_chase_max):
+                return false                      # سقف پر — این یکی مأمور ساختمان می‌ماند
+        chase_slots.append(z)
+        return true
+
+func chase_release(z: Zombie) -> void:
+        chase_slots.erase(z)
+
+func _release_chase_all() -> void:
+        for z in chase_slots:
+                if is_instance_valid(z):
+                        z.target_player = false
+                        z.target_cd = float(TFTD.BALANCE.zombie_target_cd)
+        chase_slots.clear()
+
 ## v0.3.0 — نگه‌داشتن دکمهٔ شلیک لمسی (شلیک پیوسته؛ مستقل از حرکت)
 func _on_fire_hold_changed(on: bool) -> void:
         fire_hold = on
 
-## v0.3.0 — نشانه‌گیری خودکار دکمهٔ شلیک: نزدیک‌ترین زامبی زنده (دسترسی لمسی راحت)
+## v0.3.0 — نشانه‌گیری خودکار دکمهٔ شلیک — v0.3.2 بخش ۳ بازنویسی:
+## اولویت مطلق با «سمت نگاه» (facing_direction): گلوله هرگز به سمت مخالف نگاه
+## شلیک نمی‌شود. اگر زامبی در سمت نگاه هست، همان هدف می‌شود (حتی اگر آن‌طرف
+## زامبی نزدیک‌تری باشد). نبودِ هدف در سمت نگاه = ادامهٔ شلیک در همان جهت خالی.
+## با رها شدن جوی‌استیک، آخرین جهت معتبر حفظ می‌شود (فقط نگاه، بدون حرکت).
 func _auto_aim() -> void:
-        var best: Node2D = null
-        var bd := INF
+        var best_front: Node2D = null
+        var bfd := INF
+        var facing: int = player.facing_direction
         for z in zombies:
                 if z.dead:
                         continue
                 var d: float = absf(z.position.x - player.position.x)
-                if d < bd:
-                        bd = d
-                        best = z
-        if best != null:
-                mouse = Vector2(best.position.x, best.position.y - 22.0)
+                var side: int = 1 if z.position.x >= player.position.x else -1
+                if side == facing and d < bfd:
+                        bfd = d
+                        best_front = z
+        if best_front != null:
+                mouse = Vector2(best_front.position.x, best_front.position.y - 22.0)
         elif absf(joystick_vec) > 0.02:
                 mouse = player.position + Vector2(220.0 * signf(joystick_vec), -60.0)
         else:
-                mouse = player.position + Vector2(220.0 * float(face_dir_of()), -60.0)
+                mouse = player.position + Vector2(220.0 * float(facing), -60.0)
         update_aim()
+
+## v0.3.2 بخش ۹ — آیا پنل واقعاً مودال باز است؟ (گیم‌پلی پشتش باید بایستد)
+func modal_ui_open() -> bool:
+        return shop.panel_open() or bp_ui.panel_open() \
+                        or radio.panel_open() or shop.ped_dialog_open()
 
 func face_dir_of() -> int:
         return 1 if player.face_dir >= 0 else -1
@@ -418,7 +462,7 @@ func face_dir_of() -> int:
 # ---------------- v0.3.0 — پله‌ها: دسترسی روز به طبقات، محدودیت شب ----------------
 ## زون فعال پله‌ها برای وضعیت فعلی آرش: "up" (زمین/در مرکز)، "down" (بام/دریچه)، "" هیچ
 func stair_zone() -> String:
-        if not can_play() or not climb.is_empty():
+        if not can_play() or not climb.is_empty() or player.downed:
                 return ""
         var is_day := mode == "day" and dayness > 0.5 and not going_night
         if not is_day:
@@ -764,11 +808,16 @@ func start_game() -> void:
         arshan.rotation = 0.0
         arshan.visible = true
         arshan.reset_run()
-        # سلامتی آرش کامل (بخش ۴)
+        # سلامتی آرش کامل (بخش ۴) — v0.3.2 بخش ۷: شروع تازه = ازپاافتادگی/احیا پاک
         player_max = float(TFTD.BALANCE.player_hp_max)
         player_hp = player_max
         player_iframe = 0.0
         player_regen_t = 0.0
+        player_down = false
+        player_down_t = 0.0
+        player.downed = false
+        fire_latch = false
+        chase_slots.clear()
         climb = {}
         player.rapid_left = 0.0
         player.weapon_id = economy.current_weapon
@@ -956,10 +1005,19 @@ func start_wave(n: int) -> void:
         _announce(wave_label_text(), "دفاع کن!")
         _update_hud()
 
+## پایان موج → روز: v0.3.2 بخش ۷ — اگر آرش افتاده بود، با آرامش صبح به هوش می‌آید
+## (شب تمام شده و دفاع موفق بوده — شمارش احیا دیگر معنا ندارد)
 func wave_complete() -> void:
         if wave >= WAVES_IN_CH1:
                 _chapter1_end()
                 return
+        if player_down:
+                player_down = false
+                player_down_t = 0.0
+                player.downed = false
+                player_hp = maxf(player_hp, float(TFTD.BALANCE.player_revive_canned))
+                player_iframe = float(TFTD.BALANCE.player_revive_iframe)
+                hud.show_player_down(false, 0.0)
         audio.clear_wave()
         audio.morning()
         var bonus := 14 + wave * 4
@@ -1429,6 +1487,10 @@ func placement_valid(x: float, y: float, kind: String = "gatling") -> bool:
 func start_placement(kind: String) -> void:
         if not can_play():
                 return
+        # v0.3.2 بخش ۷ — حین ازپاافتادگی آرش، نصب برجک انجام نمی‌شود (دفاع خودکار جریان دارد)
+        if player_down:
+                _announce("الان نمی‌شود", "آرش از پا افتاده — اول احیا کن")
+                return
         if not placing.is_empty():
                 if str(placing.get("type", "")) == kind:
                         cancel_placement(true)
@@ -1667,6 +1729,10 @@ func hit_zombie(z: Zombie, dmg: float, bx: float, by: float, dir: int, crit: boo
                 audio.crit()
         else:
                 audio.hit()
+        # v0.3.2 بخش ۶ — گلولهٔ آرش می‌تواند زامبیِ ضرب‌خورده را موقتاً معطوف خود کند
+        # (فقط اگر در شعاع معقول باشد — خودِ اسلات سقف تعداد را کنترل می‌کند)
+        if src == "player":
+                z.shot_aggro = 2.5
         if z.hp <= 0:
                 kill_zombie(z)
 
@@ -1675,17 +1741,17 @@ func kill_zombie(z: Zombie) -> void:
                 return
         z.dead = true
         z.death_t = 0.0
+        chase_release(z)                 # v0.3.2 بخش ۶ — اسلات تعقیب فوراً آزاد می‌شود
         stats.kills += 1
         audio.death()
         if z.killed_by != "" and z.killed_by != "player":
                 stats.turKills += 1
-        spawn_particles(z.position.x, z.position.y - 18, 12, Color("#5f8f3e"), {"speed": 170, "life": 0.55, "size": 3, "grav": 500})
-        spawn_particles(z.position.x, z.position.y - 18, 8, Color("#7a2f2f"), {"speed": 130, "life": 0.5, "size": 2.6, "grav": 500})
+        spawn_particles(z.position.x, z.position.y - 18, 9, Color("#5f8f3e"), {"speed": 150, "life": 0.4, "size": 2.6, "grav": 500})
+        spawn_particles(z.position.x, z.position.y - 18, 5, Color("#7a2f2f"), {"speed": 110, "life": 0.35, "size": 2.2, "grav": 500})
+        # v0.3.2 بخش ۸ — پف گردوغبار کوتاه هنگام افتادن (غیرگرافیکی، کارتونی)
+        spawn_particles(z.position.x, z.position.y - 6, 10, Color(0.545, 0.475, 0.365, 0.75),
+                {"speed": 75, "life": 0.38, "size": 2.8, "grav": -40, "spread": PI})
         add_decal(z.position.x, true)
-        particles.append({
-                "x": z.position.x, "y": z.position.y - 26, "vx": randf_range(-6, 6), "vy": -38,
-                "age": 0.0, "life": 1.3, "size": 3, "color": Color(0.745, 1.0, 0.784, 0.5), "grav": -26, "glow": true,
-        })
         drop_coins(z)
         maybe_drop_powerup(z)
         _bump_combo()
@@ -1770,6 +1836,16 @@ func use_item(i: int) -> void:
                 return
         var id := str(s.id)
         audio.click()
+        # v0.3.2 بخش ۷ — حین ازپاافتادگی، آیتم درمان = احیای آرش (به‌جای اثر عادی)
+        if player_down and (id == "medkit" or id == "canned"):
+                var hp_back: float = float(TFTD.BALANCE.player_revive_medkit) if id == "medkit" \
+                                else float(TFTD.BALANCE.player_revive_canned)
+                _revive_player(hp_back)
+                economy.backpack[i] = null
+                economy.backpack_changed.emit()
+                economy.save_game()
+                _update_hud()
+                return
         match id:
                 "battery":
                         if not bool(economy.torch.owned):
@@ -1862,13 +1938,12 @@ func damage_tower(amount: float, src_x: float) -> void:
         if tower_hp <= 0:
                 _game_over()
 
-## v0.3.1 بخش ۴ — آسیب زامبی به خودِ آرش (دو طرف نقشه، داخل و اطراف ساختمان):
-## · بازخورد واضح: فلش قرمز بدن + ذرات + عدد آسیب + لرزش کوتاه + پیام نوار سلامتی
-## · محافظت کوتاه پس از هر ضربه (i-frame) — هیچ ضربه‌ای چندفریمی ثبت نمی‌شود
-## · واکنش کوتاه بدون گرفتن کنترل طولانی از بازیکن
-## · سلامت صفر = باخت (بخش ۱۱: زنده ماندن آرش هم مثل دفاع برج اهمیت دارد)
+## v0.3.2 بخش ۷ — آسیب زامبی به خودِ آرش:
+## · سلامتی آرش کاملاً مستقل از ساختمان است — صفر شدنش هرگز برج را تخریب نمی‌کند
+## · صفر شدن سلامتی = حالت ازپاافتادگی (۶ ثانیه فرصت احیا با آیتم درمان)
+## · حین ازپاافتادگی گاز ثبت نمی‌شود؛ ارشان/برجک‌ها/تله به دفاع ادامه می‌دهند
 func damage_player(amount: float, src_x: float) -> void:
-        if mode != "playing" or player_iframe > 0.0 or player.on_roof:
+        if mode != "playing" or player_iframe > 0.0 or player.on_roof or player_down:
                 return
         player_hp = maxf(0.0, player_hp - economy.bite_damage(amount))
         player_iframe = float(TFTD.BALANCE.player_iframe)
@@ -1880,7 +1955,65 @@ func damage_player(amount: float, src_x: float) -> void:
         add_text(player.position.x + side * 10.0, TFTD.GROUND_Y - 74, "-" + Gfx.fa_num(int(round(amount))), Color("#ff5a4e"), 15)
         spawn_particles(player.position.x, TFTD.GROUND_Y - 34, 8, Color("#c0302a"), {"speed": 110, "life": 0.4, "size": 2.4, "grav": 420})
         if player_hp <= 0.0:
-                _game_over()
+                _player_downed()
+
+## v0.3.2 بخش ۷ — ازپاافتادگی آرش: نه تخریب برج، نه پایان فوری — ۶ ثانیه فرصت
+func _player_downed() -> void:
+        if player_down:
+                return
+        player_down = true
+        player_down_t = 0.0
+        player.downed = true
+        player.hit_flash = 0.0
+        fire_hold = false
+        mouse_down = false
+        fire_latch = false
+        _release_chase_all()             # تعقیب‌کننده‌ها برمی‌گردند سراغ ساختمان
+        audio.death()
+        shake = minf(9.0, shake + 4.0)
+        spawn_particles(player.position.x, TFTD.GROUND_Y - 20, 14, Color("#b03230"), {"speed": 140, "life": 0.5, "size": 2.6, "grav": 380})
+        _announce("آرش از پا افتاد!", "با آیتم درمان از کوله احیا کن — ارشان و برجک‌ها همچنان دفاع می‌کنند")
+        hud.show_player_down(true, float(TFTD.BALANCE.player_down_time))
+
+## v0.3.2 بخش ۷ — احیا با آیتم درمان (کنسرو/کیت) — محدود به آیتمِ واقعی؛ بی‌نهایت نیست
+func _revive_player(hp_back: float) -> void:
+        player_down = false
+        player_down_t = 0.0
+        player.downed = false
+        player_hp = clampf(hp_back, 1.0, player_max)
+        player_iframe = float(TFTD.BALANCE.player_revive_iframe)
+        player_regen_t = 0.0
+        audio.power()
+        _announce("آرش به هوش آمد!", "سلامتی برگشت + محافظت کوتاه — مواظب باش")
+        hud.show_player_down(false, 0.0)
+
+## v0.3.2 بخش ۷ — شکستِ «از دست رفتن آرش»: صفحهٔ باخت مخصوص — بدون کات‌سین تخریب برج
+## تخریب ساختمان فقط و فقط با صفر شدن سلامتی خودِ ساختمان رخ می‌دهد (damage_tower)
+func _game_over_arash() -> void:
+        if mode == "gameover" or mode == "defeatcine":
+                return
+        mode = "gameover"
+        mouse_down = false
+        fire_hold = false
+        combo = 0
+        player_down = false
+        audio.music_stop()
+        if shop.panel_open() or shop.is_panel_visible():
+                shop._on_close()
+        shop.hide_overlays_close()
+        shop.hide_bubble()
+        bp_ui.close_panel()
+        radio.close_panel()
+        peddler.reset()
+        subs.hide_now()
+        hud.hide_announce()
+        hud.show_player_down(false, 0.0)
+        events.reset_all()
+        _ped_pending = {}
+        _ped_grace = 0.0
+        audio.gameover()
+        hud.show_gameover_arash(stats.kills, stats.maxCombo, wave)
+        _update_hud()
 
 ## باخت — به‌جای صفحهٔ فوری: کات‌سین سقوط برج (بخش ۱۱ مرجع ۱۲٫۰/۱۵٫۰)
 func _game_over() -> void:
@@ -2017,7 +2150,9 @@ func _process(delta: float) -> void:
         arshan.dayness = dayness
         fx_layer.queue_redraw()
 
-        if paused:
+        # v0.3.2 بخش ۹ — پنل‌های واقعاً مودال گیم‌پلی پشت خود را متوقف می‌کنند:
+        # زامبی، شلیک، حرکت، شمارش موج و دیالوگ‌ها بدون اطلاع بازیکن ادامه پیدا نمی‌کنند
+        if paused or modal_ui_open():
                 return
 
         var dt := delta
@@ -2117,15 +2252,24 @@ func _process(delta: float) -> void:
                 regen -= heal
                 tower_hp = minf(tower_max, tower_hp + heal)
 
+        # ---- v0.3.2 بخش ۷ — شمارش معکوس احیای آرش (مستقل از ساختمان) ----
+        if player_down and can_play():
+                player_down_t += dt
+                var left_t: float = maxf(0.0, float(TFTD.BALANCE.player_down_time) - player_down_t)
+                hud.update_player_down(left_t)
+                if player_down_t >= float(TFTD.BALANCE.player_down_time):
+                        _game_over_arash()
+
         # ---- v0.3.1 بخش ۴ — سلامتی آرش: i-frame + شفای ملایم + همگام‌سازی رندر ----
         player_iframe = maxf(0.0, player_iframe - dt)
-        if mode == "playing" and can_play():
+        if mode == "playing" and can_play() and not player_down:
                 player_regen_t += dt
                 if player_regen_t >= float(TFTD.BALANCE.player_regen_delay) and player_hp < player_max:
                         player_hp = minf(player_max, player_hp + float(TFTD.BALANCE.player_regen_rate) * dt)
         player.player_hp = player_hp
         player.player_max = player_max
         player.iframe = player_iframe
+        hud.update_player_hp(player_hp, player_max)
 
         # v0.2.9 — وضعیت زندهٔ نصب: دنبال‌کردن ماوس روی دسکتاپ + اعتبارسنجی هر فریم
         if not placing.is_empty() and can_play():
@@ -2146,7 +2290,8 @@ func _process(delta: float) -> void:
                         kd += 1
                 mv_raw = joystick_vec if absf(joystick_vec) > 0.02 else float(kd)
                 mv_raw = clampf(mv_raw, -1.0, 1.0)
-                if player.control_lock or not climb.is_empty():
+                # v0.3.2 بخش ۷ — حین ازپاافتادگی ورودی حرکت قفل است (شمارش احیا جریان دارد)
+                if player.control_lock or not climb.is_empty() or player.downed:
                         mv_raw = 0.0
         _move_vel = move_toward(_move_vel, mv_raw,
                         (13.0 if absf(mv_raw) > 0.05 else 19.0) * dt)
@@ -2187,10 +2332,22 @@ func _process(delta: float) -> void:
 
         update_aim()
         # v0.3.0 — شلیک: لمس/کلیک صحنه + نگه‌داشتن دکمهٔ شلیک (حین حرکت هم — دو ورودی مستقل)
-        if (mouse_down or fire_hold) and can_play() and placing.is_empty() and climb.is_empty():
-                if fire_hold and not mouse_down:
-                        _auto_aim()
-                try_shoot()
+        # v0.3.2 بخش ۴ — تفکیک سلاح خودکار/نیمه‌خودکار:
+        #  · خودکار (مسلسل): نگه‌داشتن = شلیک پیوسته با همان Fire Rate
+        #  · نیمه‌خودکار (کلت/شاتگان): هر فشار = فقط یک شلیک معتبر — نگه‌داشتن بی‌اثر
+        #  · حین ازپاافتادگی آرش: هیچ شلیکی انجام نمی‌شود
+        var want_fire := (mouse_down or fire_hold) and can_play() \
+                        and placing.is_empty() and climb.is_empty() and not player.downed
+        if want_fire:
+                var wfire: Dictionary = TFTD.WEAPONS[economy.current_weapon]
+                var is_auto := bool(wfire.get("auto", false))
+                if is_auto or not fire_latch:
+                        if fire_hold and not mouse_down:
+                                _auto_aim()
+                        try_shoot()
+                        fire_latch = true
+        else:
+                fire_latch = false
 
         # شمارش معکوس موج اول — تا پایان دیالوگ افتتاحیه نگه داشته می‌شود
         if mode == "intermission":
@@ -2240,7 +2397,7 @@ func _process(delta: float) -> void:
                 _update_powerups(dt)
                 _update_zaps(dt)
                 for dd in decals:
-                        dd.a -= dt / 18.0
+                        dd.a -= dt / float(TFTD.BALANCE.decal_life)   # v0.3.2 بخش ۸ — لکه‌ها زود پاک می‌شوند
                 decals = decals.filter(func(dd2) -> bool: return dd2.a > 0)
         _update_particles(dt)
         _update_texts(dt)
@@ -2317,7 +2474,7 @@ func _update_zombies(dt: float) -> void:
                                 var push: float = (gap - absf(ddx)) * minf(1.0, dt * 14.0)
                                 # هر دو طرف یک‌سان هدایت می‌شوند — آرش اولویت مسیر دارد
                                 z.position.x += signf(ddx) * push
-        zombies = zombies.filter(func(z: Zombie) -> bool: return not z.dead or z.death_t < 0.55)
+        zombies = zombies.filter(func(z: Zombie) -> bool: return not z.dead or z.death_t < float(TFTD.BALANCE.corpse_fade))
 
 func _update_bullets(dt: float) -> void:
         for b in bullets:
@@ -2509,11 +2666,20 @@ func _unhandled_input(event: InputEvent) -> void:
                         radio.close_panel()
                         return
         if event is InputEventMouseMotion:
+                # v0.3.2 بخش ۲ — روی دستگاه لمسی، حرکتِ ماوسِ شبیه‌سازی‌شده نشانه‌گیری را
+                # نمی‌دزدد (فقط اولین انگشت را دنبال می‌کرد) — نشانه‌گیری فقط از لمس واقعی
+                if hud.touch_mode:
+                        return
                 mouse = get_global_mouse_position()
                 update_aim()
         elif event is InputEventMouseButton:
                 if event.button_index == MOUSE_BUTTON_LEFT:
-                        mouse = get_global_mouse_position()
+                        # v0.3.2 بخش ۲ — روی دستگاه لمسی، رویداد ماوسِ شبیه‌سازی‌شده از لمس
+                        # (emulate_mouse_from_touch) کامل نادیده گرفته می‌شود تا هیچ لمسی
+                        # دوبار پردازش نشود (شلیک دوگانه/نصب دوگانه — دستور بخش ۲)
+                        if hud.touch_mode:
+                                return
+                        mouse = screen_to_world(event.position)
                         update_aim()
                         if event.pressed:
                                 if not placing.is_empty() and can_play():
@@ -2531,7 +2697,9 @@ func _unhandled_input(event: InputEvent) -> void:
                         if not placing.is_empty():
                                 cancel_placement(true)
         elif event is InputEventScreenTouch:
-                mouse = get_global_mouse_position()
+                # v0.3.2 بخش ۲ — مختصات خودِ لمس (نه ماوس شبیه‌سازی‌شده) — با چندلمسی،
+                # نشانگر ماوس فقط اولین لمس را دنبال می‌کند؛ نشانه‌گیری از انگشت دوم غلط می‌شد
+                mouse = screen_to_world(event.position)
                 update_aim()
                 if event.pressed and not placing.is_empty() and can_play():
                         # لمس حین نصب = فقط انتقال پیش‌نمایش به آن نقطه (گام ۴..۵ مرجع)؛
@@ -2539,9 +2707,21 @@ func _unhandled_input(event: InputEvent) -> void:
                         placing.pos = mouse
                         _update_placement_state()
                         return
+                # v0.3.2 بخش ۲ — ردیابی ایندکس لمسِ صحنه برای درگ صحیح چندلمسی
+                if event.pressed:
+                        _scene_touch_idx = event.index
+                elif event.index == _scene_touch_idx:
+                        _scene_touch_idx = -1
                 mouse_down = event.pressed
                 if event.pressed and can_play():
                         try_shoot()
+        elif event is InputEventScreenDrag:
+                # v0.3.2 بخش ۲ — کشیدن همان انگشتی که صحنه را لمس کرده = نشانه‌گیری زنده؛
+                # درگ انگشتِ جوی‌استیک/دکمه‌ها هرگز مسیر نشانه‌گیری را عوض نمی‌کند
+                if not hud.touch_mode or event.index != _scene_touch_idx:
+                        return
+                mouse = screen_to_world(event.position)
+                update_aim()
         elif event is InputEventKey and event.pressed and not event.echo:
                 var keycode: int = event.keycode
                 if keycode == KEY_ESCAPE:
