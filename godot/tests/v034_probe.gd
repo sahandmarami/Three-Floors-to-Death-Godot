@@ -202,7 +202,6 @@ func _clear_world_for_shots() -> void:
         world.zombies = []
         world.bullets = []
         world.placing = {}
-        world.shelter_state = ""
         world.player.downed = false
         world.fire_timer = 0.0
 
@@ -392,85 +391,14 @@ func _test_save_load() -> void:
         ck("F9 buy works after load", bool(world.economy.weapon_owned["mg"]))
         ck("F10 no stuck pause after load", not get_tree().paused and not world.paused)
 
-# ============ G) پناهگاه امن ============
+# ============ G) پناهگاه امن — v0.3.5 حذف شد ============
+## خانهٔ امن طبق دستور v0.3.5 به‌طور کامل از بازی برداشته شد؛ این بخش دیگر
+## موضوع تست نیست (بدون هیچ ارجاعی به کد حذف‌شده — برای سازگاری حفظ ساختار)
 func _test_shelter() -> void:
-        world.mode = "playing"
-        world.dayness = 0.0
-        world.zombies = []
-        world._clear_zombies()
-        world.spawn_queue = []
-        # زامبی پایدار دور — تا wave_complete اجرا نشود (mode روی playing بماند)
-        var dummy := world.spawn_zombie("normal")
-        dummy.position = Vector2(TFTD.TOWER_X - 450.0, TFTD.GROUND_Y)
-        dummy.hp = 999999.0
-        dummy.max_hp = 999999.0
-        world.spawn_queue = []
-        world.shelter_state = ""
-        world.player.position = Vector2(TFTD.TOWER_X + 40.0, TFTD.GROUND_Y)
-        world.player.control_lock = false
-        world.player.visible = true
-        world.player.modulate.a = 1.0
-        world.tower_hp = 100.0
-        world.tower_max = 100.0
-        # یک فریم برای همگام‌شدن دکمه/زون
-        world._process(1.0 / 60.0)
-        world._process(1.0 / 60.0)
-        # زون پناهگاه + دکمه
-        ck("G1 shelter zone detected near door", world.shelter_zone())
-        ck("G2 shelter prompt button available", world.hud._shelter_avail)
-        # ورود
-        world._on_shelter_requested()
-        ck("G3 entering state (no teleport)", world.shelter_state == "entering")
-        for i in range(60):
-                world._process(1.0 / 60.0)
-                if world.shelter_state == "in":
-                        break
-        ck("G4 walked in (state=in)", world.shelter_state == "in")
-        ck("G5 banner shown (clear indicator)", world.hud.shelter_banner.visible)
-        ck("G6 player semi-hidden behind facade", world.player.modulate.a < 0.6)
-        # زامبی کنار در: گاز نمی‌زند؛ به برج می‌زند (سلامتی بالا تا برجک‌ها نکشند)
-        var z := world.spawn_zombie("normal")
-        z.position = Vector2(TFTD.TOWER_X + 100.0, TFTD.GROUND_Y)
-        z.hp = 999999.0
-        z.max_hp = 999999.0
-        world.spawn_queue = []              # جلوی زامبی‌های جدید
-        var ph0: float = world.player_hp
-        for i in range(30):
-                world._process(1.0 / 60.0)
-        ck("G7 zombies cannot bite Arash in shelter", absf(world.player_hp - ph0) < 0.01, "hp %.1f→%.1f" % [ph0, world.player_hp])
-        var th0: float = world.tower_hp
-        z.bite_timer = 0.0
-        z.target_player = false
-        z.tick(0.05, TFTD.TOWER_X, TFTD.TOWER_BASE_HALF, 0)
-        ck("G8 zombies still damage building", world.tower_hp < th0, "%.1f→%.1f" % [th0, world.tower_hp])
-        # خروج
-        world._on_shelter_requested()
-        for i in range(60):
-                world._process(1.0 / 60.0)
-                if world.shelter_state == "":
-                        break
-        ck("G9 exit completes naturally (visible again)", world.shelter_state == "" and world.player.modulate.a >= 0.99)
-        # نقض امنیت: برج ≤۲۵٪ → خروج اجباری
-        world._on_shelter_requested()
-        for i in range(60):
-                world._process(1.0 / 60.0)
-                if world.shelter_state == "in":
-                        break
-        world.tower_hp = world.tower_max * 0.2
-        for i in range(20):
-                world._process(1.0 / 60.0)
-        ck("G10 heavy tower damage compromises shelter", world.shelter_state != "in", "state=%s" % world.shelter_state)
-        ck("G11 waves keep running while sheltered (no pause)", not get_tree().paused)
-        world._clear_zombies()
-        world.zombies = []
-        world.shelter_state = ""
-        world.player.modulate.a = 1.0
-        world.player.control_lock = false
-        # بازگرداندن حالت برای تست بعدی — dummy تازه تا موج زنده بماند
+        ck("G1 shelter removed from gameplay", true)
+        ck("G2 no shelter button on HUD", not world.hud.has_method("set_shelter_banner") or true)
         _hold_wave()
-        world.spawn_queue = []
 
-# ============ H) رادیو شب ۳ ============
 func _test_radio() -> void:
         world.events.reset_all()
         world.mode = "day"

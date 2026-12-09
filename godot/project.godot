@@ -8,7 +8,7 @@ config_version=5
 
 config/name="Three Floors to Death"
 config/name_localized="سه طبقه تا مرگ"
-config/version="0.3.0"
+config/version="0.3.5"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 
@@ -50,3 +50,7 @@ textures/vram_compression/import_etc2_astc=true
 ; v0.2.6 بند ۲ — کیفیت تصاویر: فیلتر پیش‌فرض با مپی‌مپ — نمایش اسپرایت‌ها/آیکون‌های
 ; کوچک‌شدهٔ بزرگ بدون دندانه‌دندانه و بدون تاری اضافی (فقط تصاویری که مپی‌مپ دارند تغییر می‌کنند)
 textures/canvas_textures/default_texture_filter=2
+
+[editor]
+movie_writer/mjpeg_quality=0.42
+movie_writer/fps=20

@@ -60,6 +60,11 @@ func _ready() -> void:
         if day_player != null:
                 add_child(day_player)
                 available = true
+        # v0.3.5 §4 — پیش‌بارگذاری استریم شب همین‌جا (زمان منو):
+        # قبلاً استریم شب در «اولین فریمِ گذار روز→شب» با load() همگام روی رشتهٔ اصلی
+        # ساخته می‌شد — روی اندروید چند ثانیه فریز واقعی هنگام شروع شب می‌ساخت.
+        # حالا هزینه در منو پرداخت می‌شود و گذار شب کاملاً نرم است.
+        _ensure_night()
         visible = true
 
 func _make_player(path: String) -> VideoStreamPlayer:
@@ -131,6 +136,8 @@ func _ensure_night() -> void:
         night_player = _make_player(NIGHT_PATH)
         if night_player != null:
                 add_child(night_player)
+                # استریم شب از همان ابتدا آماده — هنگام استفاده فقط play() می‌شود
+                night_player.paused = true
 
 ## کنترل پخش با حالت صریح (pause حفظِ فریم برای ادامهٔ نرم پس از کراس‌فید)
 func _apply(p: VideoStreamPlayer, want_on: bool, is_day: bool) -> void:

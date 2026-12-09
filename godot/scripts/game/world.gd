@@ -112,11 +112,8 @@ var _ped_grace := 0.0              # مهلتِ آرام پس از IDLE شدن،
 var video_player: StoryVideoPlayer # پخش‌کنندهٔ ویدیوهای داستان — بخش ۶ v0.2.4
 # ---- v0.3.4 §5 — مین و تیغ خاردار نصب‌شده روی زمین ----
 var traps: Array = []              # PlacedTrap های زنده روی نقشه
-# ---- v0.3.4 §3 — پناهگاه امن آرش داخل ساختمان (ورودی همکف) ----
-# حالت‌ها: "" آزاد | "entering" در حال ورود دیده‌شده | "in" داخل پناهگاه | "exiting" خروج
-var shelter_state := ""
-var shelter_t := 0.0               # فاز راه‌رفتن ورود/خروج
-var shelter_dir := 1               # سمت خروج (سمت آخرین نگاه آرش هنگام خروج)
+# v0.3.5 §1 — پناهگاه امن به‌طور کامل حذف شد (دستور کاربر): ساختمان و ورودی اصلی
+# حفظ شد؛ آرش مثل قبل از زامبی‌ها آسیب می‌بیند؛ هیچ اثری از پناهگاه نماند.
 
 # v0.2.9 بند ۶ — حالت نصب کامل: نوع + موقعیت پیش‌نمایش + وضعیت اعتبار + دلیل فارسی
 var placing: Dictionary = {}       # {"type": kind, "pos": Vector2, "valid": bool, "reason": String}
@@ -309,8 +306,6 @@ func _ready() -> void:
         hud.backpack_pressed.connect(_toggle_backpack)
         hud.radio_pressed.connect(_open_radio)
         hud.exit_requested.connect(_on_exit_game)
-        # v0.3.4 §3 — دکمهٔ تعامل پناهگاه (ورود/خروج)
-        hud.shelter_requested.connect(_on_shelter_requested)
 
         shop = ShopUi.new()
         shop.world = self
@@ -322,11 +317,6 @@ func _ready() -> void:
         shop.use_slot_requested.connect(use_item)
         shop.bubble_advanced.connect(_on_bubble_advanced)
         shop.night_requested.connect(_on_night_pressed)
-        shop.closed.connect(func() -> void:
-                if not placing.is_empty():
-                        cancel_placement(false)
-        )
-
         # پنجرهٔ کوله‌پشتی + رادیو
         bp_ui = BackpackUi.new()
         bp_ui.world = self
@@ -346,6 +336,10 @@ func _ready() -> void:
         radio.closed.connect(func() -> void: events.release("radio"))
         shop.opened.connect(func() -> void: events.acquire("shop", EventManager.St.SHOP_OPEN))
         shop.closed.connect(func() -> void: events.release("shop"))
+        # v0.3.5 §3 — نگهبان همگام‌سازی قفل‌ها با وضعیت واقعی رابط: هر مسیرِ باز/بستن
+        # (سربرگ پنل، تعویض زبانه، لغو با پیام، بستن اجباری) بدون سیگنالِ فراموش‌شده
+        # هم قفل را درست آزاد/می‌گیرد — ریشهٔ «هنگ پس از خرید/بستن پنل» قطع می‌شود
+        events.ui_probe = _ui_lock_state
 
         economy.coins_changed.connect(_update_hud)
         economy.backpack_changed.connect(func() -> void: shop.refresh_backpack())
@@ -559,97 +553,18 @@ func _safe_return_from_roof() -> void:
                 climb = {"phase": "walk_in", "t": 0.0, "to_roof": false}
                 player.control_lock = true
 
-# ================= v0.3.4 §3 — پناهگاه امن آرش =================
-## زون پناهگاه: ورودی همکفِ برج (بدون تصویر جدید — ناحیهٔ درِ موجود)
-func shelter_zone() -> bool:
-        return can_play() and climb.is_empty() and not player.on_roof \
-                and not player.downed and shelter_state == "" \
-                and absf(player.position.x - TFTD.TOWER_X) <= float(TFTD.BALANCE.shelter_half) + 26.0
+## v0.3.5 §3 — وضعیت واقعی باز/بستهٔ رابط‌ها برای نگهبان EventManager
+## (تنها منبع حقیقت = خودِ رابط؛ نه سیگنال‌هایی که بعضی مسیرها صادر نمی‌کنند)
+func _ui_lock_state() -> Dictionary:
+        return {
+                "shop": shop.panel_open(),
+                "bp": bp_ui.panel_open(),
+                "radio": radio.panel_open(),
+                "ped": shop.ped_dialog_open(),
+                "pause": hud.pause_overlay != null and hud.pause_overlay.visible,
+                "world_paused": paused,
+        }
 
-## پناهگاه امن هنوز معتبر؟ — آسیب سنگین برج = به خطر افتادن امنیت (بالانس دستور)
-func shelter_safe() -> bool:
-        return tower_hp / maxf(1.0, tower_max) > float(TFTD.BALANCE.shelter_breach)
-
-## دکمهٔ تعامل پناهگاه (ورود/خروج) — مانند پله‌ها با راه‌رفتنِ دیده‌شده، بدون تلپورت
-func _on_shelter_requested() -> void:
-        if not can_play() or player.downed or not climb.is_empty():
-                return
-        if shelter_state == "":
-                if shelter_zone():
-                        _shelter_enter()
-        elif shelter_state == "in":
-                _shelter_exit()
-
-func _shelter_enter() -> void:
-        shelter_state = "entering"
-        shelter_t = 0.0
-        player.control_lock = true
-        mouse_down = false
-        fire_hold = false
-        # زامبی‌های تعقیب‌کننده فوراً به مأموریت ساختمان برمی‌گردند
-        _release_chase_all()
-
-func _shelter_exit() -> void:
-        shelter_state = "exiting"
-        shelter_t = 0.0
-        # خروج در سمت آخرین نگاه — طبیعی و بدون پرش
-        shelter_dir = 1 if player.facing_direction >= 0 else -1
-
-## پایان پاک‌سازی پناهگاه (منو/شروع تازه/بارگذاری)
-func _shelter_reset() -> void:
-        shelter_state = ""
-        shelter_t = 0.0
-        player.modulate.a = 1.0
-        player.control_lock = false
-        hud.set_shelter_prompt(false, "")
-
-## حلقهٔ پناهگاه — حرکت دیده‌شده به داخل در + نشانه‌گیری دکمه + نقض امنیت
-func _shelter_tick(dt: float) -> void:
-        var in_zone := shelter_zone() or shelter_state != ""
-        if shelter_state == "":
-                hud.set_shelter_prompt(in_zone and shelter_safe(), TFTD.SHELTER_MSG_ENTER)
-                return
-        match shelter_state:
-                "entering":
-                        hud.set_shelter_prompt(false, "")
-                        shelter_t += dt
-                        var tx := TFTD.TOWER_X
-                        var d1 := signf(tx - player.position.x)
-                        if absf(tx - player.position.x) > 3.0:
-                                player.position.x += d1 * TFTD.ARASH_SPEED * 0.72 * dt
-                                player.tick(dt, d1)
-                        else:
-                                shelter_state = "in"
-                                player.visible = true
-                                player.modulate.a = float(TFTD.BALANCE.shelter_alpha)
-                                player.tick(dt, 0.0)
-                                hud.set_shelter_banner(true)
-                                hud.set_shelter_prompt(true, TFTD.SHELTER_MSG_EXIT)
-                                _announce("در پناهگاه هستی", "زامبی‌ها نمی‌توانند آسیب بزنند — دفاع از برج ادامه دارد؛ خروج با دکمهٔ خروج")
-                "in":
-                        # پناهگاه در برابر زامبی فقط تا آسیب سنگین برج امن است
-                        hud.set_shelter_banner(shelter_safe())
-                        hud.set_shelter_prompt(shelter_safe(), TFTD.SHELTER_MSG_EXIT)
-                        if not shelter_safe():
-                                _announce("پناهگاه دیگر امن نیست!", "برج سنگین آسیب دیده — زامبی‌ها تا ورودی می‌رسند")
-                                _shelter_exit()
-                "exiting":
-                        shelter_t += dt
-                        var ex := TFTD.TOWER_X + shelter_dir * (float(TFTD.BALANCE.shelter_half) + 30.0)
-                        var d2 := signf(ex - player.position.x)
-                        if absf(ex - player.position.x) > 3.0:
-                                player.modulate.a = lerpf(float(TFTD.BALANCE.shelter_alpha), 1.0, minf(1.0, shelter_t / float(TFTD.BALANCE.shelter_walk_t)))
-                                player.position.x += d2 * TFTD.ARASH_SPEED * 0.72 * dt
-                                player.tick(dt, d2)
-                        else:
-                                player.modulate.a = 1.0
-                                shelter_state = ""
-                                player.control_lock = false
-                                hud.set_shelter_banner(false)
-                                hud.set_shelter_prompt(false, "")
-
-
-## مبدأ نمای دوربین (گوشهٔ بالا-چپ جهان) — برای اورلی‌های تمام‌صفحهٔ فضای جهان
 func cam_top_left() -> Vector2:
         if cam == null:
                 return Vector2.ZERO
@@ -787,8 +702,6 @@ func _to_menu_common() -> void:
         player.on_roof = false
         player.control_lock = false
         player.visible = true
-        # v0.3.4 §3 — پاک‌سازی وضعیت پناهگاه در بازگشت به منو
-        _shelter_reset()
         intro_active = false
         _story_on_done = Callable()
         subs.hide_now()
@@ -893,7 +806,6 @@ func start_game() -> void:
         traps = []
         peddler_stock = []
         placing = {}
-        _shelter_reset()          # v0.3.4 §3 — پناهگاه هم ریست کامل
         adren_t = 0.0
         regen = 0.0
         combo = 0
@@ -955,6 +867,8 @@ func start_game() -> void:
         radio.close_panel()
         subs.hide_now()
         cine = null
+        placing = {}                     # v0.3.5 — هیچ وضعیت نصبی به منو منتقل نمی‌شود
+        place_reject_n = 0
         _horde_listen_done = false
         _story_on_done = Callable()
         _update_hud()
@@ -1674,10 +1588,6 @@ func start_placement(kind: String) -> void:
         if player_down:
                 _announce("الان نمی‌شود", "آرش از پا افتاده — اول احیا کن")
                 return
-        # v0.3.4 §3 — حین حضور در پناهگاه نصب انجام نمی‌شود (اول خروج)
-        if shelter_state != "":
-                _announce("الان نمی‌شود", "اول از پناهگاه خارج شو")
-                return
         var is_trap := kind == "mine" or kind == "blade"
         if not placing.is_empty():
                 if str(placing.get("type", "")) == kind:
@@ -1842,14 +1752,30 @@ func gun_muzzle() -> Vector2:
         # طول لولهٔ منطقی هم با ضریب تناسب بدن مقیاس می‌شود تا با رندر یکی باشد
         return a + Vector2(cos(aim_angle), sin(aim_angle)) * ((float(w.barrel) + 6.0) * TFTD.GUN_K)
 
+## v0.3.5 §7 — سقف زاویهٔ شلیک به بالا (حدود ۲۰ درجه — دستور کاربر):
+## شلیک افقی/کمی رو به بالا آزاد، شلیک تقریباً عمودی به آسمان ممنوع؛
+## جهت چپ/رست حفظ می‌شود و همین تابع برای رندر لوله، دهانه و مسیر گلوله به‌کار می‌رود
+func _clamp_aim_angle(a: float) -> float:
+        if a >= 0.0:
+                return a                       # نیم‌صفحهٔ پایین (به سمت زمین) — آزاد
+        var max_up := deg_to_rad(float(TFTD.BALANCE.aim_max_up_deg))
+        var elev := minf(-a, PI + a)           # فاصلهٔ زاویه‌ای از افق در نیم‌صفحهٔ بالا
+        if elev <= max_up:
+                return a
+        var side := 0                          # سمت افقی حفظ شود (راست +۱ / چپ −۱)
+        if cos(a) > 0.0001:
+                side = 1
+        elif cos(a) < -0.0001:
+                side = -1
+        else:
+                side = 1 if player.facing_direction >= 0 else -1   # عمودِ کامل = سمت نگاه
+        return -max_up if side > 0 else -(PI - max_up)
+
 func update_aim() -> void:
         var a := gun_anchor()
-        aim_angle = atan2(mouse.y - a.y, mouse.x - a.x)
+        aim_angle = _clamp_aim_angle(atan2(mouse.y - a.y, mouse.x - a.x))
 
 func try_shoot() -> void:
-        # v0.3.4 §3 — داخل پناهگاه شلیک نمی‌شود (آرش پشت درِ ساختمان است)
-        if shelter_state != "":
-                return
         if fire_timer > 0:
                 return
         var wid := economy.current_weapon
@@ -1864,7 +1790,8 @@ func try_shoot() -> void:
         player.play_shot(wid, 1 if mouse.x >= player.position.x else -1)
         if player.shot_active:
                 m = player.shot_muzzle_world()
-                base_a = atan2(mouse.y - m.y, mouse.x - m.x)
+                # v0.3.5 §7 — مسیر گلوله هم از سقف زاویه پیروی می‌کند (نه فقط رندر لوله)
+                base_a = _clamp_aim_angle(atan2(mouse.y - m.y, mouse.x - m.x))
         var dmg := weapon_dmg()
         var is_pellet := int(w.pellets) > 1
         for i in range(int(w.pellets)):
@@ -2175,10 +2102,8 @@ func damage_tower(amount: float, src_x: float) -> void:
 ## · صفر شدن سلامتی = حالت ازپاافتادگی (۶ ثانیه فرصت احیا با آیتم درمان)
 ## · حین ازپاافتادگی گاز ثبت نمی‌شود؛ ارشان/برجک‌ها/تله به دفاع ادامه می‌دهند
 func damage_player(amount: float, src_x: float) -> void:
-        # v0.3.4 §3 — داخل پناهگاه زامبی‌ها نمی‌توانند آسیب بزنند (تا وقتی امن است)
+        # v0.3.5 §1 — پناهگاه حذف شد: آرش هرجا باشد از زامبی آسیب می‌بیند
         if mode != "playing" or player_iframe > 0.0 or player.on_roof or player_down:
-                return
-        if shelter_state == "in" and shelter_safe():
                 return
         player_hp = maxf(0.0, player_hp - economy.bite_damage(amount))
         player_iframe = float(TFTD.BALANCE.player_iframe)
@@ -2504,7 +2429,8 @@ func _process(delta: float) -> void:
         player.player_hp = player_hp
         player.player_max = player_max
         player.iframe = player_iframe
-        hud.update_player_hp(player_hp, player_max)
+        # v0.3.5 §2 — نوار سلامتی بالای صفحه حذف شد؛ تنها نمایش سلامتی آرش
+        # نوار کوچک بالای سر شخصیت است (با خود او و دوربین جابه‌جا می‌شود)
 
         # v0.2.9 — وضعیت زندهٔ نصب: دنبال‌کردن ماوس روی دسکتاپ + اعتبارسنجی هر فریم
         if not placing.is_empty() and can_play():
@@ -2522,9 +2448,6 @@ func _process(delta: float) -> void:
                 if tr3._dead:
                         traps.remove_at(i)
 
-        # ---- v0.3.4 §3 — حلقهٔ پناهگاه ----
-        _shelter_tick(dt)
-
         # ---------- v0.3.0 — حرکت آرش (بازسازی کنترل) ----------
         # v0.3.1 بخش ۳ — نرمی حرکت: شتاب کوتاه در شروع/تغییر جهت و توقف طبیعی هنگام
         # رهاکردن جوی‌استیک (بدون پرش سرعت)، بدون تغییر در پاسخ‌گویی (~۷۰ms)
@@ -2539,8 +2462,7 @@ func _process(delta: float) -> void:
                 mv_raw = joystick_vec if absf(joystick_vec) > 0.02 else float(kd)
                 mv_raw = clampf(mv_raw, -1.0, 1.0)
                 # v0.3.2 بخش ۷ — حین ازپاافتادگی ورودی حرکت قفل است (شمارش احیا جریان دارد)
-                # v0.3.4 §3 — حین حضور در پناهگاه هم حرکت قفل است (خروج با دکمهٔ خروج)
-                if player.control_lock or not climb.is_empty() or player.downed or shelter_state != "":
+                if player.control_lock or not climb.is_empty() or player.downed:
                         mv_raw = 0.0
         _move_vel = move_toward(_move_vel, mv_raw,
                         (13.0 if absf(mv_raw) > 0.05 else 19.0) * dt)
@@ -3013,8 +2935,4 @@ func _unhandled_input(event: InputEvent) -> void:
                 # v0.3.0 — پله‌ها (دسکتاپ): F = رفتن به بام / پایین آمدن از دریچه
                 elif keycode == KEY_F:
                         _on_stair_requested()
-                        return
-                # v0.3.4 §3 — پناهگاه (دسکتاپ): X = ورود/خروج پناهگاه امن
-                elif keycode == KEY_X:
-                        _on_shelter_requested()
                         return

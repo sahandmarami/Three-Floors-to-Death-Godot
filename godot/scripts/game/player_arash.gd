@@ -236,8 +236,9 @@ func _draw() -> void:
                 if gold_ammo:
                         ring = Color(1, 0.86, 0.4, a)
                 Gfx.ellipse_stroke(self, 0, 1, 14 * k, 5 * k, ring, 2)
-        # ---- v0.3.1 بخش ۴ — نوار سلامتی آرش بالای سر (فقط وقتی کامل نیست) ----
-        if player_hp < player_max - 0.01 and player_hp > 0.0:
+        # ---- v0.3.5 §2 — نوار سلامتی آرش بالای سر (تنها نمایش سلامتی — پس از حذف
+        # قرص بالای صفحه؛ همیشه نمایان تا بازیکن همیشه وضعیت خودش را ببیند) ----
+        if player_hp > 0.0:
                 var bw := 34.0
                 var by := -82.0
                 var r2 := clampf(player_hp / maxf(1.0, player_max), 0.0, 1.0)

@@ -50,6 +50,11 @@ var gate: ModalGate = null           # v0.2.7 — دروازهٔ مودال (ت�
 var _pending: Array = []            # صف: [{"owner","state","on_grant"}] — وضعیت: در انتظار
 var _retry_t := 0.0
 var _grace_left := -1.0             # شمارش معکوس مهلتِ آرام بعد از IDLE شدن
+# v0.3.5 §3 — نگهبان همگام‌سازی قفل‌ها با وضعیت واقعی رابط:
+# World یک Callable می‌دهد که وضعیت واقعی باز/بستهٔ shop/bp/radio/ped را برمی‌گرداند؛
+# هر مسیرِ باز/بستنی که سیگنال را فراموش کند این‌جا ترمیم می‌شود — هیچ هنگِ همیشگی
+# از «قفل رها نشده» یا «پنل بازِ بی‌قفل» دیگر ممکن نیست.
+var ui_probe: Callable = Callable()
 
 func _ready() -> void:
         name = "EventManager"
@@ -129,6 +134,7 @@ func has_pending(id: String) -> bool:
 
 ## حلقهٔ بررسی صف — هر RETRY_INTERVAL ثانیه؛ ورود بعد از مهلتِ آرامِ پس از IDLE
 func _process(dt: float) -> void:
+        _sync_ui_locks()
         if _pending.is_empty():
                 _grace_left = -1.0
                 return
@@ -159,3 +165,28 @@ func describe() -> String:
                         ids.append(str(p.get("owner", "")))
                 s += " ← صف: " + ",".join(ids)
         return s
+
+## v0.3.5 §3 — نگهبان: قفل‌ها باید دقیقاً آینهٔ وضعیت واقعی رابط باشند.
+##   · پنلِ بازِ بی‌قفل (سیگنال opened از دست رفته) → از IDLE قفل گرفته می‌شود
+##   · قفلِ بدون پنل (سیگنال closed از دست رفته — ریشهٔ هنگ پس از خرید) → آزاد می‌شود
+##   · مکثِ «pause» هم با پرچم world.paused همگام می‌شود (پرچم گم‌شده ترمیم می‌شود)
+func _sync_ui_locks() -> void:
+        if not ui_probe.is_valid():
+                return
+        var s: Dictionary = ui_probe.call()
+        _reconcile("shop", St.SHOP_OPEN, bool(s.get("shop", false)))
+        _reconcile("bp", St.INVENTORY_OPEN, bool(s.get("bp", false)))
+        _reconcile("radio", St.RADIO_ACTIVE, bool(s.get("radio", false)))
+        _reconcile("ped", St.MERCHANT_ACTIVE, bool(s.get("ped", false)))
+        # مکث: قفل pause فقط تا وقتی معتبر است که بازی واقعاً مکث‌شده یا پنجرهٔ مکث باز است
+        var wpaused := bool(s.get("world_paused", false))
+        var pause_ui := bool(s.get("pause", false))
+        if owner_id == "pause" and not wpaused and not pause_ui:
+                release("pause")
+
+## همگام‌سازی یک قفل مشخص — فقط وقتی وضعیت واقعی با قفل فعلی ناسازگار است
+func _reconcile(id: String, st: St, ui_open: bool) -> void:
+        if ui_open and owner_id == "" and state == St.IDLE and _pending.is_empty():
+                _grant(id, st)
+        elif not ui_open and owner_id == id:
+                release(id)

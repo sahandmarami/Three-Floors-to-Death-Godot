@@ -211,7 +211,7 @@ func _process(dt: float) -> void:
                                 world._clear_zombies()
                                 world.spawn_queue = []
                                 step = 26; t = 0.0
-                26: # پناهگاه — ورود دیده‌شده
+                26: # v0.3.5 — صحنهٔ پناهگاه حذف شد (خانهٔ امن از بازی برداشته شد) — نبرد زمینی
                         if t > 0.5:
                                 world.player.position = Vector2(TFTD.TOWER_X + 42.0, TFTD.GROUND_Y)
                                 world.player.control_lock = false
@@ -220,17 +220,14 @@ func _process(dt: float) -> void:
                                 zd.hp = 999999.0
                                 zd.max_hp = 999999.0
                                 world.spawn_queue = []
-                                world._on_shelter_requested()
-                                _mark("shelter_enter")
+                                _mark("ground_fight")
                                 step = 27; t = 0.0
                 27:
                         if t > 2.6:
-                                world._on_shelter_requested()
-                                _mark("shelter_exit")
+                                _mark("ground_fight_end")
                                 step = 28; t = 0.0
                 28: # رگبار پایانی — چند زامبی + رگبار برجک‌ها
                         if t > 2.6:
-                                world.shelter_state = ""
                                 world.player.modulate.a = 1.0
                                 world.player.control_lock = false
                                 world.player.position = Vector2(TFTD.TOWER_X - 200.0, TFTD.GROUND_Y)

@@ -27,7 +27,7 @@ signal night_hint_ack
 signal backpack_pressed
 signal radio_pressed
 signal exit_requested
-signal shelter_requested      # v0.3.4 §3 — ورود/خروج پناهگاه امن
+# v0.3.5 §1 — سیگنال/دکمهٔ پناهگاه امن حذف شد (دستور حذف کامل خانهٔ امن)
 
 var font_black: FontFile = null
 var font_semi: FontFile = null
@@ -41,8 +41,7 @@ var wave_label: Label
 var coins_label: Label
 var hp_fill: ColorRect
 var hp_text: Label
-var php_fill: ColorRect            # v0.3.2 بخش ۷ — نوار سلامتی آرش در نوار بالا (مستقل از برج)
-var php_text: Label
+# v0.3.5 §2 — قرص سلامتی آرش از نوار بالا حذف شد؛ نمایش سلامتی = نوار کوچک بالای سر شخصیت
 var down_card: PanelContainer      # v0.3.2 بخش ۷ — بنر ازپاافتادگی + شمارش معکوس احیا
 var down_sub: Label
 var over_title: Label              # عنوان صفحهٔ باخت — دو نوع شکست جدا (بخش ۷)
@@ -58,9 +57,7 @@ var joystick: GameJoystick
 var btn_fire: Button
 var btn_stair: Button
 var _stair_avail := false
-var btn_shelter: Button                 # v0.3.4 §3 — دکمهٔ ورود/خروج پناهگاه
-var shelter_banner: PanelContainer      # v0.3.4 §3 — نشانهٔ واضح «در پناهگاه» روی صفحه
-var _shelter_avail := false
+# v0.3.5 §1 — btn_shelter/shelter_banner حذف شدند
 
 var menu_overlay: Control
 var pause_overlay: Control
@@ -258,38 +255,8 @@ func _build() -> void:
         wave_pill.add_child(wave_box)
         right_group.add_child(wave_pill)
 
-        # v0.3.2 بخش ۷ — قرص سلامتی آرش (نماد «شخص» + آبی) — کاملاً متمایز از قلبِ برج
-        # تا بازیکن سلامتی خودش را با استحکام ساختمان اشتباه نگیرد
-        var php_pill := UiKit.hud_pill()
-        php_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        var php_box := HBoxContainer.new()
-        php_box.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        php_box.add_theme_constant_override("separation", 7)
-        php_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        php_box.add_child(_glyph("person", 17, Color("#8fd6ff")))
-        var php_track := Panel.new()
-        var ptsb := StyleBoxFlat.new()
-        ptsb.bg_color = Color("#0c1424")
-        ptsb.border_color = Color("#2c4a6e")
-        ptsb.set_border_width_all(1)
-        ptsb.set_corner_radius_all(8)
-        php_track.add_theme_stylebox_override("panel", ptsb)
-        php_track.custom_minimum_size = Vector2(HP_BAR_W, HP_BAR_H)
-        php_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        php_fill = ColorRect.new()
-        php_fill.color = Color("#5fd0f6")
-        php_fill.set_anchors_preset(Control.PRESET_FULL_RECT)
-        php_fill.offset_left = 1
-        php_fill.offset_top = 1
-        php_fill.offset_bottom = -1
-        php_fill.offset_right = -1
-        php_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        php_track.add_child(php_fill)
-        php_box.add_child(php_track)
-        php_text = _rtl(_label("۱۰۰/۱۰۰", 12, Color("#eef2ff"), font_bold))
-        php_box.add_child(php_text)
-        php_pill.add_child(php_box)
-        right_group.add_child(php_pill)
+        # v0.3.5 §2 — قرص سلامتی آرش از نوار بالا حذف شد (دستور: نوار باید بالای سر
+ # شخصیت باشد — در PlayerArash._draw رسم می‌شود و با آرش/دوربین حرکت می‌کند)
 
         # جون برج (#healthBar داخل hud-item) — RTL: قلب راست، نوار وسط، متن چپ
         var hp_pill := UiKit.hud_pill()
@@ -587,41 +554,7 @@ func _build() -> void:
         btn_stair.pressed.connect(func() -> void: stair_requested.emit())
         root.add_child(btn_stair)
 
-        # v0.3.4 §3 — دکمهٔ پناهگاه امن (ورود/خروج) — بالای دکمهٔ پله‌ها تا تداخل نکنند
-        btn_shelter = UiKit.sec_button(TFTD.SHELTER_MSG_ENTER, 15, 14)
-        btn_shelter.name = "BtnShelter"
-        btn_shelter.custom_minimum_size = Vector2(220, 46)
-        btn_shelter.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-        btn_shelter.grow_vertical = Control.GROW_DIRECTION_BEGIN
-        btn_shelter.grow_horizontal = Control.GROW_DIRECTION_BOTH
-        btn_shelter.offset_bottom = -152.0
-        btn_shelter.visible = false
-        btn_shelter.pressed.connect(func() -> void: shelter_requested.emit())
-        root.add_child(btn_shelter)
-
-        # v0.3.4 §3 — نشانهٔ واضح حضور در پناهگاه (چیپ سبز بالای صفحه، بدون مسیر ورودی)
-        shelter_banner = PanelContainer.new()
-        var shb := StyleBoxFlat.new()
-        shb.bg_color = Color(0.14, 0.36, 0.18, 0.92)
-        shb.set_corner_radius_all(999)
-        shb.border_color = Color(0.435, 0.808, 0.384, 0.8)
-        shb.set_border_width_all(2)
-        shb.content_margin_left = 16
-        shb.content_margin_right = 16
-        shb.content_margin_top = 6
-        shb.content_margin_bottom = 6
-        shelter_banner.add_theme_stylebox_override("panel", shb)
-        shelter_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-        shelter_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
-        shelter_banner.offset_top = 64.0
-        var sh_box := HBoxContainer.new()
-        sh_box.add_theme_constant_override("separation", 7)
-        sh_box.add_child(_glyph("shield", 15, Color(0.7, 0.95, 0.66)))
-        sh_box.add_child(_rtl(_label("در پناهگاه امن — دفاع ادامه دارد", 13, Color(0.82, 0.95, 0.78), font_semi)))
-        shelter_banner.add_child(sh_box)
-        shelter_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        shelter_banner.visible = false
-        root.add_child(shelter_banner)
+        # v0.3.5 §1 — دکمه/بنر پناهگاه حذف شد (حذف کامل خانهٔ امن)
 
         _build_menu(_over_root)
         _build_pause(_over_root)
@@ -736,7 +669,7 @@ func _build_menu(root: Control) -> void:
         # v0.2.6 بند ۳ — پیل «سازنده» از منوی اصلی حذف شد (دربارهٔ بازی فقط با دکمهٔ خودش)
 
         # پایین-راست: چیپ نسخه (#ver42 مرجع) — فقط در منو
-        var ver := _label("v0.2.8 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
+        var ver := _label("v0.3.5 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
         ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
         ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
         ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -1387,14 +1320,10 @@ func update_hud(ratio: float, hp: int, max_hp: int, coins: int, wave_txt: String
         coins_label.text = Gfx.fa_num(coins)
         wave_label.text = wave_txt
 
-## v0.3.2 بخش ۷ — همگام‌سازی قرص سلامتی آرش (مستقل از جون برج)
-func update_player_hp(hp: float, mx: float) -> void:
-        if php_fill == null:
-                return
-        var r := clampf(hp / maxf(1.0, mx), 0.0, 1.0)
-        php_fill.anchor_right = r
-        php_fill.color = Color("#5fd0f6") if r > 0.5 else (Color("#f0b53a") if r > 0.25 else Color("#ef4d38"))
-        php_text.text = "%s/%s" % [Gfx.fa_num(int(ceil(hp))), Gfx.fa_num(int(mx))]
+## v0.3.5 §2 — قرص سلامتی آرش حذف شد؛ این تابع دیگر رابطی به‌روز نمی‌کند
+## (سلامتی روی نوار بالای سر شخصیت در PlayerArash._draw نمایش داده می‌شود)
+func update_player_hp(_hp: float, _mx: float) -> void:
+        pass
 
 ## v0.3.2 بخش ۷ — بنر ازپاافتادگی: نمایش/پنهان‌سازی
 func show_player_down(on: bool, total: float) -> void:
@@ -1465,8 +1394,6 @@ func set_menu_mode(v: bool) -> void:
                 joystick.visible = false
                 btn_fire.visible = false
                 btn_stair.visible = false
-                btn_shelter.visible = false
-                shelter_banner.visible = false
 
 func show_pause(v: bool) -> void:
         pause_overlay.visible = v
@@ -1509,25 +1436,6 @@ func hide_overlays() -> void:
         # v0.3.4 §7 — همگام‌سازی کامل وضعیت توقف: آیکون نوار بالا هم به pause برمی‌گردد
         if pause_tex_btn != null:
                 pause_tex_btn.texture_normal = UiKit.btn_tex("icon_pause.png")
-        set_shelter_banner(false)
-        set_shelter_prompt(false, "")
-
-# ================= v0.3.4 §3 — رابط پناهگاه =================
-## دکمهٔ ورود/خروج پناهگاه (مثل دکمهٔ پله‌ها — توسط World همگام می‌شود)
-func set_shelter_prompt(on: bool, label: String) -> void:
-        _shelter_avail = on
-        if on and btn_shelter != null:
-                btn_shelter.text = label
-                btn_shelter.visible = true
-        elif btn_shelter != null and _shelter_avail == false:
-                btn_shelter.visible = false
-        elif btn_shelter != null:
-                btn_shelter.visible = false
-
-## نشانهٔ واضح «در پناهگاه» — چیپ سبز بالای صفحه
-func set_shelter_banner(on: bool) -> void:
-        if shelter_banner != null:
-                shelter_banner.visible = on
 
 # ================= صدا =================
 func _toggle_mute() -> void:
@@ -1542,7 +1450,6 @@ func _apply_input_mode() -> void:
         joystick.visible = false            # فقط در _process همگام می‌شود
         btn_fire.visible = false
         btn_stair.visible = false
-        btn_shelter.visible = false         # v0.3.4 §3
 
 ## همگام‌سازی هر فریم: فلش‌ها فقط روی لمس، در گیم‌پلی، بدون رابط باز
 ## v0.3.4 §10 — رادیو: روزِ موج≥۴، یا شبِ موج≥۴ وقتی تصمیم شب ۳ «بررسی همان امشب» بوده
@@ -1565,8 +1472,6 @@ func _process(_delta: float) -> void:
         joystick.visible = touch_ui
         btn_fire.visible = touch_ui
         btn_stair.visible = _stair_avail and gameplay and not ui_blocked
-        # v0.3.4 §3 — دکمهٔ پناهگاه مستقل از touch_mode (دسکتاپ هم دارد — کلید X)
-        btn_shelter.visible = _shelter_avail and gameplay and not ui_blocked
         # رادیو: روز، موج ≥۴، حل‌نشده + حالت «بررسی همان امشب» شب‌هنگام (avail مرجع)
         var radio_ok: bool = world.wave >= 4 or int(world.economy.saved_wave) >= 4
         var radio_mode: bool = world.mode == "day" or \

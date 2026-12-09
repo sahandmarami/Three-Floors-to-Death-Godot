@@ -138,11 +138,9 @@ func tick(dt: float, tower_x: float, base_half: float, rank_side: int) -> void:
         shot_aggro = maxf(0.0, shot_aggro - dt)
         var px := INF
         var p_alive := false
-        # v0.3.4 §3 — آرش داخل پناهگاه امن برای زامبی‌ها «نامرئی» است:
-        # همه به ساختمان حمله می‌کنند؛ فقط پس از خروج (یا نقض امنیت) دیده می‌شود
-        var sheltered: bool = world != null and world.shelter_state == "in" and world.shelter_safe()
+        # v0.3.5 §1 — پناهگاه حذف شد: آرش همیشه برای زامبی‌ها قابل‌هدف است
         if world != null and world.player != null and world.can_play() \
-                        and not world.player.on_roof and not world.player.downed and not sheltered:
+                        and not world.player.on_roof and not world.player.downed:
                 px = world.player.position.x
                 p_alive = float(world.player_hp) > 0.0
         if p_alive:

@@ -912,6 +912,22 @@ func _v032_checks() -> void:
                 < float(world.audio.GUN_GAIN.get("shootP", 1.0)), "0.7 < 1.0")
         check("v033 no video-derived shot files left", not FileAccess.file_exists("res://assets/audio/extracted/pistol.ogg")
                 and not FileAccess.file_exists("res://assets/audio/extracted/shotgun.ogg"), "extracted/ حذف شد")
+        # ---------- v0.3.5 — ایستا ----------
+        check("v035 shelter fully removed (defs)", not TFTD.BALANCE.has("shelter_half")
+                and not TFTD.BALANCE.has("shelter_alpha"), "خانهٔ امن حذف شد")
+        check("v035 aim cap defined (~20deg)", TFTD.BALANCE.has("aim_max_up_deg") and absf(float(TFTD.BALANCE.aim_max_up_deg) - 20.0) < 0.01)
+        check("v035 world has no shelter state", world != null and not ("shelter_state" in world))
+        check("v035 hud has no shelter UI", world.hud != null and not ("btn_shelter" in world.hud)
+                and not world.hud.has_signal("shelter_requested"))
+        check("v035 hud has no top player-HP pill", world.hud != null and not ("php_fill" in world.hud),
+                "سلامتی فقط بالای سر شخصیت")
+        check("v035 night backdrop preloaded", world.backdrop != null and world.backdrop.night_loaded,
+                "پیش‌بارگذاری استریم شب — ضد هنگ شروع شب")
+        check("v035 event watchdog wired", world.events != null and world.events.ui_probe.is_valid(),
+                "نگهبان قفل‌ها — ضد هنگ پس از خرید")
+        check("v035 shop state machine wired", world.shop != null and world.shop.get("_ui_open") != null)
+        check("v035 trap placement bar supported", world.shop != null and world.shop.has_method("show_placement"))
+        check("v035 turret ghost exists", world.place_ghost != null)
 
 # ---------- کمکی‌های تست ----------
 func economy_hp_after(w: World) -> float:

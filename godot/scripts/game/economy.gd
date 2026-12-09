@@ -153,7 +153,7 @@ func collect_save() -> Dictionary:
                 d["traps"] = trlist
                 d["arashX"] = float(world.player.position.x)
                 d["playerHp"] = float(world.player_hp)
-                d["shelterIn"] = bool(world.shelter_state == "in")
+                # v0.3.5 §1 — shelterIn حذف شد (خانهٔ امن کاملاً از بازی برداشته شد)
         else:
                 d["peddlerStock"] = []
                 d["peddlerHere"] = false
@@ -162,7 +162,6 @@ func collect_save() -> Dictionary:
                 d["traps"] = []
                 d["arashX"] = 0.0
                 d["playerHp"] = float(TFTD.BALANCE.player_hp_max)
-                d["shelterIn"] = false
         d["videosSeen"] = videos_seen.duplicate()
         return d
 

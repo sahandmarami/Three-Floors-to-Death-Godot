@@ -39,6 +39,9 @@ var tab := "up"
 var collapsed := true
 var _was_night := false
 var _ped_coins_sync := -1       # آخرین سکه‌های دیده‌شده در دیالوگ فروشنده — برای تازه‌سازی دکمهٔ خرید
+# v0.3.5 §3 — ماشین وضعیت باز/بستهٔ پنل: سیگنال‌های opened/closed دقیقاً از
+# وضعیت واقعیِ panel.visible+collapsed مشتق می‌شوند (تک‌مرجع؛ ضد سیگنالِ فراموش‌شده)
+var _ui_open := false
 
 # حباب گفتگوی فروشنده
 var bubble: PanelContainer
@@ -335,6 +338,20 @@ func _apply_collapsed() -> void:
         head_chev.queue_redraw()
         # v0.3.2 بخش ۵/۹ — عرض جمع‌وجور: ۱۵۰ جمع‌شده / ۲۵۰ باز
         panel.custom_minimum_size.x = 150 if collapsed else 250
+        _sync_open_state()
+
+## v0.3.5 §3 — همگام‌سازی سیگنال باز/بسته با وضعیت واقعی پنل (ضدتکرار):
+## · جمع‌شدن با سربرگ/شروع نصب = closed → قفل SHOP_OPEN آزاد (ریشهٔ هنگِ پس از خرید)
+## · باز شدن از هر مسیر = opened → قفل گرفته می‌شود (فروشگاه مودال واقعی می‌ماند)
+func _sync_open_state() -> void:
+        var open_now := panel != null and is_instance_valid(panel) and panel.visible and not collapsed
+        if open_now == _ui_open:
+                return
+        _ui_open = open_now
+        if open_now:
+                opened.emit()
+        else:
+                closed.emit()
 
 func toggle_panel() -> void:
         collapsed = not collapsed
@@ -349,16 +366,16 @@ func open_panel(for_tab: String) -> void:
         if for_tab != "":
                 tab = for_tab
         collapsed = false
-        _apply_collapsed()
         panel.visible = true
+        _apply_collapsed()
         refresh()
-        opened.emit()
+        _sync_open_state()
 
 func _on_close() -> void:
         ## بستن مثل مرجع = جمع‌شدن به قرص سربرگ (پنل در گیم‌پلی همیشه هست)
         collapsed = true
-        _apply_collapsed()
-        closed.emit()
+        _apply_collapsed()      # → _sync_open_state → closed (آزادسازی قفل فروشگاه)
+        _sync_open_state()
 
 func toggle_from_key() -> void:
         ## کلید B — مثل مرجع: جمع/باز کردن پنل
@@ -643,9 +660,11 @@ func open_ped_dialog() -> void:
         if world == null or world.peddler_stock.is_empty():
                 return
         # انحصار رابط‌ها (بخش ۶): پنل ساخت‌وساز بسته + دکمهٔ ماه مخفی
+        # v0.3.5 §3 — قبلاً panel.visible=false قبل از چکِ سیگنال بود و قفل
+        # SHOP_OPEN می‌ماند → بعد از بستن دیالوگ، دنیا برای همیشه متوقف می‌ماند
         collapsed = true
-        _apply_collapsed()
         panel.visible = false
+        _apply_collapsed()          # → _sync_open_state → closed → آزادسازی قفل shop
         for c in ped_stock_box.get_children():
                 ped_stock_box.remove_child(c)
                 c.queue_free()
@@ -662,11 +681,6 @@ func open_ped_dialog() -> void:
         _ped_coins_sync = int(world.coins)
         _fit_ped_scroll()
         ped_dialog.visible = true
-        # v0.3.4 §7 — پنل ساخت‌وساز واقعاً پنهان می‌شود → قفل «shop» هم باید آزاد شود
-        # (قبلاً فقط visible=false بود؛ قفل SHOP_OPEN می‌ماند و کوله/رادیو «الان نمی‌شود»)
-        if panel.visible:
-                panel.visible = false
-                closed.emit()
         # v0.2.7 بخش ۱۰ — پنجرهٔ دستفروش هم مودال است: دنیا متوقف می‌شود اما
         # دیالوگِ خودِ تعامل (خداحافظی ملاقات ۱) اجازهٔ فعالیت دارد (keep_subs)
         if world != null and world.gate != null:
@@ -1237,8 +1251,9 @@ func _process(_delta: float) -> void:
         var gameplay := m == "playing" or m == "intermission" or m == "day"
         # کل لایهٔ فروشگاه در منو مخفی: پنل + کوله + حباب + دکمهٔ شب (menu-mode مرجع)
         root.visible = gameplay
-        if not gameplay:
-                ped_dialog.visible = false
+        # v0.3.5 §3 — بستن دیالوگ دستفروش بیرون از گیم‌پلی = آزادسازی درست قفل مودال
+        if not gameplay and ped_dialog.visible:
+                close_ped_dialog()
         # دکمهٔ شب شناور پایین-راست: فقط روز، پنل جمع، بدون دیالوگ/گذار شب/پیام آموزشی
         var hint_open: bool = world.hud != null and world.hud.night_hint_overlay != null \
                 and world.hud.night_hint_overlay.visible
@@ -1327,16 +1342,22 @@ func _build_placement_bar() -> void:
                         world.cancel_placement(true))
         h.add_child(place_no_btn)
 
-## گام ۳..۴ — برجک انتخاب شد؛ نوار با نام/قیمت/آیکون ظاهر می‌شود
+## گام ۳..۴ — برجک/تله انتخاب شد؛ نوار با نام/قیمت/آیکون ظاهر می‌شود
+## v0.3.5 §6 — مین/تیغ هم نوار تأیید/انصراف دارند (قبلاً زود-return می‌شد و روی
+## دستگاه لمسی هیچ دکمهٔ تأییدی برای تله ظاهر نمی‌شد)
 func show_placement(kind: String) -> void:
         place_kind = kind
-        if not TFTD.TURRETS.has(kind):
-                return
-        var td: Dictionary = TFTD.TURRETS[kind]
-        place_name.text = str(td.name)
-        place_price.text = Gfx.fa_num(int(td.price))
-        var icon_path := str(TFTD.TILE_TEX.get(kind, ""))
-        place_icon.texture = _tex(icon_path) if icon_path != "" else null
+        if TFTD.TURRETS.has(kind):
+                var td: Dictionary = TFTD.TURRETS[kind]
+                place_name.text = str(td.name)
+                place_price.text = Gfx.fa_num(int(td.price))
+                var icon_path := str(TFTD.TILE_TEX.get(kind, ""))
+                place_icon.texture = _tex(icon_path) if icon_path != "" else null
+        else:
+                var is_mine := kind == "mine"
+                place_name.text = "مین" if is_mine else "تیغ خاردار"
+                place_price.text = Gfx.fa_num(int(TFTD.BALANCE.mine_price) if is_mine else int(TFTD.BALANCE.blade_price))
+                place_icon.texture = null
         place_reason.text = "محل نصب را انتخاب کن..."
         place_reason.add_theme_color_override("font_color", Color("#d7e0f5"))
         place_ok_btn.disabled = true
@@ -1366,7 +1387,7 @@ func hide_placement() -> void:
 func hide_overlays_close() -> void:
         panel.visible = false
         collapsed = true
-        _apply_collapsed()
+        _apply_collapsed()      # → _sync_open_state → closed → آزادسازی قفل shop
         ped_dialog.visible = false
         hide_bubble()
         hide_placement()
