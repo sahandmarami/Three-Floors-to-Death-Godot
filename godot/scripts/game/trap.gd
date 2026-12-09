@@ -49,8 +49,12 @@ func _draw() -> void:
                 return
         var lvl := int(world.economy.upgrades.trap)
         # صفحات خار روی زمین دو طرف پایهٔ برج
+        # v0.3.6 §4 — ریشهٔ «دیده‌نشدن تلهٔ پایه زیر ساختمان»: _draw() در مختصات
+        # «محلی» نسبت به مرکز نود ترسیم می‌شود؛ افزودن position.x (TFTD.TOWER_X=۱۲۰۰)
+        # یعنی جابه‌جایی دوباره به راستِ دور — صفحات خار ۱۲۰۰px بیرون از صحنه رسم
+        # می‌شدند (گزارش کاربر). حالا فقط آفست نسبت به مرکز نود (۰،۰):
         for side: int in [-1, 1]:
-                var x0: float = position.x + float(side) * (TFTD.TOWER_BASE_HALF - 6.0)
+                var x0: float = float(side) * (TFTD.TOWER_BASE_HALF - 6.0)
                 var x1: float = x0 + float(side) * (26.0 + 6.0 * float(lvl))
                 Gfx.rr_fill(self, minf(x0, x1), -6.0, absf(x1 - x0), 7.0, 2.0, Color(0.12, 0.16, 0.2, 0.9))
                 # دندانه‌ها

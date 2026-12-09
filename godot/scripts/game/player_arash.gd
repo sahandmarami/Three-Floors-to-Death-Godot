@@ -140,6 +140,18 @@ func shot_muzzle_world() -> Vector2:
         var ml: Vector2 = sd.muzzle_local
         return position + Vector2(float(ml.x) * float(shot_side), float(ml.y)) * TFTD.ARASH_SCALE
 
+## v0.3.6 §1 — دهانهٔ واقعی سلاح حتی خارج از انیمیشن شلیک:
+## مسیر قدیمیِ «gun_muzzle برداری» گلوله را از ارتفاع زانو و داخل بدن بیرون می‌داد؛
+## حالا هر مسیر شلیکی بدون انیمیشن هم از نوک لولهٔ اندازه‌گیری‌شدهٔ همان سلاح خارج
+## می‌شود (مختصات muzzle_local با فلیپ scale.x منفی — سمت = جهت نگاه فعلی)
+func muzzle_world_any(side: int = 0) -> Vector2:
+        var s := side if side != 0 else facing_direction
+        var sd: Dictionary = TFTD.SHOT_SETS.get(weapon_id, {})
+        if sd.is_empty():
+                return position + Vector2(0.0, TFTD.GUN_KNEE_Y)
+        var ml: Vector2 = sd.muzzle_local
+        return position + Vector2(float(ml.x) * float(s), float(ml.y)) * TFTD.ARASH_SCALE
+
 ## حلقهٔ انیمیشن — move = مقدار آنالوگ حرکت (−۱..+۱؛ ۰ = ایستاده)
 func tick(dt: float, move: float) -> void:
         anim_time += dt

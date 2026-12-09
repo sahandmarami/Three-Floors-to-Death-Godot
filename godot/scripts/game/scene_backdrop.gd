@@ -29,30 +29,63 @@ var _night_on := false
 # v0.2.9 — آستانهٔ بسیار ملایم‌تر شد: در v0.2.8 با ۶ ثانیه زیر ۲۵fps ویدیو برای
 # همیشه خاموش می‌شد و «محیط قبلی» جای ویدیوهای کاربر را می‌گرفت (گزارش کاربر)؛
 # روی دستگاه‌های متوسط اولین شب (کامپایل شیدر + موج) می‌توانست محافظ را فعال کند.
-# حالا فقط افت واقعی و پایدار (زیر ۱۵fps به‌مدت ۱۵ ثانیه در حال بازی) ویدیو را
-# تعطیل می‌کند تا بازی قابل‌اجرا بماند؛ بازی‌های سالم هرگز آن را نمی‌بینند.
+# v0.3.6 §2 — دو اصلاح ریشه‌ای بر پایهٔ گزارش کاربر («پریدن ویدیو و بازگشت محیط قبلی»):
+#   ۱) افت موقت فریم یا مکث/توقف دیگر ویدیو را برای همیشه تعطیل نمی‌کند:
+#      · حین توقف درخت (مودال/تنظیمات/مکث) و حین گذار روز↔شب شمارنده جمع نمی‌شود؛
+#      · تعطیلی موقتی است — اگر فریم‌ها FPS_RECOVER_SEC ثانیه سالم بمانند، ویدیو
+#        خودکار برمی‌گردد (available=true؛ World هم Scenery/GroundStrip را برمی‌گرداند).
+#   ۲) تعطیلی فقط با افت واقعی و پایدار در حال بازی: زیر ۱۵fps به‌مدت ۱۵ ثانیه.
 const FPS_MIN := 15.0
 const FPS_GRACE_SEC := 15.0
+const FPS_RECOVER_MIN := 24.0     # آستانهٔ «سالم» برای بازگشت ویدیو
+const FPS_RECOVER_SEC := 8.0      # مدت سلامت لازم برای بازگشت ویدیو
 var _slow_t := 0.0
-var _disabled := false
+var _disabled := false            # تعطیلی موقتی محافظ — با سلامت پایدار برگشت‌پذیر
+var _recover_t := 0.0
 
 func _process(delta: float) -> void:
-        if _disabled or not _active or not available:
+        if not _active or not available:
                 return
         if OS.get_environment("TFTD_NO_FPS_GUARD") != "":
                 return
+        # حین مکثِ درخت (مودال/توقف) FPS واقعیِ گیم‌پلی معنا ندارد — نه جمع نه بازیابی
+        var tree := get_tree()
+        if tree != null and tree.paused:
+                _slow_t = 0.0
+                return
         var fps := Engine.get_frames_per_second()
+        if _disabled:
+                # تعطیلی موقت — منتظر سلامت پایدار فریم‌ها برای بازگشت ویدیو
+                if fps >= FPS_RECOVER_MIN:
+                        _recover_t += delta
+                        if _recover_t >= FPS_RECOVER_SEC:
+                                _disabled = false
+                                _recover_t = 0.0
+                                available = true
+                                print("[SceneBackdrop] FPS سالم شد — بازگشت ویدیوی روز/شب")
+                else:
+                        _recover_t = 0.0
+                return
         if fps > 0.0 and fps < FPS_MIN:
                 _slow_t += delta
                 if _slow_t >= FPS_GRACE_SEC:
-                        _disabled = true
-                        available = false
-                        set_alpha_raw(0.0, 0.0)
-                        _apply(day_player, false, true)
-                        _apply(night_player, false, false)
-                        print("[SceneBackdrop] FPS پایین (", fps, ") — بازگشت به محیط برنامه‌ای")
+                        _disable_video_temporarily(fps)
         else:
                 _slow_t = maxf(0.0, _slow_t - delta * 2.0)
+
+## تعطیلی موقت ویدیو (بازیابی‌پذیر) — محیط برنامه‌ای موقتاً جای آن را می‌گیرد
+func _disable_video_temporarily(fps: float) -> void:
+        _disabled = true
+        _recover_t = 0.0
+        available = false
+        set_alpha_raw(0.0, 0.0)
+        _apply(day_player, false, true)
+        _apply(night_player, false, false)
+        print("[SceneBackdrop] FPS پایین (", fps, ") — محیط برنامه‌ای موقتاً (بازیابی‌پذیر)")
+
+## وضعیت محافظ برای تست‌ها: ویدیو الان باید دیده شود؟
+func video_should_show() -> bool:
+        return available and not _disabled
 
 func _ready() -> void:
         layer = -10                      # زیر همهٔ محتوای جهان/HUD — هم‌الگوی MenuVideo

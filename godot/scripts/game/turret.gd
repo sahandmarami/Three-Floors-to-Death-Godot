@@ -76,8 +76,12 @@ func _ready() -> void:
                         add_child(pins)
 
 ## نوک لولهٔ اسپرایت در مختصات جهانی — نقطهٔ خروج گلوله
+## v0.3.6 §1 — جابه‌جایی لگد (recoil) هم لحاظ می‌شود: اسپرایت هنگام شلیک با
+## «offset − recoil×۱۶» به عقب می‌پرد؛ اگر نوک لوله ثابت می‌ماند، گلوله/جرقه در
+## حالت رگبار ~۲px جلوتر از نوکِ دیده‌شده بیرون می‌آمد («با فاصله از لوله» — گزارش کاربر)
 func _muzzle_world() -> Vector2:
-        return position + Vector2(float(sdef.muzzle.x) * float(sdef.scale) * float(sdir),
+        var rec: float = float(recoil) * 16.0
+        return position + Vector2((float(sdef.muzzle.x) - rec) * float(sdef.scale) * float(sdir),
                         float(sdef.muzzle.y) * float(sdef.scale))
 
 ## ارتفاع چرخش لوله (لنگر هدف‌گیری) — اسپرایتی: نوک لوله؛ برداری: h جدول

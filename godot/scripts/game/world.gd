@@ -1137,11 +1137,59 @@ func _chapter1_end() -> void:
         audio.clear_wave()
         audio.morning()
         # خطوط پایان فصل — عیناً مرجع (t30a1/t30a2/t30n1) سپس پیام + صفحهٔ پیروزی
+        # v0.3.6 §7 — پس از دیالوگ: بیتِ آسیب برج (لرزش/ترک/گردوغبار) → ویدیوی فرار
         story.play(StorySys.CH_END, func() -> void:
                 hud.announce(StorySys.CH_END_MSG, "آماده‌ی حرکت شو...")
                 announce_t = 5.0
-                _victory_phase1())
+                _escape_beat())
         _update_hud()
+
+## v0.3.6 §7 — بیتِ پایانی شب ۶ (بلافاصله صفحهٔ پیروزی باز نمی‌شود):
+##   ۱) لرزش فزایندهٔ دوربین + رشد ترک‌های برج (cine_cracks) + دو موج گردوغبار
+##      (پایه و طبقات) — آسیب‌دیدگی برج پس از شش شب دیده می‌شود؛
+##   ۲) سپس اسلات «ch1_escape» از manifest.json پخش می‌شود (ویدیوی فرار با ماشین
+##      از مسیر StoryVideo)؛ اگر فایل هنوز در دسترس نیست → بدون کرش و با گذار
+##      کوتاه (۰٫۶ ثانیه) به صفحهٔ پایان فصل می‌رود.
+const ESCAPE_BEAT_T := 1.6
+func _escape_beat() -> void:
+        if mode != "chapter_end":
+                return
+        tower_view.reset_cine()
+        tower_view.cine_cracks = 0.0
+        var t := 0.0
+        while t < ESCAPE_BEAT_T and mode == "chapter_end":
+                var dt := get_process_delta_time()
+                t += dt
+                var k := clampf(t / ESCAPE_BEAT_T, 0.0, 1.0)
+                tower_view.cine_cracks = k
+                # لرزش فزاینده — decay خودش را دارد، هر فریم دوباره پر می‌کنیم
+                shake = maxf(shake, 2.0 + 5.0 * k)
+                # گردوغبار پای برج (غبار فروریختن) — غیرگرافیکی و کارتونی
+                if randf() < 0.75:
+                        spawn_particles(TFTD.TOWER_X + randf_range(-95.0, 95.0),
+                                TFTD.GROUND_Y - randf_range(4.0, 24.0), 2,
+                                Color(0.545, 0.475, 0.365, 0.72),
+                                {"speed": 46, "life": 0.75, "size": 2.6, "grav": -34, "spread": PI})
+                # غبار ریز از طبقه‌ها + خرده‌آوار چوبی از بام
+                if randf() < 0.4:
+                        spawn_particles(TFTD.TOWER_X + randf_range(-46.0, 46.0),
+                                TFTD.TOWER_TOP_Y + randf_range(16.0, 96.0), 2,
+                                Color(0.62, 0.55, 0.45, 0.55),
+                                {"speed": 24, "life": 0.8, "size": 2.2, "grav": 60, "spread": PI})
+                await get_tree().process_frame
+        if mode != "chapter_end":
+                return
+        tower_view.cine_cracks = 1.0     # ترک‌ها به‌عنوان شاهد آسیب شب ۶ می‌مانند
+        shake = 0.0
+        if StoryVideoPlayer.has_video("ch1_escape"):
+                audio.music_stop()
+                video_player.play("ch1_escape", func() -> void:
+                        _victory_phase1())
+        else:
+                # فایل ویدیوی فرار هنوز ثبت نشده — گذار کوتاه و رفتن به پایان فصل
+                await get_tree().create_timer(0.6).timeout
+                if mode == "chapter_end":
+                        _victory_phase1()
 
 func _victory_phase1() -> void:
         mode = "victory"
@@ -1637,7 +1685,14 @@ func _start_placement_now(kind: String, is_trap: bool) -> void:
         shop.collapsed = true
         shop._apply_collapsed()
         shop.show_placement(kind)
-        _announce("نصب " + item_name, "محل نصب را لمس/کلیک کن — سبز = مجاز، قرمز = غیرمجاز")
+        # v0.3.6 §4 — راهنمای شفاف مین/تیغ: بازیکن باید بداند «کجا» بکار/نصب کند؛
+        # نوار تأیید/انصراف پایین صفحه هم برای تله‌ها فعال است (shop.show_placement)
+        if kind == "mine":
+                _announce("کاشت مین", "روی جادهٔ خاکی لمس/کلیک کن — مین جایی کاشته می‌شود که زامبی‌ها رد می‌شوند؛ «انصراف» پایین صفحه لغو می‌کند")
+        elif kind == "blade":
+                _announce("نصب تیغ خاردار", "روی جادهٔ خاکی لمس/کلیک کن — تیغ مسیر زامبی‌ها را می‌بُرد؛ «انصراف» پایین صفحه لغو می‌کند")
+        else:
+                _announce("نصب " + item_name, "محل نصب را لمس/کلیک کن — سبز = مجاز، قرمز = غیرمجاز")
 
 func cancel_placement(notify: bool) -> void:
         if placing.is_empty():
@@ -1782,7 +1837,11 @@ func try_shoot() -> void:
         var w: Dictionary = TFTD.WEAPONS[wid]
         fire_timer = economy.fire_rate(wid, power_rapid > 0.0)
         update_aim()
-        var m := gun_muzzle()
+        # v0.3.6 §1 — نقطهٔ شروع گلوله/جرقه همیشه «نوک واقعی لولهٔ اسپرایت» است:
+        # عادی = دهانهٔ پوز شلیک (فریم شعله)؛ اگر انیمیشن شلیک در دسترس نبود هم
+        # مسیر برداریِ ارتفاع زانو استفاده نمی‌شود — همان muzzle_local اندازه‌گیری‌شده
+        # با فلیپ scale.x منفی (گزارش کاربر: «هیچ تیری از وسط بدن خارج نشود»)
+        var m := player.muzzle_world_any(1 if mouse.x >= player.position.x else -1)
         # v0.2.8 بند ۳ — افکت شلیک مخصوص همان سلاح: بدن از فریمِ شعلهٔ دهانه
         # شروع می‌شود (هم‌زمان با شلیک واقعی) و گلوله از دهانهٔ داخل انیمیشن
         # خارج می‌شود؛ جهت گلوله از دهانهٔ واقعی به سمت هدف محاسبه می‌شود.
@@ -2588,8 +2647,17 @@ func _process(delta: float) -> void:
         # v0.2.8 بند ۴ — پس‌زمینهٔ ویدیویی: کراس‌فید با dayness؛ فقط داخل بازی فعال؛
         # منو/بین‌بازی، استریم‌ها pause می‌شوند (صرفه منابع)
         backdrop.set_dayness(dayness, mode != "menu")
-        if not backdrop.available and scenery.backdrop_on:
-                scenery.backdrop_on = false   # محافظ FPS ویدیو را خاموش کرد → محیط برنامه‌ای
+        # v0.3.6 §2 — هم‌سویی دوطرفهٔ محیط: تعطیلی موقت محافظ FPS → Scenery؛
+        # و بازگشت سلامت FPS → ویدیو دوباره «لایهٔ اصلی» می‌شود (بازیابی‌پذیر —
+        # دیگر هیچ افت موقت فریمی پس‌زمینهٔ ویدیویی کاربر را برای همیشه نمی‌بندد)
+        if not backdrop.video_should_show():
+                if scenery.backdrop_on or ground_strip.visible:
+                        scenery.backdrop_on = false
+                        ground_strip.visible = false
+        else:
+                if not scenery.backdrop_on or not ground_strip.visible:
+                        scenery.backdrop_on = true
+                        ground_strip.visible = true
         tower_view.dayness = dayness
         tower_view.hp = tower_hp
         tower_view.max_hp = tower_max
@@ -2645,7 +2713,14 @@ func _update_zombies(dt: float) -> void:
                                 var push: float = (gap - absf(ddx)) * minf(1.0, dt * 14.0)
                                 # هر دو طرف یک‌سان هدایت می‌شوند — آرش اولویت مسیر دارد
                                 z.position.x += signf(ddx) * push
-        zombies = zombies.filter(func(z: Zombie) -> bool: return not z.dead or z.death_t < float(TFTD.BALANCE.corpse_fade))
+        # v0.3.6 §5 — جسد: پس از محوِ کوتاه، نمونهٔ نود واقعاً queue_free می‌شود؛
+        # قبلاً فقط از آرایه حذف می‌شد و نودِ نامرئی برای همیشه در درخت می‌ماند
+        # (نشتی حافظه + مانع دیده‌شدن لاشه‌های قدیمی روی زمین)
+        var corpse_limit := float(TFTD.BALANCE.corpse_fade)
+        for z2 in zombies:
+                if z2.dead and z2.death_t >= corpse_limit and is_instance_valid(z2):
+                        z2.queue_free()
+        zombies = zombies.filter(func(z: Zombie) -> bool: return not z.dead or z.death_t < corpse_limit)
 
 func _update_bullets(dt: float) -> void:
         for b in bullets:

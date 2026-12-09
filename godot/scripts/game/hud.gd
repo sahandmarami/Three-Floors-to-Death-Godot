@@ -847,6 +847,10 @@ class ToggleSwitch extends Control:
         var on := true
         var _knob_x := 0.0          # موقعیت فعلی دسته (انیمیشن‌شده)
         var _tw: Tween
+        # v0.3.6 §8 — ضد دوبار‌تغییر: روی دستگاه لمسی گودو بعد از InputEventScreenTouch
+        # یک InputEventMouseButton شبیه‌سازی‌شدهٔ «در همان فریم» هم می‌فرستد؛ با هر دو
+        # رویداد، کلید دو بار toggle می‌شد و «با اولین لمس کار نمی‌کرد» (گزارش کاربر)
+        var _last_touch_frame := -1
         const W := 56.0
         const H := 30.0
         const PAD := 5.0
@@ -861,18 +865,31 @@ class ToggleSwitch extends Control:
                 # RTL: روشن = دسته نزدیک لبهٔ چپ (مثل کلیدهای فارسی)
                 return PAD + (H - PAD * 2.0) / 2.0 if on else W - PAD - (H - PAD * 2.0) / 2.0
 
+        func _flip() -> void:
+                on = not on
+                _animate()
+                toggled.emit(on)
+
         func _gui_input(ev: InputEvent) -> void:
-                if (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT) \
-                                or (ev is InputEventScreenTouch and ev.pressed):
-                        on = not on
-                        _animate()
-                        toggled.emit(on)
+                if ev is InputEventScreenTouch:
+                        if ev.pressed:
+                                _last_touch_frame = Engine.get_process_frames()
+                                _flip()
+                        accept_event()
+                elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+                        # رویداد موسِ شبیه‌سازی‌شدهٔ همان لمس — نادیده (یک بار پردازش شد)
+                        if _last_touch_frame == Engine.get_process_frames():
+                                return
+                        _flip()
                         accept_event()
 
         func _animate() -> void:
                 if _tw != null and _tw.is_valid():
                         _tw.kill()
-                _tw = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+                # v0.3.6 §8 — انیمیشن حتی حین مکث مودال جریان دارد (تنظیمات داخل
+                # منوی توقف باز می‌شود؛ تویینِ پیش‌فرضِ متوقف‌شدنی دسته را می‌خواباند)
+                _tw = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT) \
+                        .set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
                 _tw.tween_property(self, "_knob_x", _target_x(), 0.14)
 
         func _draw() -> void:
@@ -913,27 +930,36 @@ class ToggleSwitch extends Control:
                         Color("#b98a1e") if on else Color("#485a7d"), 1.2, true)
 
 ## بلندی صدا — بازطراحی هم‌سبک با کلیدهای جدید v0.2.6 (ارتفاع یکسان، جهت LTR مثل HTML)
+## v0.3.6 §8 — لمس واقعی: کشیدن انگشت = InputEventScreenDrag (قبلاً نادیده گرفته
+## می‌شد و اسلایدر «گیر می‌کرد»)؛ رویداد موسِ شبیه‌سازی‌شدهٔ همان لمس هم نادیده است
 class VolSlider extends Control:
         signal changed(v: float)
         var value := 50.0
         var _drag := false
+        var _last_touch_frame := -1
         func _init(v := 50.0) -> void:
                 value = v
                 custom_minimum_size = Vector2(150, 30)
                 size = custom_minimum_size
         func _gui_input(ev: InputEvent) -> void:
-                if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+                if ev is InputEventScreenTouch:
+                        _last_touch_frame = Engine.get_process_frames()
+                        _drag = ev.pressed
+                        if ev.pressed:
+                                _set_from_x(ev.position.x)
+                        accept_event()
+                elif ev is InputEventScreenDrag:
+                        _set_from_x(ev.position.x)
+                        accept_event()
+                elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+                        if ev.pressed and _last_touch_frame == Engine.get_process_frames():
+                                return          # موسِ شبیه‌سازی‌شدهٔ همان لمس — نادیده
                         _drag = ev.pressed
                         if ev.pressed:
                                 _set_from_x(ev.position.x)
                                 accept_event()
                 elif ev is InputEventMouseMotion and _drag:
                         _set_from_x(ev.position.x)
-                        accept_event()
-                elif ev is InputEventScreenTouch:
-                        _drag = ev.pressed
-                        if ev.pressed:
-                                _set_from_x(ev.position.x)
                         accept_event()
         func _set_from_x(x: float) -> void:
                 value = clampf(x / maxf(1.0, size.x) * 100.0, 0, 100)

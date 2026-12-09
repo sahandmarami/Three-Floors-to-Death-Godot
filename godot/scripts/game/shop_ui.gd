@@ -168,12 +168,17 @@ func _build_panel() -> void:
         sb.shadow_color = Color(0, 0, 0, 0.45)
         sb.shadow_size = 10
         panel.add_theme_stylebox_override("panel", sb)
-        # بالا-راست مثل مرجع: top:60 right:10 — رشد به سمت چپ (RTL)
+        # v0.3.6 §3 — جایگاه پنل زیر «نوار بالایی» اصلاح شد (گزارش کاربر:
+        # هم‌پوشانی سربرگ ساخت‌وساز با قرص‌های نوار بالا). نوار بالا تا y=74 می‌رسد
+        # (topbar offset_top=10 + offset_bottom=74)؛ پنل قبلاً از y=60 شروع می‌شد و
+        # سربرگش روی مرحله/جون/سکه/دکمهٔ فروشگاه می‌افتاد. حالا از y=86 (۱۲px زیر
+        # نوار بالا) با حاشیهٔ راست هم‌سان دکمه‌ها (−۱۴) شروع می‌شود؛ در حالت باز و
+        # جمع‌شده هر دو کاملاً جدا و خوانا هستند.
         panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
         panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
         panel.grow_vertical = Control.GROW_DIRECTION_END
-        panel.offset_right = -10
-        panel.offset_top = 60
+        panel.offset_right = -14
+        panel.offset_top = 86
         panel.visible = false
         root.add_child(panel)
 

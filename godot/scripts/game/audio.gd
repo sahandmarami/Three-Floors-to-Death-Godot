@@ -264,7 +264,10 @@ static func _mix(layers: Array) -> PackedFloat32Array:
 ## کتابخانهٔ CC0) + پخش تصادفی بین واریانت‌ها + لغزش pitch در play() = «تنوع کنترل‌شده»
 ## بدون تکرار آزاردهنده. نبود همهٔ واریانت‌ها → اولین موجود؛ نبود همه → رندر برنامه‌ای.
 const GUN_SFX := {
-        "shootP": ["res://assets/audio/guns/gun_pistol.ogg", "res://assets/audio/guns/gun_pistol_b.ogg"],      # کلت آرش — M1911 .45 (نزدیک/متوسط)
+        # v0.3.6 §6 — صدای کلت: دو برشِ تک‌گلولهٔ «خشک» از همان کتابخانهٔ CC0
+        # (Free Firearm Sound Library — Prepared SFX؛ A_42P=1911 .45 / X_31P=PPQ 9mm)
+        # جای برش‌های قبلیِ پر از اکو و مصنوعی؛ برش/فید/نرمال‌سازی با اسکریپت پروژه.
+        "shootP": ["res://assets/audio/guns/gun_pistol.ogg", "res://assets/audio/guns/gun_pistol_b.ogg"],
         "shootS": ["res://assets/audio/guns/gun_shotgun.ogg", "res://assets/audio/guns/gun_shotgun_b.ogg"],    # شاتگان آرش — Winchester Model 12 پمپی
         "shootM": ["res://assets/audio/guns/gun_mg.ogg", "res://assets/audio/guns/gun_mg_b.ogg"],              # مسلسل آرش — AK-47 (تک‌گلوله × rate خودکار)
         "shootA": ["res://assets/audio/guns/gun_arshan.ogg", "res://assets/audio/guns/gun_arshan_b.ogg"],      # اهرمی آرشان — S&W 642 .38 (سبک‌تر از کلت آرش)

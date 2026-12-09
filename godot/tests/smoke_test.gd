@@ -613,7 +613,7 @@ func _ready() -> void:
         check("horde listen freezes zombie (v0.2.3)", zl.listen_t < 1.0 and zl.position.x == x0)
         zl.queue_free()
         world.zombies.erase(zl)
-        # پایان فصل: موج ۶ → chapter_end → دیالوگ → پیروزی
+        # پایان فصل: موج ۶ → chapter_end → دیالوگ → بیتِ فرار → پیروزی
         world.mode = "playing"
         world.wave = 6
         world.spawn_queue.clear()
@@ -623,13 +623,25 @@ func _ready() -> void:
         world._chapter1_end()
         check("chapter end mode (v0.2.3)", world.mode == "chapter_end")
         world.subs.hide_now()
-        world._on_subs_advanced()       # دنبالهٔ پایان فصل → پیروزی
-        check("victory after chEnd dialogue (v0.2.3)", world.mode == "victory")
+        world._on_subs_advanced()       # دنبالهٔ پایان فصل → بیت فرار → پیروزی
+        # v0.3.6 §7 — پس از دیالوگ، بیتِ آسیب برج (۱٫۶ ثانیه) اجرا می‌شود؛
+        # ترک‌ها باید رشد کنند و بدون ویدیوی فرار، پس از گذار کوتاه پیروزی بیاید
+        check("escape beat: cracks start (v0.3.6)", world.tower_view.cine_cracks >= 0.0)
+        var _eb_wait := 0.0
+        while world.mode == "chapter_end" and _eb_wait < 4.0:
+                await get_tree().process_frame
+                _eb_wait += get_process_delta_time()
+        check("escape beat: cracks grew (v0.3.6)", world.tower_view.cine_cracks >= 0.9)
+        check("victory after escape beat (v0.3.6)", world.mode == "victory")
+        check("manifest has ch1_escape slot (v0.3.6)",
+                StoryVideoPlayer.load_manifest().has("ch1_escape"))
+        check("ch1_escape file absent → graceful (v0.3.6)", not StoryVideoPlayer.has_video("ch1_escape"))
         world._on_exit_to_menu()
         check("back to menu from victory (v0.2.3)", world.mode == "menu")
 
         # ================= v0.3.2 — الحاقیهٔ اصلاحات (دو ویدئوی گیم‌پلی) =================
         _v032_checks()
+        await _v036_checks()
         print("== checks: ", checks, " fails: ", fails, " ==")
         get_tree().quit(0 if fails == 0 else 1)
 
@@ -950,3 +962,160 @@ func damage_probe(raw: float) -> float:
         world.tower_hp = hp0
         world.mode = prev_mode
         return applied
+
+# ================= v0.3.6 — دهانهٔ واقعی، پس‌زمینهٔ ویدیویی، پنل ساخت‌وساز،
+# ================= تلهٔ پایه، جسد کوتاه، صدای کلت، بیت فرار، تنظیمات لمسی
+func _v036_checks() -> void:
+        world.start_game()
+        world._on_intro_finished()
+        world.intro_active = false
+        world.subs.hide_now()
+        world.mode = "playing"
+        world.wave = 1
+        await get_tree().process_frame
+        await get_tree().process_frame
+
+        # ---------- §1 — خروج گلوله از نوک لوله (چپ/راست، با فلیپ) ----------
+        world.player.position = Vector2(TFTD.TOWER_X + 150.0, TFTD.GROUND_Y)
+        var m_right := world.player.muzzle_world_any(1)
+        var m_left := world.player.muzzle_world_any(-1)
+        check("v036 muzzle right of feet (pistol)", m_right.x > world.player.position.x)
+        check("v036 muzzle mirrored to left", absf(m_left.x - world.player.position.x) \
+                == absf(m_right.x - world.player.position.x) and m_left.x < world.player.position.x)
+        check("v036 muzzle not at knee (from body)", m_right.y < world.player.position.y - 30.0)
+        # شلیک واقعی — گلولهٔ اول دقیقاً روی دهانهٔ پوز شلیک
+        world.bullets.clear()
+        world.fire_timer = 0.0
+        world.mouse = Vector2(world.player.position.x + 200.0, TFTD.GROUND_Y - 60.0)
+        world.try_shoot()
+        check("v036 shot anim active on fire", world.player.shot_active)
+        if world.bullets.size() > 0:
+                var mz := world.player.shot_muzzle_world()
+                var b0: Dictionary = world.bullets[0]
+                check("v036 bullet spawns at real barrel tip (right)",
+                        Vector2(float(b0.x), float(b0.y)).distance_to(mz) < 2.0,
+                        "dist=%f" % Vector2(float(b0.x), float(b0.y)).distance_to(mz))
+        world.bullets.clear()
+        world.fire_timer = 0.0
+        world.mouse = Vector2(world.player.position.x - 200.0, TFTD.GROUND_Y - 60.0)
+        world.try_shoot()
+        if world.bullets.size() > 0:
+                var mzl := world.player.shot_muzzle_world()
+                var b1: Dictionary = world.bullets[0]
+                check("v036 bullet spawns at real barrel tip (left)",
+                        Vector2(float(b1.x), float(b1.y)).distance_to(mzl) < 2.0)
+        # برجک: لگد هم در نقطهٔ خروج لحاظ شود
+        var tur: Turret = world.turrets[0]
+        tur.recoil = 0.0
+        var mz0 := tur._muzzle_world()
+        tur.recoil = 1.0
+        var mz1 := tur._muzzle_world()
+        check("v036 turret muzzle follows recoil (sprite side)",
+                (mz1.x - mz0.x) * float(tur.sdir) < 0.0,
+                "dx=%f sdir=%d" % [mz1.x - mz0.x, tur.sdir])
+        tur.recoil = 0.0
+        # سقف زاویهٔ شلیک دست‌نخورده (دستور: همان تنظیم فعلی)
+        check("v036 aim_max_up_deg untouched", float(TFTD.BALANCE.aim_max_up_deg) == 20.0)
+
+        # ---------- §2 — پس‌زمینهٔ ویدیویی: بازیابی‌پذیری محافظ + لایه‌ها ----------
+        check("v036 video is main layer at start", world.backdrop.video_should_show()
+                and world.scenery.backdrop_on and world.ground_strip.visible)
+        world.backdrop._disable_video_temporarily(9.0)
+        check("v036 guard disables temporarily", not world.backdrop.video_should_show())
+        world._process(0.016)           # هم‌سویی دوطرفهٔ محیط
+        check("v036 scenery takes over when video off",
+                not world.scenery.backdrop_on and not world.ground_strip.visible)
+        world.backdrop.available = true
+        world.backdrop._disabled = false
+        world._process(0.016)
+        check("v036 video auto-restores (recoverable)", world.backdrop.video_should_show()
+                and world.scenery.backdrop_on and world.ground_strip.visible)
+        check("v036 ground strip below buildings (measured 466)",
+                GroundStrip.STRIP_TOP == 466.0 and GroundStrip.STRIP_TOP < TFTD.GROUND_Y)
+
+        # ---------- §3 — پنل ساخت‌وساز زیر نوار بالا ----------
+        check("v036 shop panel below topbar (86 > 74)",
+                world.shop.panel.offset_top == 86 and world.shop.panel.offset_top > 74)
+        check("v036 shop panel margin aligned (-14)",
+                world.shop.panel.offset_right == -14)
+
+        # ---------- §4 — تلهٔ پایه: رسم در مختصات محلی ----------
+        var trap_src := ""
+        var tf := FileAccess.open("res://scripts/game/trap.gd", FileAccess.READ)
+        if tf != null:
+                trap_src = tf.get_as_text()
+        check("v036 TowerTrap._draw uses local coords (no position.x offset)",
+                trap_src != "" and trap_src.find("position.x + float(side)") == -1
+                and trap_src.find("float(side) * (TFTD.TOWER_BASE_HALF - 6.0)") != -1)
+        # راهنمای کاشت مین + نوار انصراف
+        world.coins = 500
+        world.economy.coins = 500
+        world.start_placement("mine")
+        check("v036 mine placement guide announced", world.announce_t > 0.0
+                and str(world.shop.place_name.text) == "مین")
+        check("v036 mine cancel bar visible", world.shop.place_bar.visible
+                and world.shop.place_no_btn.visible and not world.shop.place_no_btn.disabled)
+        world.cancel_placement(false)
+
+        # ---------- §5 — جسد کوتاه و پاکسازی واقعی نود ----------
+        check("v036 corpse_fade shortened (0.30s)", float(TFTD.BALANCE.corpse_fade) == 0.30)
+        var zc := world.spawn_zombie("normal")
+        zc.position = Vector2(TFTD.TOWER_X + 260.0, TFTD.GROUND_Y)
+        world.zombies.append(zc)
+        zc.killed_by = "player"
+        world.kill_zombie(zc)
+        check("v036 corpse starts fading", zc.dead)
+        var wait_t := 0.0
+        while wait_t < 1.0 and is_instance_valid(zc) and not zc.is_queued_for_deletion():
+                zc.death_t += 0.05
+                world._process(0.05)
+                await get_tree().process_frame
+                wait_t += 0.05
+        check("v036 corpse node freed quickly (≤0.45s)", wait_t <= 0.45,
+                "freed after %fs" % wait_t)
+
+        # ---------- §6 — صدای کلت واقعی خشک (CC0) ----------
+        for pk in world.audio.GUN_SFX["shootP"]:
+                check("v036 pistol variant exists: " + pk.get_file(),
+                        ResourceLoader.exists(pk) or FileAccess.file_exists(pk))
+        var ps: AudioStream = load(world.audio.GUN_SFX["shootP"][0])
+        check("v036 pistol sound is real ogg, dry (≤0.5s)",
+                ps != null and ps is AudioStreamOggVorbis and ps.get_length() <= 0.5,
+                "len=%f" % (ps.get_length() if ps != null else -1.0))
+
+        # ---------- §8 — تنظیمات: اولین لمس/کلیک ----------
+        var tg := Hud.ToggleSwitch.new(true)
+        add_child(tg)                   # accept_event() فقط داخل درخت/نما معتبر است
+        check("v036 toggle initial on", tg.on)
+        var tev := InputEventScreenTouch.new()
+        tev.pressed = true
+        tev.index = 0
+        tg._gui_input(tev)
+        check("v036 toggle flips on first touch", tg.on == false)
+        var mev := InputEventMouseButton.new()
+        mev.pressed = true
+        mev.button_index = MOUSE_BUTTON_LEFT
+        tg._gui_input(mev)              # رویداد شبیه‌سازی‌شدهٔ همان فریم — نبود دوباره‌تغییر
+        check("v036 emulated mouse same frame ignored (no double-toggle)", tg.on == false)
+        await get_tree().process_frame
+        tg._gui_input(mev)
+        check("v036 real mouse click still works next frame", tg.on == true)
+        var vs := Hud.VolSlider.new(50.0)
+        add_child(vs)
+        vs.size = Vector2(150, 30)
+        var tev2 := InputEventScreenTouch.new()
+        tev2.pressed = true
+        tev2.position = Vector2(75, 15)
+        vs._gui_input(tev2)
+        check("v036 slider sets value on touch", absf(vs.value - 50.0) < 2.0)
+        var drv := InputEventScreenDrag.new()
+        drv.position = Vector2(150, 15)
+        vs._gui_input(drv)
+        check("v036 slider follows finger drag (ScreenDrag)", vs.value > 99.0,
+                "value=%f" % vs.value)
+        vs._gui_input(mev)
+        check("v036 slider emulated mouse same frame ignored", vs.value > 99.0)
+        tg.queue_free()
+        vs.queue_free()
+
+        world._on_exit_to_menu()
