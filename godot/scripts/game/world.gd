@@ -107,6 +107,12 @@ var _story_on_done := Callable()   # ادامه پس از پایان گفت‌و
 var _horde_listen_done := false    # رویداد «مکث گله» شب ۲ — یک‌بار در هر اجرا
 var events: EventManager           # مدیریت‌گر مرکزی رویدادها — بخش ۲ v0.2.4
 var gate: ModalGate                # v0.2.7 بخش ۱۰ — دروازهٔ مرکزی تعاملات مودال
+# v0.3.7 §5 — مکثِ وسط دیالوگ: وقتی رویداد دیگری (مثلاً قفل story/DIALOGUE_ACTIVE)
+# مالک رویداد است، acquire("pause") ناموفق است و ModalGate وارد نمی‌شد — نتیجه:
+# زیرنویس و صدای گفتار پشت منوی توقف ادامه می‌یافت. حالا در همین حالت، منوی توقف
+# مستقیم به‌عنوان یک مالک مستقل وارد ModalGate می‌شود (فریز فوری دیالوگ + صدا)
+# و با «ادامهٔ بازی» از همان نقطهٔ خط جاری ادامه می‌یابد.
+var _pause_gate_direct := false
 var _ped_pending := {}             # ورود به‌تعویق‌افتادهٔ فروشنده {look, dir} — وضعیت: در انتظار
 var _ped_grace := 0.0              # مهلتِ آرام پس از IDLE شدن، پیش از ورود فروشنده
 var video_player: StoryVideoPlayer # پخش‌کنندهٔ ویدیوهای داستان — بخش ۶ v0.2.4
@@ -595,8 +601,21 @@ func _on_pause_pressed() -> void:
         # v0.2.4 — وضعیت PAUSED فقط وقتی رویداد دیگری قفل را نگرفته (مالک جابه‌جا نمی‌شود)
         if paused and events.is_idle():
                 events.acquire("pause", EventManager.St.PAUSED)
-        elif not paused and events.is_owner("pause"):
-                events.release("pause")
+                _pause_gate_direct = false
+        elif paused:
+                # v0.3.7 §5 — مکث حین دیالوگ/رویداد فعال: قفل از آنِ رویداد است ولی
+                # بازیکن باید بتواند مکث کند — منوی توقف مستقیم وارد ModalGate می‌شود:
+                # زیرنویس منجمد+مخفی، صدای گفتار قطع، درخت متوقف (فریز فوری)
+                _pause_gate_direct = true
+                if gate != null and not gate.is_owner("pause_direct"):
+                        gate.enter("pause_direct", true)
+        elif not paused:
+                if events.is_owner("pause"):
+                        events.release("pause")
+                if _pause_gate_direct:
+                        _pause_gate_direct = false
+                        if gate != null and gate.is_owner("pause_direct"):
+                                gate.exit("pause_direct")
         hud.show_pause(paused)
 
 ## ذخیره و خروج به منو (btnSaveExit مرجع)
@@ -706,6 +725,7 @@ func _to_menu_common() -> void:
         _story_on_done = Callable()
         subs.hide_now()
         events.reset_all()
+        _pause_gate_direct = false         # v0.3.7 §5 — مالک مستقیمِ مکث هم پاک شود
         _ped_pending = {}
         _ped_grace = 0.0
         for c in get_children():
@@ -759,6 +779,7 @@ func _on_night_hint_ack() -> void:
         if events.is_owner("info"):
                 events.release("info")     # ← پایان وضعیت مودال + آزادسازی دنیا
         paused = false                     # پاک‌سازی fallback مسیر بدون قفل
+        _pause_gate_direct = false         # v0.3.7 §5
 
 func _toggle_fullscreen() -> void:
         var win := get_window()
@@ -825,6 +846,7 @@ func start_game() -> void:
         fire_timer = 0.0
         mouse_down = false
         paused = false
+        _pause_gate_direct = false         # v0.3.7 §5
         intermission = TFTD.INTERMISSION_FIRST
         player.position = Vector2(TFTD.TOWER_X + 150.0, TFTD.GROUND_Y)
         player.on_roof = false
@@ -997,8 +1019,18 @@ func continue_game() -> void:
                 peddler_stock = _restore_ped_stock(d3.get("peddlerStock", []))
                 economy.peddler.here = true
                 var look_i := int(d3.get("peddlerLook", 0))
-                peddler.enter(look_i, 1)
-                peddler.position.x = TFTD.TOWER_X - Peddler.STAND_OFF
+                # v0.3.7 §4 — جهت و موقعیت دقیق ذخیره‌شده: فروشنده از همان سمتی که بود
+                # و در همان نقطهٔ x برمی‌گردد (قبلاً dir_from=1 هاردکد بود و موقعیت به
+                # «چپ برج» تلپورت می‌شد — گزارش کاربر)
+                var ped_dir := int(d3.get("peddlerDirFrom", 1))
+                if ped_dir == 0:
+                        ped_dir = 1
+                peddler.enter(look_i, ped_dir)
+                var ped_x := float(d3.get("peddlerX", 0.0))
+                if absf(ped_x) > 1.0 and absf(ped_x - TFTD.TOWER_X) > Peddler.STAND_OFF * 0.4:
+                        peddler.position.x = ped_x
+                else:
+                        peddler.position.x = TFTD.TOWER_X - Peddler.STAND_OFF * float(ped_dir)
                 peddler.phase = "stay"
                 events.acquire("peddler", EventManager.St.MERCHANT_ACTIVE)
                 _announce("فروشندهٔ دوره‌گرد همین‌جاست", "پای برج منتظر است — لمسش کن")
@@ -1873,10 +1905,12 @@ func try_shoot() -> void:
                 audio.shoot_shotgun()
         else:
                 audio.shoot_mg()
-        spawn_particles(m.x, m.y, 3, Color("#ffe9a8"), {"speed": 90, "life": 0.18, "size": 2, "grav": 0, "dir": aim_angle, "spread": PI / 3})
-        # پوکهٔ پرتاب‌شده (خط ۹۳۴)
-        var gx := gun_anchor() + Vector2(cos(aim_angle), sin(aim_angle)) * 8
-        var sa := aim_angle + randf_range(1.6, 2.2)
+        spawn_particles(m.x, m.y, 3, Color("#ffe9a8"), {"speed": 90, "life": 0.18, "size": 2, "grav": 0, "dir": base_a, "spread": PI / 3})
+        # پوکهٔ پرتاب‌شده (خط ۹۳۴) — v0.3.7 §2: پوکه از «محل خودِ سلاح» پرت می‌شود
+        # (کمی عقب‌تر از دهانه = پورت تخلیه پوکه)؛ قبلاً از gun_anchor یعنی ارتفاع
+        # زانو بیرون می‌آمد و با دهانه هم‌دید نبود (گزارش کاربر)
+        var gx := m - Vector2(cos(base_a), sin(base_a)) * 14.0
+        var sa := base_a + randf_range(1.6, 2.2)
         particles.append({
                 "x": gx.x, "y": gx.y,
                 "vx": cos(sa) * randf_range(60, 130), "vy": sin(sa) * randf_range(60, 130) - 70,

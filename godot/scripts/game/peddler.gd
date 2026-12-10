@@ -25,6 +25,11 @@ var walk_t := 0.0
 var frames: Array[Texture2D] = []
 var sprite: Sprite2D
 var world: Node = null
+# v0.3.7 §4 — جهت اسپرایت با scale.x منفی (مشابه آرش) — نه flip_h:
+# flip_h حول مرکز بافت آینه می‌کند و چون لنگر = کف پا با offset ثابت است، فروشنده
+# موقع چرخش/بازوبسته‌شدن فروشگاه «می‌پرد». آینه حول مبدأ (کف پا) با scale.x منفی
+# پایه را ثابت نگه می‌دارد.
+var face := 1                       # +۱ = رو به راست (هنر طبیعی)، −۱ = آینه
 
 func _ready() -> void:
         sprite = Sprite2D.new()
@@ -96,6 +101,10 @@ func reset() -> void:
         visible = false
         position.x = -46.0
 
+## v0.3.7 §4 — اعمال جهت با scale.x منفی حول لنگر کف پا (بدون پرش پایه)
+func _apply_face() -> void:
+        sprite.scale = Vector2(TFTD.PED_SCALE * float(face), TFTD.PED_SCALE)
+
 func tick(dt: float) -> void:
         if not active:
                 return
@@ -121,7 +130,9 @@ func tick(dt: float) -> void:
                 sprite.offset.y = _base_offset_y + sin(t * 1.8) * 1.1 / TFTD.PED_SCALE
         if (phase == "enter" or phase == "leave") and not frames.is_empty():
                 sprite.texture = frames[int(walk_t * 8.0) % frames.size()]
-        sprite.flip_h = dir < 0
+        # v0.3.7 §4 — فلیپ درست با scale.x منفی (آینه حول کف پا — بدون پرش)
+        face = 1 if dir >= 0 else -1
+        _apply_face()
         queue_redraw()
 
 var _base_offset_y := -288.0

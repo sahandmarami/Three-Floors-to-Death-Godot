@@ -783,6 +783,17 @@ func _build_settings(root: Control) -> void:
         row_shake.get_meta("slot").add_child(sw_shake)
         grid.add_child(row_shake)
 
+        # v0.3.7 §1 — «نمایش دکمه‌های کنترل (جوی‌استیک و شلیک)» — تنظیم ذخیره‌شدنی:
+        # دکمهٔ دایره‌ای شلیک + جوی‌استیک حرکت هرگز از صفحه حذف نمی‌شوند؛ روی دسکتاپ
+        # هم با این کلید قابل فعال‌سازی است (پیش‌فرض روشن — درخواست بازیکن محترم است)
+        var row_ctrl := _settings_row("crosshair", "نمایش دکمه‌های کنترل (جوی‌استیک و شلیک)")
+        var sw_ctrl := _make_toggle(GameConfig.touch_controls_on)
+        sw_ctrl.toggled.connect(func(on: bool) -> void:
+                GameConfig.touch_controls_on = on
+                GameConfig.save_cfg())
+        row_ctrl.get_meta("slot").add_child(sw_ctrl)
+        grid.add_child(row_ctrl)
+
         var row_vol := _settings_row("volume", "بلندی صدا")
         var slider := _make_volume(GameConfig.volume)
         slider.changed.connect(func(val: float) -> void:
@@ -1494,7 +1505,10 @@ func _process(_delta: float) -> void:
                 ui_blocked = true
         # v0.3.0 — کنترل‌های لمسی: جوی‌استیک/شلیک در گیم‌پلی بدون رابط باز؛
         # دکمهٔ پله‌ها مستقل از touch_mode است (دسکتاپ هم دارد — با کلید F)
-        var touch_ui := touch_mode and gameplay and not ui_blocked
+        # v0.3.7 §1 — «نمایش دکمه‌های کنترل»: علاوه بر دستگاه لمسی، با تنظیم
+        # ذخیره‌شدنی GameConfig.touch_controls_on روی هر پلتفرمی فعال می‌ماند تا
+        # جوی‌استیک و دکمهٔ شلیک از صفحه حذف نشوند (گزارش کاربر)
+        var touch_ui := (touch_mode or GameConfig.touch_controls_on) and gameplay and not ui_blocked
         joystick.visible = touch_ui
         btn_fire.visible = touch_ui
         btn_stair.visible = _stair_avail and gameplay and not ui_blocked

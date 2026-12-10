@@ -140,6 +140,10 @@ func collect_save() -> Dictionary:
                 d["peddlerStock"] = world.peddler_stock.duplicate(true)
                 d["peddlerHere"] = bool(peddler.here) and world.peddler.active
                 d["peddlerLook"] = int(world.peddler.look)
+                # v0.3.7 §4 — موقعیت/جهت دقیق فروشنده در سیو: پس از لود، فروشنده در همان
+                # سمت و همان نقطهٔ قبلی می‌ایستد (نه تلپورت از راست به چپ برج)
+                d["peddlerDirFrom"] = int(world.peddler.dir_from)
+                d["peddlerX"] = float(world.peddler.position.x)
                 # ---- v0.3.4 §8 — موقعیت‌های واقعی جهان در سیو: برجک‌ها/تله‌ها/آرش ----
                 var tlist := []
                 for t0 in world.turrets:
@@ -158,6 +162,8 @@ func collect_save() -> Dictionary:
                 d["peddlerStock"] = []
                 d["peddlerHere"] = false
                 d["peddlerLook"] = 0
+                d["peddlerDirFrom"] = 1
+                d["peddlerX"] = 0.0
                 d["turrets"] = []
                 d["traps"] = []
                 d["arashX"] = 0.0

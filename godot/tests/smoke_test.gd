@@ -642,6 +642,7 @@ func _ready() -> void:
         # ================= v0.3.2 — الحاقیهٔ اصلاحات (دو ویدئوی گیم‌پلی) =================
         _v032_checks()
         await _v036_checks()
+        await _v037_checks()
         print("== checks: ", checks, " fails: ", fails, " ==")
         get_tree().quit(0 if fails == 0 else 1)
 
@@ -1117,5 +1118,193 @@ func _v036_checks() -> void:
         check("v036 slider emulated mouse same frame ignored", vs.value > 99.0)
         tg.queue_free()
         vs.queue_free()
+
+        world._on_exit_to_menu()
+
+# ================= v0.3.7 — دکمه‌های کنترل، نوک لولهٔ اندازه‌گیری‌شده، تله‌ها،
+# ================= فلیپ فروشنده، فریز دیالوگ در مکث، پایان شب ۶ =================
+func _v037_checks() -> void:
+        world.start_game()
+        world._on_intro_finished()
+        world.intro_active = false
+        world.subs.hide_now()
+        world.mode = "playing"
+        world.wave = 1
+        world.paused = false
+        await get_tree().process_frame
+        await get_tree().process_frame
+
+        # ---------- §1 — گزینهٔ ذخیره‌شدنی «نمایش دکمه‌های کنترل» ----------
+        check("v037 touch_controls_on default true", GameConfig.touch_controls_on)
+        # roundtrip ذخیره/بارگذاری — هر دو جهت
+        GameConfig.touch_controls_on = false
+        GameConfig.save_cfg()
+        GameConfig.touch_controls_on = true
+        GameConfig.load_cfg()
+        check("v037 touch_controls_on persists off (save/load)", GameConfig.touch_controls_on == false)
+        GameConfig.touch_controls_on = true
+        GameConfig.save_cfg()
+        GameConfig.touch_controls_on = false
+        GameConfig.load_cfg()
+        check("v037 touch_controls_on persists on (save/load)", GameConfig.touch_controls_on == true)
+        # دسکتاپ (touch_mode=false) + تنظیم روشن → جوی‌استیک/شلیک در گیم‌پلی دیده می‌شوند
+        world.hud.touch_mode = false
+        GameConfig.touch_controls_on = true
+        world.hud._process(0.016)
+        check("v037 joystick+fire visible on desktop with setting on",
+                world.hud.joystick.visible and world.hud.btn_fire.visible)
+        GameConfig.touch_controls_on = false
+        world.hud._process(0.016)
+        check("v037 joystick+fire hidden on desktop with setting off",
+                not world.hud.joystick.visible and not world.hud.btn_fire.visible)
+        GameConfig.touch_controls_on = true
+        # settings row exists in source
+        var hud_src := ""
+        var hf := FileAccess.open("res://scripts/game/hud.gd", FileAccess.READ)
+        if hf != null:
+                hud_src = hf.get_as_text()
+        check("v037 settings row «نمایش دکمه‌های کنترل» exists",
+                hud_src.find("نمایش دکمه‌های کنترل") != -1 and hud_src.find("touch_controls_on") != -1)
+
+        # ---------- §2 — نوک لولهٔ بازاندازه‌گیری‌شده + پوکه از محل اسلحه ----------
+        # مقادیر جدید اندازه‌گیری پیکسلی (لبهٔ شروع شعله = نوک لوله) در defs:
+        check("v037 pistol muzzle_local measured (320.5,-403.5)",
+                TFTD.SHOT_SETS["pistol"].muzzle_local == Vector2(320.5, -403.5))
+        check("v037 mg muzzle_local measured (369.0,-371.5)",
+                TFTD.SHOT_SETS["mg"].muzzle_local == Vector2(369.0, -371.5))
+        check("v037 shotgun muzzle_local measured (338.2,-385.0)",
+                TFTD.SHOT_SETS["shotgun"].muzzle_local == Vector2(338.2, -385.0))
+        # گلولهٔ هر سه سلاح دقیقاً از دهانهٔ پوز شلیک همان سلاح
+        world.player.position = Vector2(TFTD.TOWER_X + 150.0, TFTD.GROUND_Y)
+        for wid in ["pistol", "mg", "shotgun"]:
+                world.economy.weapon_owned[wid] = true
+                world.economy.current_weapon = wid
+                world.bullets.clear()
+                world.fire_timer = 0.0
+                world.mouse = Vector2(world.player.position.x + 210.0, TFTD.GROUND_Y - 70.0)
+                world.try_shoot()
+                if world.bullets.size() > 0 and world.player.shot_active:
+                        var mw: Vector2 = world.player.shot_muzzle_world()
+                        var b: Dictionary = world.bullets[0]
+                        check("v037 bullet at barrel tip (%s)" % wid,
+                                Vector2(float(b.x), float(b.y)).distance_to(mw) < 2.0)
+                # پوکه از محل اسلحه — نه از ارتفاع زانو
+                var shelled := false
+                for pi in range(world.particles.size() - 1, maxi(0, world.particles.size() - 4), -1):
+                        if bool(world.particles[pi].get("shell", false)):
+                                var sp := Vector2(float(world.particles[pi].x), float(world.particles[pi].y))
+                                var knee: Vector2 = world.gun_anchor()
+                                var mzl: Vector2 = world.player.muzzle_world_any()
+                                check("v037 shell ejects from weapon not knee (%s)" % wid,
+                                        sp.distance_to(knee) > 12.0 and sp.distance_to(mzl) < 30.0,
+                                        "d_knee=%f d_mz=%f" % [sp.distance_to(knee), sp.distance_to(mzl)])
+                                shelled = true
+                                break
+                check("v037 shell particle spawned (%s)" % wid, shelled)
+        # ارشان: دهانهٔ ذخیره‌شده عین اندازه‌گیری تأییدشدهٔ شعلهٔ فریم ۳
+        check("v037 arshan muzzle_local unchanged (53.0,-68.1)",
+                TFTD.ARSHAN_SHOOT_SET.muzzle_local == Vector2(53.0, -68.1))
+        # برجک‌ها: نوک لولهٔ ذخیره‌شده روی تکسل اندازه‌گیری‌شده (۵۹۴/۶۲۰/۵۸۵)
+        # توجه: muzzle.y نسبت به مبدأ منفی است (بالا) → تکسل y = کف_پا + muzzle.y
+        var tur_tex_ok := true
+        for tk in ["gatling", "sniper", "frost"]:
+                var sd: Dictionary = TFTD.TURRET_SPRITES[tk]
+                var tex_pt := Vector2(320.0 - float(sd.off.x) + float(sd.muzzle.x),
+                        320.0 + absf(float(sd.off.y)) + float(sd.muzzle.y))
+                var measured := Vector2(594.2, 182.0) if tk == "gatling" \
+                        else (Vector2(620.2, 195.0) if tk == "sniper" else Vector2(585.2, 229.0))
+                if tex_pt.distance_to(measured) > 9.0:
+                        tur_tex_ok = false
+        check("v037 turret barrel tips on measured texels (594/620/585)", tur_tex_ok)
+
+        # ---------- §3 — حذف «تیغ خاردار» از فروشگاه + ظاهر ظریف تله‌ها ----------
+        var has_blade := false
+        var has_mine := false
+        var has_trap := false
+        for bd in TFTD.BUILD_DEFS:
+                if str(bd.kind) == "blade":
+                        has_blade = true
+                elif str(bd.kind) == "mine":
+                        has_mine = true
+                elif str(bd.kind) == "trap":
+                        has_trap = true
+        check("v037 blade item removed from shop", not has_blade)
+        check("v037 only trap(up)+mine(tur) remain", has_mine and has_trap)
+        var pt_src := ""
+        var pf := FileAccess.open("res://scripts/game/placed_trap.gd", FileAccess.READ)
+        if pf != null:
+                pt_src = pf.get_as_text()
+        check("v037 mine redrawn flush-with-asphalt (subtle, 1.4s blink)",
+                pt_src.find("هم‌سطح آسفالت") != -1 and pt_src.find("fmod(_blink, 1.4)") != -1
+                and pt_src.find("fmod(_blink, 1.0) < 0.55") == -1)
+        var tr_src2 := ""
+        var tf2 := FileAccess.open("res://scripts/game/trap.gd", FileAccess.READ)
+        if tf2 != null:
+                tr_src2 = tf2.get_as_text()
+        check("v037 tower trap redrawn (triangles + shadow + local formula)",
+                tr_src2.find("draw_colored_polygon") != -1
+                and tr_src2.find("float(side) * (TFTD.TOWER_BASE_HALF - 6.0)") != -1
+                and tr_src2.find("سایهٔ تماس نرم") != -1)
+
+        # ---------- §4 — فلیپ درست فروشنده + حفظ موقعیت در سیو ----------
+        var ped_src := ""
+        var pdf := FileAccess.open("res://scripts/game/peddler.gd", FileAccess.READ)
+        if pdf != null:
+                ped_src = pdf.get_as_text()
+        check("v037 peddler flip via scale.x (no flip_h)",
+                ped_src.find("sprite.flip_h") == -1 and ped_src.find("_apply_face") != -1)
+        world.peddler.face = -1
+        world.peddler._apply_face()
+        # مقایسه با رواداری — Vector2 ذخیرهٔ float32 است و تساوی دقیق float64 خطا می‌دهد
+        check("v037 peddler mirrored with negative scale.x (feet anchor)",
+                absf(world.peddler.sprite.scale.x + TFTD.PED_SCALE) < 0.0001
+                and absf(world.peddler.sprite.scale.y - TFTD.PED_SCALE) < 0.0001)
+        world.peddler.face = 1
+        world.peddler._apply_face()
+        var save_d := world.economy.collect_save()
+        check("v037 peddler position saved (peddlerDirFrom/peddlerX)",
+                save_d.has("peddlerDirFrom") and save_d.has("peddlerX"))
+        var wsrc := ""
+        var wf := FileAccess.open("res://scripts/game/world.gd", FileAccess.READ)
+        if wf != null:
+                wsrc = wf.get_as_text()
+        check("v037 continue_game restores peddler dir/pos",
+                wsrc.find("peddlerDirFrom") != -1 and wsrc.find("peddlerX") != -1)
+
+        # ---------- §5 — مکث وسط دیالوگ: فریز فوری زیرنویس/صدا ----------
+        world.mode = "playing"
+        world.paused = false
+        await get_tree().process_frame
+        # هر قفلِ باقی‌ماندهٔ آزمایش‌های قبل (مثل فروشنده) آزاد شود — سناریوی تمیز دیالوگ
+        if not world.events.is_idle() and not world.events.is_owner("story"):
+                world.events.release(world.events.owner_id)
+        var locked := world.events.acquire("story", EventManager.St.DIALOGUE_ACTIVE)
+        check("v037 dialogue lock acquired (story)", locked)
+        world.subs.say("خط آزمایشی مکث وسط دیالوگ", "n", "", true)
+        check("v037 dialogue line visible before pause", world.subs.visible_line())
+        world._on_pause_pressed()
+        check("v037 pause during dialogue freezes subs instantly",
+                world.paused and world.subs.is_frozen() and not world.subs.box.visible)
+        check("v037 pause during dialogue enters ModalGate directly",
+                world.gate.is_owner("pause_direct") and get_tree().paused)
+        world._on_pause_pressed()
+        check("v037 resume: dialogue continues from same point",
+                not world.paused and not world.gate.is_owner("pause_direct")
+                and not world.subs.is_frozen() and world.subs.box.visible)
+        # پاک‌سازی وضعیت مکث آزمایشی
+        if world.events.is_owner("story"):
+                world.events.release("story")
+        world.subs.hide_now()
+        world.paused = false
+        get_tree().paused = false
+
+        # ---------- §6 — پایان شب ۶: بیت آسیب + قلاب ch1_escape (یادآوری) ----------
+        check("v037 escape beat exists (ESCAPE_BEAT_T)",
+                World.ESCAPE_BEAT_T == 1.6 and wsrc.find("_escape_beat") != -1
+                and wsrc.find("has_video(\"ch1_escape\")") != -1)
+        check("v037 manifest ch1_escape slot ready",
+                StoryVideoPlayer.load_manifest().has("ch1_escape"))
+        check("v037 aim_max_up_deg still untouched (rule)",
+                float(TFTD.BALANCE.aim_max_up_deg) == 20.0)
 
         world._on_exit_to_menu()

@@ -53,21 +53,38 @@ func _draw() -> void:
         # «محلی» نسبت به مرکز نود ترسیم می‌شود؛ افزودن position.x (TFTD.TOWER_X=۱۲۰۰)
         # یعنی جابه‌جایی دوباره به راستِ دور — صفحات خار ۱۲۰۰px بیرون از صحنه رسم
         # می‌شدند (گزارش کاربر). حالا فقط آفست نسبت به مرکز نود (۰،۰):
+        # v0.3.7 §3 — بازطراحی ظریف: هم‌سطح آسفالت، با سایهٔ نرم + نورِ لبهٔ بالا،
+        # خارهای ریزِ مثلثی و خط انرژی کم‌رنگ — بدون خطوط خام و زمخت قبلی.
+        var t := Time.get_ticks_msec() / 1000.0
         for side: int in [-1, 1]:
                 var x0: float = float(side) * (TFTD.TOWER_BASE_HALF - 6.0)
-                var x1: float = x0 + float(side) * (26.0 + 6.0 * float(lvl))
-                Gfx.rr_fill(self, minf(x0, x1), -6.0, absf(x1 - x0), 7.0, 2.0, Color(0.12, 0.16, 0.2, 0.9))
-                # دندانه‌ها
+                var x1: float = x0 + float(side) * (24.0 + 5.0 * float(lvl))
+                var pl := minf(x0, x1)
+                var pw := absf(x1 - x0)
+                var cx := pl + pw * 0.5
+                # سایهٔ تماس نرم زیر صفحه (تعقیب نور از بالا)
+                Gfx.ellipse_fill(self, cx, 1.6, pw * 0.5 + 3.0, 2.6, Color(0, 0, 0, 0.30))
+                # بدنهٔ فرورفتهٔ هم‌سطح آسفالت — فولاد تیرهٔ مات با گوشه‌های گرد
+                Gfx.rr_fill(self, pl, -4.6, pw, 5.6, 2.4, Color(0.10, 0.115, 0.14, 0.92))
+                # نورِ لبهٔ بالا (نور محیطی روی لبهٔ فلز) + سایهٔ لبهٔ پایین
+                Gfx.rr_fill(self, pl + 1.5, -4.6, pw - 3.0, 1.1, 0.8, Color(0.58, 0.65, 0.74, 0.38))
+                Gfx.rr_fill(self, pl + 1.5, -0.6, pw - 3.0, 0.9, 0.7, Color(0, 0, 0, 0.42))
+                # دندانه‌ها — خارهای ریزِ مثلثیِ فلزی (جای خطوط شکستهٔ خام قبلی)
                 var n := 4 + lvl
-                var i := 0
-                var xx: float = x0 + float(side) * 4.0
-                while i < n:
-                        var tip: float = xx + float(side) * 2.0
-                        draw_line(Vector2(tip, -5.0), Vector2(tip + float(side) * 1.6, -12.0), Color("#5d6a7a"), 1.6, true)
-                        draw_line(Vector2(tip + float(side) * 1.6, -12.0), Vector2(tip + float(side) * 3.2, -5.0), Color("#5d6a7a"), 1.6, true)
-                        xx += float(side) * (absf(x1 - x0) - 4.0) / float(n)
-                        i += 1
-        # جرقهٔ زندهٔ تله
-        var t := Time.get_ticks_msec() / 1000.0
-        var a2 := 0.35 + 0.25 * sin(t * 7.0)
-        draw_circle(Vector2(0, -4), 5, Color(0.42, 0.88, 1.0, a2))
+                var step := (pw - 6.0) / float(n)
+                for i in range(n):
+                        var bx: float = pl + 3.0 + float(i) * step + step * 0.5
+                        var tip := Vector2(bx + float(side) * 1.4, -11.2)
+                        var b_l := Vector2(bx - 2.1, -4.2)
+                        var b_r := Vector2(bx + 2.1, -4.2)
+                        draw_colored_polygon(PackedVector2Array([b_l, tip, b_r]),
+                                        Color(0.50, 0.57, 0.66, 0.88))
+                        # لبهٔ روشن سمت نور (سمت بالا/جلو) — حجم فلزی
+                        draw_line(b_l.lerp(tip, 0.55), tip, Color(0.78, 0.85, 0.95, 0.5), 1.0, true)
+                # خط انرژی کم‌رنگ روی صفحه — فقط وقتی تله زنده است
+                var ea := 0.14 + 0.08 * sin(t * 6.0 + float(side))
+                Gfx.rr_fill(self, pl + 2.0, -3.2, pw - 4.0, 1.2, 0.6, Color(0.45, 0.85, 1.0, ea))
+        # جرقهٔ زندهٔ تله — هالهٔ ملایم + هستهٔ کوچک (جای دایرهٔ درشت قبلی)
+        var a2 := 0.30 + 0.20 * sin(t * 7.0)
+        draw_circle(Vector2(0, -4), 4.4, Color(0.42, 0.88, 1.0, a2 * 0.5))
+        draw_circle(Vector2(0, -4), 1.8, Color(0.80, 0.96, 1.0, a2))
