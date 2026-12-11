@@ -1250,9 +1250,11 @@ func start_night() -> void:
         shop.night_btn.visible = false      # بلافاصله مخفی (hideDayPanel مرجع)
         if shop.ped_dialog_open():
                 shop.close_ped_dialog()     # dlg-on مرجع: با شروع شب دیالوگ بسته می‌شود
-        # بدرقهٔ فروشنده — از همان سمتی که آمد (خط ۱۲۳۶۰)
+        # بدرقهٔ فروشنده — از همان سمتی که آمد (خط ۱۲۳۶۰ مرجع)
+        # v0.3.8 §4 — خروجِ سریع (۴۰۰px/s ≈ هم‌گام با تاریک‌شدن) تا در موج‌های شب
+        # کنار برج جا نماند؛ سیگنال left هم فقط پس از خروجِ واقعی از صحنه صادر می‌شود.
         if peddler.active:
-                peddler.leave()
+                peddler.leave(true)
                 shop.hide_bubble()
                 _announce("غروب شد... باید رفت.", "فروشندهٔ دوره‌گرد رفت — شب بعد شاید برگشت")
         economy.peddler.here = false
@@ -2663,6 +2665,11 @@ func _process(delta: float) -> void:
                 for dd in decals:
                         dd.a -= dt / float(TFTD.BALANCE.decal_life)   # v0.3.2 بخش ۸ — لکه‌ها زود پاک می‌شوند
                 decals = decals.filter(func(dd2) -> bool: return dd2.a > 0)
+        # v0.3.8 §4 — فروشندهٔ در حال خروج حتی بیرون از can_play (مودهای گذاری مثل منو)
+        # هم به راه‌رفتن ادامه می‌دهد تا در طول موج‌های شب کنار برج جا نماند؛
+        # در مکث طبق بند ۵ v0.3.7 منجمد می‌ماند (پردازش از همان ابتدا متوقف است).
+        elif peddler.active and peddler.phase == "leave" and not paused:
+                peddler.tick(dt)
         _update_particles(dt)
         _update_texts(dt)
 

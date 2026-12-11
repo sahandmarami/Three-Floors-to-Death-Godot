@@ -2,7 +2,7 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bammhdy8exe0c"
+uid="uid://7vnuk17wxko8"
 path="res://.godot/imported/فروشنده ی دوره گرد ۳.png-2eaae71ad2d4e9e8ffcdca08ac8cbb72.ctex"
 metadata={
 "vram_texture": false
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

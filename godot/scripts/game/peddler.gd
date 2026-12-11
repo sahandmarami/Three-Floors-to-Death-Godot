@@ -10,6 +10,11 @@ signal left
 
 const WALK_SPEED := 118.0
 const LEAVE_SPEED := 150.0
+# v0.3.8 §4 — خروجِ سریع در شروع شب (دستور: «سریع و تمیز از سمت خود خارج شود»):
+# مسیر خروج از پای برج تا بیرونِ قاب ~۱۱۳۵px است؛ با ۱۵۰px/s حدود ۷٫۶ ثانیه طول
+# می‌کشید و فروشنده در موج‌های شب کنار برج جا می‌ماند. ۴۰۰px/s ≈ ۲٫۸ ثانیه —
+# تقریباً هم‌گام با تاریک‌شدن آسمان (گذار dayness ~۲٫۲ ثانیه).
+const LEAVE_SPEED_FAST := 400.0
 # v0.2.9 — بیرونِ پهنای جدید برج (۱۰۶ + نیم‌پهنای دستفروش + حاشیه) تا پای برج شناور نماند
 const STAND_OFF := 135.0          # فاصلهٔ ایستادن از مرکز برج (متناسب با برج پهن‌تر v0.2.9)
 
@@ -25,6 +30,7 @@ var walk_t := 0.0
 var frames: Array[Texture2D] = []
 var sprite: Sprite2D
 var world: Node = null
+var _leave_speed := LEAVE_SPEED     # v0.3.8 §4 — سرعت جاریِ خروج (عادی/سریعِ شب)
 # v0.3.7 §4 — جهت اسپرایت با scale.x منفی (مشابه آرش) — نه flip_h:
 # flip_h حول مرکز بافت آینه می‌کند و چون لنگر = کف پا با offset ثابت است، فروشنده
 # موقع چرخش/بازوبسته‌شدن فروشگاه «می‌پرد». آینه حول مبدأ (کف پا) با scale.x منفی
@@ -88,12 +94,16 @@ func open_shop() -> void:
         phase = "stay"
         shop_ready.emit()
 
-func leave() -> void:
+## v0.3.8 §4 — fast=true: خروجِ سریعِ هم‌گام با تاریکی (شروع شب از world.start_night)
+## سیگنال left فقط پس از خروجِ واقعی از صحنه صادر می‌شود (در tick، پس از reset) —
+## نه در لحظهٔ شروع خروج؛ وگرنه گیرنده‌ها فروشنده را «رفته» فرض می‌کنند در حالی که
+## هنوز روی صحنه راه می‌رود (باگ گزارش‌شدهٔ تست گیم‌پلی).
+func leave(fast := false) -> void:
         if not active or phase == "leave":
                 return
         phase = "leave"
         dir = -dir_from
-        left.emit()
+        _leave_speed = LEAVE_SPEED_FAST if fast else LEAVE_SPEED
 
 func reset() -> void:
         active = false
@@ -119,8 +129,10 @@ func tick(dt: float) -> void:
                         talk()
         elif phase == "leave":
                 walk_t += dt
-                position.x += LEAVE_SPEED * float(dir) * dt
+                # v0.3.8 §4 — سرعت خروج قابل‌تنظیم (عادی ۱۵۰ / شب ۴۰۰ px/s)
+                position.x += _leave_speed * float(dir) * dt
                 if position.x < -70.0 or position.x > TFTD.WORLD_W + 70.0:
+                        # خروجِ واقعی از صحنه — تنها جای صدور سیگنال left
                         reset()
                         left.emit()
         elif phase == "talk" or phase == "stay":

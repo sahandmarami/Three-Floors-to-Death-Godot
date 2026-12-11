@@ -643,6 +643,7 @@ func _ready() -> void:
         _v032_checks()
         await _v036_checks()
         await _v037_checks()
+        await _v038_checks()
         print("== checks: ", checks, " fails: ", fails, " ==")
         get_tree().quit(0 if fails == 0 else 1)
 
@@ -1306,5 +1307,95 @@ func _v037_checks() -> void:
                 StoryVideoPlayer.load_manifest().has("ch1_escape"))
         check("v037 aim_max_up_deg still untouched (rule)",
                 float(TFTD.BALANCE.aim_max_up_deg) == 20.0)
+
+        world._on_exit_to_menu()
+
+# ================= v0.3.8 — خروج تمیز فروشنده: left فقط پس از خروجِ واقعی،
+# ================= خروجِ سریع در شروع شب، ادامهٔ راه‌رفتن بیرون از can_play =================
+func _v038_checks() -> void:
+        world.start_game()
+        world._on_intro_finished()
+        world.intro_active = false
+        world.subs.hide_now()
+        world.mode = "day"
+        world.wave = 1
+        world.paused = false
+        world.going_night = false
+        world.dayness = 1.0
+        world.day_target = 1.0
+        await get_tree().process_frame
+        await get_tree().process_frame
+
+        var left_count := [0]
+        world.peddler.left.connect(func() -> void: left_count[0] += 1)
+
+        # ---------- §4a — left فقط پس از خروجِ واقعی از صحنه (نه در شروع خروج) ----------
+        world.peddler.enter(0, 1)
+        world.peddler.phase = "stay"
+        world.peddler.position.x = TFTD.TOWER_X - Peddler.STAND_OFF
+        check("v038 peddler active & staying",
+                world.peddler.active and world.peddler.phase == "stay")
+        world.peddler.leave(true)
+        check("v038 leave(fast): no left.emit at leave start",
+                left_count[0] == 0 and world.peddler.phase == "leave" and world.peddler.active)
+        check("v038 leave(fast) uses LEAVE_SPEED_FAST (400)",
+                absf(world.peddler._leave_speed - 400.0) < 0.001 and absf(Peddler.LEAVE_SPEED_FAST - 400.0) < 0.001)
+        var x0: float = world.peddler.position.x
+        world.peddler.tick(0.1)
+        check("v038 fast leave moves ~40px in 0.1s",
+                absf(absf(world.peddler.position.x - x0) - Peddler.LEAVE_SPEED_FAST * 0.1) < 1.0)
+        # خروجِ واقعی از صحنه → دقیقاً یک بار left (بعد از reset)
+        world.peddler.position.x = -80.0
+        world.peddler.tick(0.05)
+        check("v038 left emitted exactly once after real exit",
+                left_count[0] == 1 and not world.peddler.active and not world.peddler.visible)
+
+        # ---------- §4b — خروجِ عادی روز با همان سرعت قبلی ----------
+        world.peddler.enter(0, -1)
+        world.peddler.phase = "stay"
+        world.peddler.leave()
+        check("v038 normal leave keeps LEAVE_SPEED (150)",
+                world.peddler.phase == "leave" and absf(world.peddler._leave_speed - Peddler.LEAVE_SPEED) < 0.001)
+        world.peddler.reset()
+
+        # ---------- §4c — شروع شب: خروجِ سریعِ فروشندهٔ حاضر ----------
+        world.peddler.enter(0, 1)
+        world.peddler.phase = "stay"
+        world.peddler.position.x = TFTD.TOWER_X - Peddler.STAND_OFF
+        check("v038 peddler present at dusk", world.peddler.active)
+        world.start_night()
+        check("v038 start_night forces fast leave",
+                world.peddler.phase == "leave" and absf(world.peddler._leave_speed - Peddler.LEAVE_SPEED_FAST) < 0.001)
+        check("v038 start_night: left still not emitted while walking", left_count[0] == 1)
+        # گذار شب برای ادامهٔ تست‌ها خنثی شود
+        world.going_night = false
+        world.dayness = 1.0
+        world.day_target = 1.0
+
+        # ---------- §4d — ادامهٔ راه‌رفتن بیرون از can_play (مود گذاری) ----------
+        world.peddler.enter(0, 1)
+        world.peddler.phase = "stay"
+        world.peddler.position.x = TFTD.TOWER_X - Peddler.STAND_OFF
+        world.peddler.leave(true)
+        world.mode = "menu"
+        world.paused = false
+        var xm: float = world.peddler.position.x
+        await get_tree().process_frame
+        await get_tree().process_frame
+        await get_tree().process_frame
+        check("v038 leave walk continues outside can_play",
+                absf(world.peddler.position.x - xm) > 0.05 or not world.peddler.active)
+        world.mode = "day"
+        world.peddler.reset()
+
+        # ---------- §4e — سیو: dir_from و موقعیت دقیق (مکمل v0.3.7) ----------
+        world.peddler.enter(0, -1)
+        world.peddler.phase = "stay"
+        world.peddler.position.x = TFTD.TOWER_X + Peddler.STAND_OFF
+        var sd := world.economy.collect_save()
+        check("v038 save keeps right-side dir_from (-1) & exact x",
+                int(sd.get("peddlerDirFrom", 0)) == -1
+                and absf(float(sd.get("peddlerX", 0.0)) - (TFTD.TOWER_X + Peddler.STAND_OFF)) < 0.5)
+        world.peddler.reset()
 
         world._on_exit_to_menu()
