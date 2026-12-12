@@ -15,6 +15,8 @@ func _draw() -> void:
         var W := TFTD.W
         var H := TFTD.H
         var d: float = w.dayness
+        # v0.3.0 — افکت‌های تمام‌صفحه باید «قاب دوربین» را بگیرند نه مختصات جهان ۰..۹۶۰ را
+        var vo: Vector2 = w.cam_top_left()
 
         # ---- گلوله‌ها (خط ۴۴۰۳ + انواع ۲۰٫۰) ----
         for b in w.bullets:
@@ -110,50 +112,51 @@ func _draw() -> void:
         var vg_a := 0.10 + 0.16 * (1.0 - d)
         # وینیت نرم: نوارهای تیرهٔ لبه (جایگزین اسپرایت پخته)
         for e in [
-                [0, 0, W, 26], [0, H - 26, W, 26],
-                [0, 0, 26, H], [W - 26, 0, 26, H],
-                [0, 0, 70, 12], [W - 70, 0, 70, 12],
+                [vo.x, vo.y, W, 26], [vo.x, vo.y + H - 26, W, 26],
+                [vo.x, vo.y, 26, H], [vo.x + W - 26, vo.y, 26, H],
+                [vo.x, vo.y, 70, 12], [vo.x + W - 70, vo.y, 70, 12],
         ]:
                 draw_rect(Rect2(e[0], e[1], e[2], e[3]), Color(0.02, 0.03, 0.06, vg_a))
         if d < 0.85:
-                draw_rect(Rect2(0, 0, W, H), Color(0.698, 0.753, 0.925, 0.14 * (1.0 - d)))
+                draw_rect(Rect2(vo.x, vo.y, W, H), Color(0.698, 0.753, 0.925, 0.14 * (1.0 - d)))
         if d > 0.15:
-                draw_rect(Rect2(0, 0, W, H), Color(1.0, 0.769, 0.376, 0.05 * d))
+                draw_rect(Rect2(vo.x, vo.y, W, H), Color(1.0, 0.769, 0.376, 0.05 * d))
 
         # ---- فلش قرمز آسیب برج (خط ۴۶۸۱) ----
         if w.flash > 0:
-                draw_rect(Rect2(0, 0, W, H), Color(1, 0.157, 0.118, w.flash * 0.20))
+                draw_rect(Rect2(vo.x, vo.y, W, H), Color(1, 0.157, 0.118, w.flash * 0.20))
 
         # ---- وینیت بحران جون برج (خط ۴۶۸۹) ----
         var ratio: float = w.tower_hp / w.tower_max
         if ratio < 0.3 and w.can_play():
                 var a4 := maxf(0.0, (0.3 - ratio) / 0.3 * (0.2 + 0.12 * sin(w.anim_time * 6)))
                 if a4 > 0.01:
-                        draw_rect(Rect2(0, 0, W, H), Color(0.7, 0.05, 0.04, a4 * 0.35))
-                        for e2 in [[0, 0, W, 60], [0, H - 60, W, 60], [0, 0, 60, H], [W - 60, 0, 60, H]]:
+                        draw_rect(Rect2(vo.x, vo.y, W, H), Color(0.7, 0.05, 0.04, a4 * 0.35))
+                        for e2 in [[vo.x, vo.y, W, 60], [vo.x, vo.y + H - 60, W, 60], [vo.x, vo.y, 60, H], [vo.x + W - 60, vo.y, 60, H]]:
                                 draw_rect(Rect2(e2[0], e2[1], e2[2], e2[3]), Color(0.75, 0.08, 0.05, a4 * 0.55))
 
         # ---- ته‌رنگ انجماد (خط ۴۷۰۱) ----
         if w.power_freeze > 0:
                 var a5 := minf(0.16, w.power_freeze * 0.05)
-                draw_rect(Rect2(0, 0, W, H), Color(0.65, 0.85, 1.0, a5))
+                draw_rect(Rect2(vo.x, vo.y, W, H), Color(0.65, 0.85, 1.0, a5))
 
         # ---- نوارهای سینمایی اسلوموشن (خط ۴۷۱۱) ----
         if w.slowmo > 0:
                 var k := minf(1.0, w.slowmo * 2.2)
                 var hh := 30.0 * k
-                draw_rect(Rect2(0, 0, W, hh), Color(0, 0, 0, 0.85))
-                draw_rect(Rect2(0, H - hh, W, hh), Color(0, 0, 0, 0.85))
+                draw_rect(Rect2(vo.x, vo.y, W, hh), Color(0, 0, 0, 0.85))
+                draw_rect(Rect2(vo.x, vo.y + H - hh, W, hh), Color(0, 0, 0, 0.85))
 
         # ---- فلش‌های لبه برای زامبی‌های بیرون کادر (خط ۴۶۲۱) ----
         if w.mode == "playing":
                 for z in w.zombies:
                         if z.dead:
                                 continue
-                        var off := -1 if z.position.x < -12 else (1 if z.position.x > W + 12 else 0)
+                        # v0.3.0 — «بیرون کادر» یعنی بیرون قاب فعلی دوربین
+                        var off := -1 if z.position.x < vo.x - 12 else (1 if z.position.x > vo.x + W + 12 else 0)
                         if off == 0:
                                 continue
-                        var ax := 14.0 if off < 0 else W - 14.0
+                        var ax := vo.x + 14.0 if off < 0 else vo.x + W - 14.0
                         var ay := clampf(z.position.y - 26, 60, TFTD.GROUND_Y - 30)
                         var pulse := 0.55 + 0.45 * sin(w.anim_time * 7)
                         draw_set_transform_matrix(Gfx.mtx(Vector2(ax, ay), 0, -off, 1))

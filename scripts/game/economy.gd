@@ -77,6 +77,9 @@ func weapon_dmg(weapon_id: String, adren_active: bool) -> int:
                 d = roundf(d * 1.25)
         if adren_active:
                 d = roundf(d * 2.0)
+        # v0.3.1 — ضریب بالانس متمرکز (بخش ۶: +۱۵..۲۰٪) — ارشان هم از همین مسیر
+        # تغذیه می‌شود (نسبت ۵۰٪ حفظ می‌شود و فقط با ضرایب دستور قوی‌تر می‌شود)
+        d = roundf(d * float(TFTD.BALANCE.player_dmg_mul))
         return int(d)
 
 ## نرخ شلیک (خط ۹۰۷): rapid ×۰٫۵۵ و ارتقای سرعت −۸٪ در هر سطح
@@ -84,22 +87,25 @@ func fire_rate(weapon_id: String, rapid_active: bool) -> float:
         var w: Dictionary = TFTD.WEAPONS[weapon_id]
         return float(w.rate) * (0.55 if rapid_active else 1.0) * (1.0 - 0.08 * float(int(upgrades.speed)))
 
-## دمیج برجک با ارتقای برجک‌ها (خط ۱۳۱۸): ×(۱+۰٫۲۲×سطح)
+## دمیج برجک با ارتقای برجک‌ها (خط ۱۳۱۸): ×(۱+۰٫۲۲×سطح) × بالانس متمرکز v0.3.1
 func turret_dmg(type: String) -> int:
         var def: Dictionary = TFTD.TURRETS[type]
-        return int(round(float(def.dmg) * (1.0 + 0.22 * float(int(upgrades.turretUp)))))
+        return int(round(float(def.dmg) * (1.0 + 0.22 * float(int(upgrades.turretUp))) * float(TFTD.BALANCE.turret_dmg_mul)))
 
-## نرخ شلیک برجک: ÷(۱+۰٫۰۹×سطح)
+## نرخ شلیک برجک: ÷(۱+۰٫۰۹×سطح) × ضریب سرعت بالانس v0.3.1
 func turret_rate(type: String) -> float:
         var def: Dictionary = TFTD.TURRETS[type]
-        return float(def.rate) / (1.0 + 0.09 * float(int(upgrades.turretUp)))
+        return float(def.rate) / (1.0 + 0.09 * float(int(upgrades.turretUp))) * float(TFTD.BALANCE.turret_rate_mul)
 
-## آسیب گاز به برج با جلیقه (خط ۱۲۰۸): ۲۵٪ کمتر، حداقل ۱
-func tower_bite_damage(raw: float) -> float:
+## آسیب گاز به برج/بازیکن با جلیقه (خط ۱۲۰۸): ۲۵٪ کمتر، حداقل ۱
+func bite_damage(raw: float) -> float:
         var amount := raw
         if buffs.vest:
                 amount = maxf(1.0, roundf(amount * 0.75))
         return amount
+
+func tower_bite_damage(raw: float) -> float:
+        return bite_damage(raw)
 
 # ---------- ذخیره/بارگذاری (هم‌ارز collectSave/applySave مرجع، خط ۶۸۳۶) ----------
 func collect_save() -> Dictionary:
@@ -134,10 +140,34 @@ func collect_save() -> Dictionary:
                 d["peddlerStock"] = world.peddler_stock.duplicate(true)
                 d["peddlerHere"] = bool(peddler.here) and world.peddler.active
                 d["peddlerLook"] = int(world.peddler.look)
+                # v0.3.7 §4 — موقعیت/جهت دقیق فروشنده در سیو: پس از لود، فروشنده در همان
+                # سمت و همان نقطهٔ قبلی می‌ایستد (نه تلپورت از راست به چپ برج)
+                d["peddlerDirFrom"] = int(world.peddler.dir_from)
+                d["peddlerX"] = float(world.peddler.position.x)
+                # ---- v0.3.4 §8 — موقعیت‌های واقعی جهان در سیو: برجک‌ها/تله‌ها/آرش ----
+                var tlist := []
+                for t0 in world.turrets:
+                        if is_instance_valid(t0):
+                                tlist.append({"t": str(t0.type), "x": float(t0.position.x), "y": float(t0.position.y)})
+                d["turrets"] = tlist
+                var trlist := []
+                for tr0 in world.traps:
+                        if is_instance_valid(tr0):
+                                trlist.append({"t": str(tr0.ttype), "x": float(tr0.position.x), "d": int(tr0.dur)})
+                d["traps"] = trlist
+                d["arashX"] = float(world.player.position.x)
+                d["playerHp"] = float(world.player_hp)
+                # v0.3.5 §1 — shelterIn حذف شد (خانهٔ امن کاملاً از بازی برداشته شد)
         else:
                 d["peddlerStock"] = []
                 d["peddlerHere"] = false
                 d["peddlerLook"] = 0
+                d["peddlerDirFrom"] = 1
+                d["peddlerX"] = 0.0
+                d["turrets"] = []
+                d["traps"] = []
+                d["arashX"] = 0.0
+                d["playerHp"] = float(TFTD.BALANCE.player_hp_max)
         d["videosSeen"] = videos_seen.duplicate()
         return d
 

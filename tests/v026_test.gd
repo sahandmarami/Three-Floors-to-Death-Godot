@@ -43,9 +43,9 @@ func _ready() -> void:
         check("no 'سازنده' pill in menu", world.hud.menu_overlay.get_node_or_null("BuilderPill") == null)
         var ver_found := false
         for c in world.hud.menu_overlay.get_children():
-                if c is Label and str(c.text).begins_with("v0.2.6"):
+                if c is Label and str(c.text).begins_with("v0.2."):
                         ver_found = true
-        check("version chip v0.2.6", ver_found)
+        check("version chip present", ver_found)
         check("menu video bg active in menu", world.menu_bg.visible and world.menu_bg.player.stream != null)
 
         # ---------- بند ۱: ویدیو — ضدهنگ ----------
@@ -161,8 +161,9 @@ func _ready() -> void:
         var right: Node = world.hud._topbar_nodes[0].get_node_or_null("HudRight")
         check("left group has 3 buttons (no shop)", left != null
                 and left.get_child_count() == 3, str(left.get_child_count() if left else -1))
-        check("shop button moved to right group", right != null
-                and right.get_child(0) == world.hud.shop_top_btn)
+        # v0.2.7 بند ۱۳ — دکمهٔ فروشگاه آخرین عضو گروه راست = نزدیک‌ترین به گوشهٔ بالا-راست
+        check("shop button at top-right corner (right group)", right != null
+                and right.get_child(right.get_child_count() - 1) == world.hud.shop_top_btn)
         var ok46 := true
         for b in [world.hud.shop_top_btn, world.hud.backpack_btn, world.hud.pause_tex_btn]:
                 if b.custom_minimum_size != Vector2(46, 46):
@@ -204,8 +205,8 @@ func _ready() -> void:
                 and rsb.bg_color.g > rsb.bg_color.b * 0.9)
 
         # ---------- بند ۹: گرافیک ----------
-        check("arash scale raised (0.082)", is_equal_approx(TFTD.ARASH_SCALE, 0.0820))
-        check("peddler keeps 1.35x ratio", is_equal_approx(TFTD.PED_SCALE, 0.0820 * 1.35))
+        check("arash scale raised (0.115 — بند ۱۳ v0.2.7)", is_equal_approx(TFTD.ARASH_SCALE, 0.1150))
+        check("peddler keeps 1.35x ratio", is_equal_approx(TFTD.PED_SCALE, TFTD.ARASH_SCALE * 1.35))
         check("arshan same height as arash", absf(world.arshan.sprite.scale.x - TFTD.ARASH_SCALE) < 0.0001)
         check("walk frames intact (6 arash / 8 arshan)",
                 world.player.frames.size() == TFTD.ARASH_FRAMES

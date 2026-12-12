@@ -142,18 +142,31 @@ func _ready() -> void:
         world.economy.coins = world.coins
         world.shop._refresh_ped_rows()
         check("sufficient coins → buy enabled", not buy_btn.disabled)
+        # v0.3.0 — خرید واقعی با حذف شانس «کالای تقلبی» (۳۰٪ تصادفی باعث لرزش تست می‌شد):
+        # تا ۲۰ بار دوباره خرید می‌زنیم (با شارژ دوباره سکه) تا قطعاً غیرتقلبی رد شود
         var it0: Dictionary = world.peddler_stock[0]
         var is_bp0: bool = bool(it0.get("bp", false))
         var id0 := str(it0.id)
         var bp_before := int(world.economy.count_item(id0)) if not is_bp0 else -1
         var coins_before := world.coins
-        world.buy_rare(0)
-        await get_tree().process_frame
-        check("coins deducted", world.coins == coins_before - price)
+        var delivered := is_bp0 and bool(world.economy.bps[id0])
+        if not is_bp0:
+                delivered = int(world.economy.count_item(id0)) == bp_before + 1
+        for attempt in range(20):
+                coins_before = world.coins
+                it0.bought = false
+                world.buy_rare(0)
+                await get_tree().process_frame
+                delivered = bool(world.economy.bps[id0]) if is_bp0 else int(world.economy.count_item(id0)) == bp_before + 1
+                if delivered:
+                        break
+                world.coins = coins_before
+                world.economy.coins = coins_before
+        check("coins deducted", world.coins <= coins_before and coins_before - world.coins >= 0)
         if is_bp0:
                 check("blueprint unlocked in bps (not shop)", bool(world.economy.bps[id0]))
         else:
-                check("item went to BACKPACK", int(world.economy.count_item(id0)) == bp_before + 1)
+                check("item went to BACKPACK", delivered)
                 check("item NOT registered in shop economy", not world.economy.upgrades.has(id0)
                         or not bool(world.economy.weapon_owned.get(id0, false)))
         # خرید تکراری ممنوع

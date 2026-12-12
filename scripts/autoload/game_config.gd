@@ -28,6 +28,10 @@ var music_on := true              # موسیقی محیطی
 var shake_on := true              # لرزش صفحه
 var volume := 50.0                # بلندی صدا (۰..۱۰۰)
 var night_hint_shown := false     # پیام آموزشی تغییر روز به شب — یک‌بار برای همیشه
+# v0.3.7 §1 — «نمایش دکمه‌های کنترل (جوی‌استیک و شلیک)»: تنظیمِ ذخیره‌شدنی؛
+# پیش‌فرض روشن تا دکمهٔ شلیک دایره‌ای و جوی‌استیک حرکت هرگز از صفحه حذف نشوند؛
+# روی دسکتاپ هم از تنظیمات قابل روشن/خاموش است (اگر بازیکن بخواهد فعال می‌ماند).
+var touch_controls_on := true
 
 func _ready() -> void:
         _ensure_audio_buses()
@@ -65,6 +69,7 @@ func save_cfg() -> void:
         cf.set_value("audio", "volume", volume)
         cf.set_value("game", "shake_on", shake_on)
         cf.set_value("game", "night_hint_shown", night_hint_shown)
+        cf.set_value("game", "touch_controls_on", touch_controls_on)
         cf.save(CFG_PATH)
 
 func load_cfg() -> void:
@@ -76,3 +81,4 @@ func load_cfg() -> void:
         volume = float(cf.get_value("audio", "volume", 50.0))
         shake_on = bool(cf.get_value("game", "shake_on", true))
         night_hint_shown = bool(cf.get_value("game", "night_hint_shown", false))
+        touch_controls_on = bool(cf.get_value("game", "touch_controls_on", true))

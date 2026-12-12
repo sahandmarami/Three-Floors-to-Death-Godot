@@ -7,6 +7,9 @@ extends Node2D
 var dayness := 0.0
 var anim_time := 0.0
 var shake_seed := 0.0            # نویز لرزش برای flicker چراغ‌ها
+# v0.2.8 بند ۴ — پس‌زمینهٔ ویدیویی روز/شب فعال است: لایهٔ برنامه‌ای (آسمان/زمین/
+# افق/درخت/چراغ/...) رسم نمی‌شود تا زیر ویدیو دفن نشود؛ فقط رعدوبرق (اثر
+# درامِ فصل ۱) روی ویدیو حفظ می‌شود. اگر ویدیو نبود خودکار false می‌شود (fallback).
 
 var stars := []                  # {x,y,r,ph,sp}
 var big_stars := []
@@ -28,6 +31,7 @@ var lightning_a := 0.0
 var shoot_star = null            # {x,y,vx,vy,life}
 var shoot_star_t := 4.0
 
+var backdrop_on := false
 var font_bold: Font = null
 
 func _ready() -> void:
@@ -35,7 +39,9 @@ func _ready() -> void:
 
 func _build() -> void:
         Gfx.srand_reset()
-        var W: float = TFTD.W
+        # v0.3.0 — محیط fallback در کل عرض جهان (۲۴۰۰) ساخته می‌شود تا با دوربین
+        # دنبال‌کننده همه‌جا کامل باشد
+        var W: float = TFTD.WORLD_W
         for i in range(80):
                 stars.append({"x": Gfx.srange(0, W), "y": Gfx.srange(0, TFTD.GROUND_Y - 90), "r": 0.6 + Gfx.srange(0, 1.4) * 1.0,
                         "ph": Gfx.srange(0, 6.28), "sp": 0.5 + Gfx.srange(0, 1.6)})
@@ -93,7 +99,7 @@ func _process(delta: float) -> void:
         shoot_star_t -= delta
         if shoot_star_t <= 0.0 and shoot_star == null:
                 shoot_star_t = randf_range(3.0, 7.0)
-                shoot_star = {"x": randf_range(120, TFTD.W - 60), "y": randf_range(20, 150), "vx": -randf_range(220, 320), "vy": randf_range(90, 160), "life": 0.8}
+                shoot_star = {"x": randf_range(120, TFTD.WORLD_W - 60), "y": randf_range(20, 150), "vx": -randf_range(220, 320), "vy": randf_range(90, 160), "life": 0.8}
         if shoot_star != null:
                 shoot_star.life -= delta
                 shoot_star.x += shoot_star.vx * delta
@@ -103,8 +109,11 @@ func _process(delta: float) -> void:
         queue_redraw()
 
 func _draw() -> void:
+        if backdrop_on:
+                _draw_lightning_fx()
+                return
         var d := dayness
-        var W := TFTD.W
+        var W := TFTD.WORLD_W
         var H := TFTD.H
         var GY := TFTD.GROUND_Y
         var TH: Dictionary = TFTD.CHAPTER_1
@@ -245,9 +254,11 @@ func _draw() -> void:
                         Gfx.ellipse_fill(self, p2.x, GY + 8, p2.w / 2.0, 5.0, Color(0.471, 0.588, 0.804, 0.10))
                 var ref_a := (1.0 - d) * (0.05 + sh * 0.05) + d * 0.07
                 draw_rect(Rect2(p2.x - 1.2, GY + 3, 2.4, 9), Color(0.745, 0.882, 1.0, ref_a))
-        # ---- درخت‌ها (خط ۲۸۶۹) — فصل ۱: زنده ----
-        _draw_tree(88.0, 0.95)
-        _draw_tree(874.0, 0.7)
+        # ---- درخت‌ها (خط ۲۸۶۹) — فصل ۱: زنده؛ v0.3.0 در عرض جهان پخش ----
+        _draw_tree(160.0, 0.95)
+        _draw_tree(2240.0, 0.7)
+        _draw_tree(640.0, 0.62)
+        _draw_tree(1760.0, 0.66)
         # ---- چراغ‌های خیابان (خط ۲۹۱۹) ----
         _draw_lamps()
         # ---- کرم شب‌تاب (خط ۲۹۶۲) ----
@@ -266,6 +277,15 @@ func _draw() -> void:
                 draw_line(Vector2(shoot_star.x, shoot_star.y), tail, Color(1, 1, 1, 0.9 * a4), 2.0, true)
                 draw_line(Vector2(shoot_star.x, shoot_star.y), (Vector2(shoot_star.x, shoot_star.y) + tail) * 0.5, Color(1, 1, 1, 0.45 * a4), 4.0, true)
         # ---- رعدوبرق (خط ۲۸۵۶) — فقط شب ----
+        _draw_lightning_fx()
+
+## رعدوبرق — اثر مشترک هر دو حالت (برنامه‌ای/ویدیویی)
+func _draw_lightning_fx() -> void:
+        # v0.3.0 — در کل عرض جهان ترسیم می‌شود تا با دوربین، هرجا که هست، قاب را بگیرد
+        var W := TFTD.WORLD_W
+        var H := TFTD.H
+        var GY := TFTD.GROUND_Y
+        var d := dayness
         if lightning_a > 0.02 and d < 0.5:
                 var flick := 0.55 + 0.45 * absf(sin(anim_time * 55))
                 var k: float = lightning_a * flick
@@ -287,7 +307,7 @@ func _draw_hill_row(pts: Array, col: Color) -> void:
         arr.append(Vector2(-20, TFTD.GROUND_Y))
         for p in pts:
                 arr.append(Vector2(p.x, TFTD.GROUND_Y - p.h))
-        arr.append(Vector2(TFTD.W + 20, TFTD.GROUND_Y))
+        arr.append(Vector2(TFTD.WORLD_W + 20, TFTD.GROUND_Y))
         draw_colored_polygon(arr, col)
 
 func _stroke_crest(pts: Array, col: Color) -> void:
@@ -295,7 +315,7 @@ func _stroke_crest(pts: Array, col: Color) -> void:
         arr.append(Vector2(-20, TFTD.GROUND_Y - pts[0].h))
         for p in pts:
                 arr.append(Vector2(p.x, TFTD.GROUND_Y - p.h))
-        arr.append(Vector2(TFTD.W + 20, TFTD.GROUND_Y - pts[pts.size() - 1].h))
+        arr.append(Vector2(TFTD.WORLD_W + 20, TFTD.GROUND_Y - pts[pts.size() - 1].h))
         draw_polyline(arr, col, 1.4, true)
 
 func _draw_tree(x: float, s: float) -> void:
@@ -325,7 +345,9 @@ func _draw_tree(x: float, s: float) -> void:
 func _draw_lamps() -> void:
         # تیر چراغ با مخروط نور (خط ۲۹۱۹) — گرادیان با رنگ رأس‌ها
         var dim := 1.0 - dayness * 0.9
-        for lx in [int(TFTD.W * 0.245), int(TFTD.W * 0.755)]:
+        # v0.3.۰ — چهار چراغ در عرض جهان (دو تا کنار برج، دو تا میانهٔ مسیرها)
+        for lx in [int(TFTD.TOWER_X - 330.0), int(TFTD.TOWER_X + 330.0),
+                int(TFTD.TOWER_X - 900.0), int(TFTD.TOWER_X + 900.0)]:
                 var fx := float(lx)
                 var fl := 0.8 + 0.2 * sin(anim_time * 9 + fx) * sin(anim_time * 3.7 + fx * 2)
                 if randf() < 0.012:

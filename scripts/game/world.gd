@@ -54,11 +54,31 @@ var power_freeze := 0.0
 var adren_t := 0.0                 # آدرنالین دستفروش (خط ۲۰٫۰)
 var regen := 0.0                   # شفای تدریجی کنسرو
 var paused := false
-var move_dir := 0
+var move_amt := 0.0                # v0.3.0 — حرکت آنالوگ (−۱..+۱) از جوی‌استیک/کیبورد
+var _move_vel := 0.0               # v0.3.1 — سرعت نرم‌شدهٔ حرکت (شتاب/توقف طبیعی — بخش ۳)
+var fire_hold := false             # v0.3.0 — نگه‌داشتن دکمهٔ شلیک لمسی
+var joystick_vec := 0.0            # آخرین مقدار جوی‌استیک (برای دموی رکورد)
+# ---- v0.3.1 بخش ۴ — سلامتی آرش: زامبی‌ها به خود بازیکن هم آسیب می‌زنند ----
+var player_hp := 100.0
+var player_max := 100.0
+var player_iframe := 0.0           # محافظت کوتاه پس از ضربه (ضد ضربهٔ چندفریمی)
+var player_regen_t := 0.0          # ثانیه از آخرین آسیب (شفای ملایم پس از تأخیر)
+# ---- v0.3.2 بخش ۷ — ازپاافتادگی آرش: مستقل از سلامتی ساختمان ----
+var player_down := false           # آرش روی زمین — دفاع ادامه دارد، شمارش احیا جریان دارد
+var player_down_t := 0.0           # ثانیه از لحظهٔ افتادن (سقف = BALANCE.player_down_time)
+# ---- v0.3.2 بخش ۶ — اسلات‌های تعقیب: فقط چند زامبی محدود روی آرش قفل می‌شوند ----
+var chase_slots: Array = []        # زامبی‌های تعقیب‌کنندهٔ فعلی (سقف: BALANCE.zombie_chase_max)
+# ---- v0.3.2 بخش ۴ — لبهٔ شلیک نیمه‌خودکار: هر فشار = یک شلیک؛ خودکار = پیوسته ----
+var fire_latch := false
+var _scene_touch_idx := -1        # v0.3.2 بخش ۲ — ایندکس لمسِ فعال روی صحنه (برای درگ نشانه‌گیری)
 var announce_t := 0.0
 var lightning_test := 0.0
+var cam: Camera2D                  # v0.3.0 — دوربین دنبال‌کنندهٔ آرش
+var climb := {}                    # v0.3.0 — وضعیت پله‌ها (فارغ = در دسترس)
 
 var shake_root: Node2D
+var backdrop: SceneBackdrop        # v0.2.8 بند ۴ — پس‌زمینهٔ ویدیویی روز/شب گیم‌پلی (CanvasLayer — مستقل از دوربین)
+var ground_strip: GroundStrip      # v0.3.0 — نوار خیابان دنیا روی ویدیو (اسکرول‌شدنی با دوربین)
 var scenery: Scenery
 var tower_view: TowerView
 var entities: Node2D
@@ -86,11 +106,36 @@ var story: StorySys = null         # موتور داستان فصل ۱ (بخش �
 var _story_on_done := Callable()   # ادامه پس از پایان گفت‌وگوی داستانی
 var _horde_listen_done := false    # رویداد «مکث گله» شب ۲ — یک‌بار در هر اجرا
 var events: EventManager           # مدیریت‌گر مرکزی رویدادها — بخش ۲ v0.2.4
+var gate: ModalGate                # v0.2.7 بخش ۱۰ — دروازهٔ مرکزی تعاملات مودال
+# v0.3.7 §5 — مکثِ وسط دیالوگ: وقتی رویداد دیگری (مثلاً قفل story/DIALOGUE_ACTIVE)
+# مالک رویداد است، acquire("pause") ناموفق است و ModalGate وارد نمی‌شد — نتیجه:
+# زیرنویس و صدای گفتار پشت منوی توقف ادامه می‌یافت. حالا در همین حالت، منوی توقف
+# مستقیم به‌عنوان یک مالک مستقل وارد ModalGate می‌شود (فریز فوری دیالوگ + صدا)
+# و با «ادامهٔ بازی» از همان نقطهٔ خط جاری ادامه می‌یابد.
+var _pause_gate_direct := false
 var _ped_pending := {}             # ورود به‌تعویق‌افتادهٔ فروشنده {look, dir} — وضعیت: در انتظار
 var _ped_grace := 0.0              # مهلتِ آرام پس از IDLE شدن، پیش از ورود فروشنده
 var video_player: StoryVideoPlayer # پخش‌کنندهٔ ویدیوهای داستان — بخش ۶ v0.2.4
+# ---- v0.3.4 §5 — مین و تیغ خاردار نصب‌شده روی زمین ----
+var traps: Array = []              # PlacedTrap های زنده روی نقشه
+# v0.3.5 §1 — پناهگاه امن به‌طور کامل حذف شد (دستور کاربر): ساختمان و ورودی اصلی
+# حفظ شد؛ آرش مثل قبل از زامبی‌ها آسیب می‌بیند؛ هیچ اثری از پناهگاه نماند.
 
-var placing: Dictionary = {}       # {"type": kind} حالت نصب برجک (خط ۱۲۶۱ مرجع)
+# v0.2.9 بند ۶ — حالت نصب کامل: نوع + موقعیت پیش‌نمایش + وضعیت اعتبار + دلیل فارسی
+var placing: Dictionary = {}       # {"type": kind, "pos": Vector2, "valid": bool, "reason": String}
+var place_ghost: PlacementGhost    # پیش‌نمایش شبح‌وار + ناحیهٔ مجاز/غیرمجاز (بند ۶)
+var place_reject_n := 0            # v0.3.1 — شمارش تأییدهای ناموفق؛ سومین = لغو خودکار (بخش ۱۷.۲)
+# پیام‌های فارسیِ مصوب نصب — هیچ خطای فنی گودو به بازیکن نشان داده نمی‌شود؛
+# خطاهای واقعی برنامه‌نویسی فقط در Debug Log (push_warning) ثبت می‌شوند.
+const PLACE_ERR_SELECT := "ابتدا یک برجک انتخاب کن."
+const PLACE_ERR_GROUND := "برجک فقط روی جدولِ کنار خیابان نصب می‌شود — نه وسط جاده."
+const PLACE_ERR_OCCUPIED := "این جایگاه قبلاً پر شده است."
+const PLACE_ERR_COINS := "سکه کافی برای خرید این برجک نداری."
+const PLACE_ERR_MAX := "سقف برجک‌ها پر است!"
+const PLACE_ERR_BP := "نقشهٔ ساخت این برجک را نداری!"
+# v0.3.4 §5 — پیام‌های نصب مین/تیغ (مین روی جاده معنا دارد — مسیر خودِ زامبی‌ها)
+const TRAP_ERR_GROUND := "تله روی جاده/جدول نصب می‌شود — جایی که زامبی‌ها رد می‌شوند."
+const TRAP_ERR_MAX := "سقف تله‌ها پر است — اول تله‌های قبلی را مصرف کن!"
 var peddler_stock: Array = []      # کالاهای کمیاب این بازدید
 var ped_line_idx := 0
 var _autosave_t := 0.0
@@ -111,16 +156,47 @@ func _ready() -> void:
         shake_root.name = "ShakeRoot"
         add_child(shake_root)
 
+        # v0.3.0 — دوربین دنبال‌کنندهٔ آرش: نرم، بدون تغییر Zoom، مرزها = ابعاد واقعی نقشه.
+        # فرزند shake_root تا لرزش با مکانیزم موجود (جابه‌جایی shake_root) هماهنگ بماند.
+        cam = Camera2D.new()
+        cam.name = "FollowCam"
+        cam.limit_left = 0
+        cam.limit_right = int(TFTD.WORLD_W)
+        cam.limit_top = 0
+        cam.limit_bottom = int(TFTD.H)
+        cam.position_smoothing_enabled = true
+        cam.position_smoothing_speed = TFTD.CAM_SMOOTH
+        shake_root.add_child(cam)
+        cam.make_current()
+        cam.position = Vector2(TFTD.TOWER_X, TFTD.H / 2.0)
+
+        # v0.3.0 — پس‌زمینهٔ ویدیویی روز/شب: CanvasLayer(−۱۰) — مستقل از دوربین و همیشه
+        # پرکنندهٔ قاب؛ ویدیو «لایهٔ اصلی محیط» می‌ماند (بند ۱۵ دستور) و کیفیت/حافظه
+        # طبق v0.2.8/9 حفظ می‌شود (پوشش ۱۶:۹ بدون کشیدگی + بارگذاری تنبل شب).
+        # زیر لایهٔ ویدیو، نوار خیابانِ دنیا (GroundStrip) در فضای جهان اسکرول می‌شود.
+        backdrop = SceneBackdrop.new()
+        backdrop.name = "SceneBackdrop"
+        add_child(backdrop)
+        scenery = Scenery.new()
+        scenery.name = "Scenery"
+        scenery.backdrop_on = backdrop.available   # ویدیو نبود → محیط برنامه‌ای قبلی
+        shake_root.add_child(scenery)
+
+        # v0.3.0 — نوار خیابان جهان: منطقهٔ خیابانِ قاب ویدیو (که با دوربین ثابت می‌ماند)
+        # با خیابانِ واقعیِ اسکرول‌شدنی در فضای جهان پوشانده می‌شود؛ رنگ‌ها از خود
+        # ویدیوهای روز/شب نمونه‌برداری شده تا مرز افق یک‌دست دیده شود.
+        ground_strip = GroundStrip.new()
+        ground_strip.name = "GroundStrip"
+        ground_strip.world = self
+        ground_strip.visible = backdrop.available
+        shake_root.add_child(ground_strip)
+
         # پس‌زمینهٔ ویدیویی متحرک منو (بند ۳ v0.2.5) — فایل کاربر، Loop، پشت همهٔ محتوا؛
         # فقط در حالت منو پخش می‌شود (Layer −۱۰؛ پخش/توقف با set_active)
         menu_bg = MenuVideo.new()
         menu_bg.name = "MenuVideoBg"
         menu_bg.visible = true
         add_child(menu_bg)
-
-        scenery = Scenery.new()
-        scenery.name = "Scenery"
-        shake_root.add_child(scenery)
 
         tower_view = TowerView.new()
         tower_view.name = "TowerView"
@@ -132,7 +208,7 @@ func _ready() -> void:
         arshan = Arshan.new()
         arshan.name = "Arshan"
         arshan.world = self
-        arshan.position = Vector2(TFTD.TOWER_X + TFTD.ARSHAN_ROOF_DX, TFTD.TOWER_TOP_Y - 1.0)
+        arshan.position = Vector2(TFTD.TOWER_X + TFTD.ARSHAN_ROOF_DX, TFTD.TOWER_TOP_Y)
         shake_root.add_child(arshan)
 
         entities = Node2D.new()
@@ -144,11 +220,12 @@ func _ready() -> void:
         trap.world = self
         entities.add_child(trap)
 
-        _add_turret("gatling", TFTD.TOWER_X - 235.0)
+        _add_turret("gatling", TFTD.TOWER_X - 152.0)
 
+        # v0.3.0 — آرش: شخصیت اصلی زمینی؛ شروع در سطح زمین کنار برج
         player = PlayerArash.new()
         player.name = "Arash"
-        player.position = Vector2(TFTD.TOWER_X, TFTD.TOWER_TOP_Y)
+        player.position = Vector2(TFTD.TOWER_X + 150.0, TFTD.GROUND_Y)
         shake_root.add_child(player)
 
         peddler = Peddler.new()
@@ -158,6 +235,13 @@ func _ready() -> void:
         peddler.talk_line.connect(_on_ped_talk_line)
         peddler.shop_ready.connect(_on_ped_shop_ready)
         peddler.left.connect(_on_ped_left)
+
+        # v0.2.9 بند ۶ — پیش‌نمایش نصب برجک: شبح برجک در محل + نوار سبز زمین مجاز +
+        # مناطق غیرمجاز + حلقهٔ برد؛ فقط حین حالت نصب دیده می‌شود
+        place_ghost = PlacementGhost.new()
+        place_ghost.name = "PlaceGhost"
+        place_ghost.world = self
+        shake_root.add_child(place_ghost)
 
         fx_layer = FxLayer.new()
         fx_layer.name = "Fx"
@@ -186,6 +270,16 @@ func _ready() -> void:
         events = EventManager.new()
         add_child(events)
 
+        # v0.2.7 بخش ۱۰ — سیستم مرکزی مدیریت تعاملات مودال: با باز شدن پنجرهٔ
+        # توضیحات/کوک بی‌سیم/کارت تصمیم/منوی توقف/پنجرهٔ دستفروش، دنیا واقعاً
+        # متوقف می‌شود (SceneTree.paused) اما رابط خود پنجره زنده می‌ماند
+        gate = ModalGate.new()
+        gate.name = "ModalGate"
+        add_child(gate)
+        events.gate = gate
+        gate.subs = subs
+        gate.audio = audio
+
         # پخش‌کنندهٔ ویدیوهای داستان — آماده؛ تا وقتی فایل ویدیو نیست چیزی نمایش نمی‌دهد
         video_player = StoryVideoPlayer.new()
         video_player.name = "StoryVideo"
@@ -194,11 +288,20 @@ func _ready() -> void:
         hud = Hud.new()
         add_child(hud)
         hud.world = self
+        # v0.2.7 بخش ۱۰ — رابط‌های تعاملی هنگام توقفِ دنیا زنده می‌مانند
+        # (منوی توقف/تنظیمات/پنجرهٔ توضیحات — Process Mode گودو)
+        hud.process_mode = Node.PROCESS_MODE_ALWAYS
+        subs.process_mode = Node.PROCESS_MODE_ALWAYS
+        audio.process_mode = Node.PROCESS_MODE_ALWAYS
+        story.process_mode = Node.PROCESS_MODE_ALWAYS
         hud.start_pressed.connect(_on_start_pressed)
         hud.continue_pressed.connect(_on_continue_pressed)
         hud.night_pressed.connect(_on_night_pressed)
         hud.restart_pressed.connect(_on_restart_pressed)
-        hud.move_changed.connect(_on_move_changed)
+        # v0.3.0 — کنترل جدید: جوی‌استیک آنالوگ + دکمهٔ شلیک + پله‌ها
+        hud.move_vec_changed.connect(_on_move_vec_changed)
+        hud.fire_hold_changed.connect(_on_fire_hold_changed)
+        hud.stair_requested.connect(_on_stair_requested)
         hud.pause_pressed.connect(_on_pause_pressed)
         hud.fullscreen_pressed.connect(_toggle_fullscreen)
         hud.save_exit_pressed.connect(_on_save_exit_pressed)
@@ -220,11 +323,6 @@ func _ready() -> void:
         shop.use_slot_requested.connect(use_item)
         shop.bubble_advanced.connect(_on_bubble_advanced)
         shop.night_requested.connect(_on_night_pressed)
-        shop.closed.connect(func() -> void:
-                if not placing.is_empty():
-                        cancel_placement(false)
-        )
-
         # پنجرهٔ کوله‌پشتی + رادیو
         bp_ui = BackpackUi.new()
         bp_ui.world = self
@@ -234,10 +332,20 @@ func _ready() -> void:
         radio = RadioUi.new()
         radio.world = self
         add_child(radio)
+        # v0.2.7 بخش ۱۰ — فروشگاه/کوله/رادیو هم هنگام توقفِ دنیا زنده می‌مانند
+        # (پنجرهٔ دستفروش خودش مودال است؛ رادیو/کوله با دکمهٔ برگشتِ موبایل هم
+        # هنگام مودال‌های دیگر بسته نمی‌شوند چون ورودی‌شان فقط خودشان را می‌گیرد)
+        shop.process_mode = Node.PROCESS_MODE_ALWAYS
+        bp_ui.process_mode = Node.PROCESS_MODE_ALWAYS
+        radio.process_mode = Node.PROCESS_MODE_ALWAYS
         # v0.2.4 — قفل‌های رویداد: رادیو/فروشگاه با باز/بسته شدن صاحب وضعیت می‌شوند
         radio.closed.connect(func() -> void: events.release("radio"))
         shop.opened.connect(func() -> void: events.acquire("shop", EventManager.St.SHOP_OPEN))
         shop.closed.connect(func() -> void: events.release("shop"))
+        # v0.3.5 §3 — نگهبان همگام‌سازی قفل‌ها با وضعیت واقعی رابط: هر مسیرِ باز/بستن
+        # (سربرگ پنل، تعویض زبانه، لغو با پیام، بستن اجباری) بدون سیگنالِ فراموش‌شده
+        # هم قفل را درست آزاد/می‌گیرد — ریشهٔ «هنگ پس از خرید/بستن پنل» قطع می‌شود
+        events.ui_probe = _ui_lock_state
 
         economy.coins_changed.connect(_update_hud)
         economy.backpack_changed.connect(func() -> void: shop.refresh_backpack())
@@ -270,6 +378,7 @@ func _ready() -> void:
                         var drv: Node = drv_script.new()
                         drv.set("world", self)
                         drv.set("out_dir", shot_dir)
+                        drv.process_mode = Node.PROCESS_MODE_ALWAYS   # v0.2.7 — حین مودال هم زنده
                         add_child(drv)
         # کارگردان دمو (فقط برای ضبط ویدیو/اسکرین‌شات — TFTD_DEMO=1)
         if OS.get_environment("TFTD_DEMO") != "":
@@ -277,6 +386,7 @@ func _ready() -> void:
                 if demo_script != null:
                         var demo: Node = demo_script.new()
                         demo.set("world", self)
+                        demo.process_mode = Node.PROCESS_MODE_ALWAYS  # v0.2.7 — حین مودال هم زنده
                         add_child(demo)
 
 # ---------------- جریان بازی ----------------
@@ -295,19 +405,217 @@ func _on_continue_pressed() -> void:
 func _on_night_pressed() -> void:
         start_night()
 
-func _on_move_changed(dir: int) -> void:
-        move_dir = dir
+## v0.3.0 — حرکت آنالوگ از جوی‌استیک مجازی (−۱..+۱)؛ رها کردن = توقف
+func _on_move_vec_changed(v: float) -> void:
+        joystick_vec = clampf(v, -1.0, 1.0)
 
+## v0.3.2 بخش ۶ — مدیریت اسلات تعقیب آرش:
+## فقط تا سقف zombie_chase_max زامبی هم‌زمان بازیکن را رها می‌کنند و می‌روند
+## سراغ ساختمان؛ درخواستِ اضافه رد می‌شود. با رفتن آرش از محدودهٔ رهاکردن یا
+## مرگ زامبی، اسلات آزاد و نزدیک‌ترین درخواست‌دهندهٔ بعدی با فاصلهٔ زمانی می‌گیرد.
+func chase_request(z: Zombie, pd: float, was_shot: bool) -> bool:
+        if chase_slots.has(z):
+                return true                       # صاحب اسلات است — پایدار می‌ماند (ضد پرش هدف)
+        var aggro := float(TFTD.BALANCE.zombie_aggro)
+        if pd > aggro and not (was_shot and pd < aggro * 2.2):
+                return false
+        if chase_slots.size() >= int(TFTD.BALANCE.zombie_chase_max):
+                return false                      # سقف پر — این یکی مأمور ساختمان می‌ماند
+        chase_slots.append(z)
+        return true
+
+func chase_release(z: Zombie) -> void:
+        chase_slots.erase(z)
+
+func _release_chase_all() -> void:
+        for z in chase_slots:
+                if is_instance_valid(z):
+                        z.target_player = false
+                        z.target_cd = float(TFTD.BALANCE.zombie_target_cd)
+        chase_slots.clear()
+
+## v0.3.0 — نگه‌داشتن دکمهٔ شلیک لمسی (شلیک پیوسته؛ مستقل از حرکت)
+func _on_fire_hold_changed(on: bool) -> void:
+        fire_hold = on
+
+## v0.3.0 — نشانه‌گیری خودکار دکمهٔ شلیک — v0.3.2 بخش ۳ بازنویسی:
+## اولویت مطلق با «سمت نگاه» (facing_direction): گلوله هرگز به سمت مخالف نگاه
+## شلیک نمی‌شود. اگر زامبی در سمت نگاه هست، همان هدف می‌شود (حتی اگر آن‌طرف
+## زامبی نزدیک‌تری باشد). نبودِ هدف در سمت نگاه = ادامهٔ شلیک در همان جهت خالی.
+## با رها شدن جوی‌استیک، آخرین جهت معتبر حفظ می‌شود (فقط نگاه، بدون حرکت).
+func _auto_aim() -> void:
+        var best_front: Node2D = null
+        var bfd := INF
+        var facing: int = player.facing_direction
+        for z in zombies:
+                if z.dead:
+                        continue
+                var d: float = absf(z.position.x - player.position.x)
+                var side: int = 1 if z.position.x >= player.position.x else -1
+                if side == facing and d < bfd:
+                        bfd = d
+                        best_front = z
+        if best_front != null:
+                mouse = Vector2(best_front.position.x, best_front.position.y - 22.0)
+        elif absf(joystick_vec) > 0.02:
+                mouse = player.position + Vector2(220.0 * signf(joystick_vec), -60.0)
+        else:
+                mouse = player.position + Vector2(220.0 * float(facing), -60.0)
+        update_aim()
+
+## v0.3.2 بخش ۹ — آیا پنل واقعاً مودال باز است؟ (گیم‌پلی پشتش باید بایستد)
+func modal_ui_open() -> bool:
+        return shop.panel_open() or bp_ui.panel_open() \
+                        or radio.panel_open() or shop.ped_dialog_open()
+
+func face_dir_of() -> int:
+        return 1 if player.face_dir >= 0 else -1
+
+# ---------------- v0.3.0 — پله‌ها: دسترسی روز به طبقات، محدودیت شب ----------------
+## زون فعال پله‌ها برای وضعیت فعلی آرش: "up" (زمین/در مرکز)، "down" (بام/دریچه)، "" هیچ
+func stair_zone() -> String:
+        if not can_play() or not climb.is_empty() or player.downed:
+                return ""
+        var is_day := mode == "day" and dayness > 0.5 and not going_night
+        if not is_day:
+                return ""
+        if not player.on_roof and absf(player.position.x - TFTD.TOWER_X) <= TFTD.STAIR_ZONE_HALF:
+                return "up"
+        if player.on_roof and absf(player.position.x - (TFTD.TOWER_X + TFTD.ROOF_HATCH_DX)) <= TFTD.ROOF_HATCH_HALF:
+                return "down"
+        return ""
+
+## حلقهٔ پله‌ها: پیش‌نمایش دکمه + اجرای مراحل بالا/پایین رفتن (بدون Teleport)
+func _stair_tick(dt: float) -> void:
+        var zone := stair_zone()
+        if zone == "up":
+                hud.set_stair_prompt(true, TFTD.STAIR_MSG_UP)
+        elif zone == "down":
+                hud.set_stair_prompt(true, TFTD.STAIR_MSG_DOWN)
+        else:
+                hud.set_stair_prompt(false, "")
+        if climb.is_empty():
+                return
+        climb.t += dt
+        var ph := str(climb.get("phase", ""))
+        match ph:
+                "walk_in":
+                        # ورود دیده‌شده تا پشت در (بالا) یا پشت دریچهٔ بام (پایین)
+                        var to_roof0 := bool(climb.get("to_roof", true))
+                        var target_x: float = TFTD.TOWER_X if to_roof0 else TFTD.TOWER_X + TFTD.ROOF_HATCH_DX
+                        var dir_sign := signf(target_x - player.position.x)
+                        if absf(target_x - player.position.x) > 3.0:
+                                player.position.x += dir_sign * TFTD.ARASH_SPEED * dt
+                                player.tick(dt, dir_sign)
+                        else:
+                                climb.phase = "wait"
+                                climb.t = 0.0
+                                player.visible = false     # داخل ساختمان — پشت نما/داخل دریچه
+                "wait":
+                        # مکث کوتاه داخل ساختمان (پله‌ها) — بدون نمایش، بدون Teleport
+                        if climb.t >= TFTD.CLIMB_WAIT_T:
+                                climb.phase = "emerge"
+                                climb.t = 0.0
+                                var to_roof := bool(climb.get("to_roof", true))
+                                if to_roof:
+                                        player.position = Vector2(TFTD.TOWER_X + TFTD.ROOF_HATCH_DX, TFTD.TOWER_TOP_Y)
+                                else:
+                                        player.position = Vector2(TFTD.TOWER_X, TFTD.GROUND_Y)
+                                player.visible = true
+                                spawn_particles(player.position.x, player.position.y - 6, 6,
+                                        Color(0.85, 0.8, 0.7, 0.5), {"speed": 40, "life": 0.4, "size": 2.2, "grav": -30})
+                "emerge":
+                        # ظاهر شدن در مقصد با فید نرم
+                        var k := clampf(climb.t / TFTD.CLIMB_OUT_T, 0.0, 1.0)
+                        player.modulate.a = k
+                        if climb.t >= TFTD.CLIMB_OUT_T:
+                                var to_roof2 := bool(climb.get("to_roof", true))
+                                player.on_roof = to_roof2
+                                player.control_lock = false
+                                player.modulate.a = 1.0
+                                climb = {}
+                                if to_roof2:
+                                        _announce("روی بام شدی", "کنار ارشان از محیط مراقبت کن — با دریچه برگرد")
+                                else:
+                                        _announce("کنار برج شدی", "خیابان در اختیار توست — مواظب زامبی‌ها باش")
+
+## درخواست رفتن به بام / پایین آمدن — از دکمهٔ HUD یا کلید E
+func _on_stair_requested() -> void:
+        var zone := stair_zone()
+        if zone == "":
+                # شب / وسط نبرد: مسیر بسته است — پیام داستانی، بدون گیر افتادن
+                if can_play() and mode != "day":
+                        _announce("پله‌ها شب‌ها بسته‌اند", TFTD.STAIR_MSG_NIGHT)
+                return
+        audio.click()
+        climb = {"phase": "walk_in", "t": 0.0, "to_roof": zone == "up"}
+        player.control_lock = true
+        mouse_down = false
+        fire_hold = false
+
+## بازگشت امن خودکار هنگام غروب — آرش هیچ‌وقت روی بام گیر نمی‌کند (بند ۱۰ دستور)
+func _safe_return_from_roof() -> void:
+        if climb.is_empty() and player.on_roof:
+                climb = {"phase": "walk_in", "t": 0.0, "to_roof": false}
+                player.control_lock = true
+
+## v0.3.5 §3 — وضعیت واقعی باز/بستهٔ رابط‌ها برای نگهبان EventManager
+## (تنها منبع حقیقت = خودِ رابط؛ نه سیگنال‌هایی که بعضی مسیرها صادر نمی‌کنند)
+func _ui_lock_state() -> Dictionary:
+        return {
+                "shop": shop.panel_open(),
+                "bp": bp_ui.panel_open(),
+                "radio": radio.panel_open(),
+                "ped": shop.ped_dialog_open(),
+                "pause": hud.pause_overlay != null and hud.pause_overlay.visible,
+                "world_paused": paused,
+        }
+
+func cam_top_left() -> Vector2:
+        if cam == null:
+                return Vector2.ZERO
+        return cam.get_screen_center_position() - Vector2(TFTD.W / 2.0, TFTD.H / 2.0)
+
+## صفحه → جهان (برای اجزایی که مختصات صفحهٔ UI می‌دهند — مثل هدف سکه‌ها)
+func screen_to_world(p: Vector2) -> Vector2:
+        return cam_top_left() + p
+
+## اورلی‌های تمام‌صفحه‌ای که در فضای جهان زندگی می‌کنند — دنبال کردن دوربین
+## (کات‌سین افتتاحیه صحنهٔ خودش را در ۰..۹۶۰ می‌کشد → باید روی قاب فعلی بنشیند)
+func _overlay_follow_cam() -> void:
+        var tl := cam_top_left()
+        for c in get_children():
+                if c is IntroCine:
+                        c.position = tl
+        if cine != null and is_instance_valid(cine):
+                cine.view_origin = tl
+
+## توقف/ادامه — v0.2.7: با منوی توقف دنیا واقعاً متوقف می‌شود (PAUSED مودال است؛
+## EventManager خودش ModalGate را وارد می‌کند). حین پنجرهٔ مودالِ دیگر یا
+## سینمایی/ویدیو توقف بی‌اثر است تا تعامل فعال خراب نشود.
 func _on_pause_pressed() -> void:
-        if mode == "menu" or mode == "gameover" or mode == "victory" or mode == "defeatcine" or mode == "chapter_end":
+        if mode == "menu" or mode == "intro" or mode == "gameover" or mode == "victory" or mode == "defeatcine" or mode == "chapter_end":
                 return
         audio.click()
         paused = not paused
         # v0.2.4 — وضعیت PAUSED فقط وقتی رویداد دیگری قفل را نگرفته (مالک جابه‌جا نمی‌شود)
         if paused and events.is_idle():
                 events.acquire("pause", EventManager.St.PAUSED)
-        elif not paused and events.is_owner("pause"):
-                events.release("pause")
+                _pause_gate_direct = false
+        elif paused:
+                # v0.3.7 §5 — مکث حین دیالوگ/رویداد فعال: قفل از آنِ رویداد است ولی
+                # بازیکن باید بتواند مکث کند — منوی توقف مستقیم وارد ModalGate می‌شود:
+                # زیرنویس منجمد+مخفی، صدای گفتار قطع، درخت متوقف (فریز فوری)
+                _pause_gate_direct = true
+                if gate != null and not gate.is_owner("pause_direct"):
+                        gate.enter("pause_direct", true)
+        elif not paused:
+                if events.is_owner("pause"):
+                        events.release("pause")
+                if _pause_gate_direct:
+                        _pause_gate_direct = false
+                        if gate != null and gate.is_owner("pause_direct"):
+                                gate.exit("pause_direct")
         hud.show_pause(paused)
 
 ## ذخیره و خروج به منو (btnSaveExit مرجع)
@@ -328,6 +636,9 @@ func _toggle_backpack() -> void:
         if bp_ui.panel_open():
                 bp_ui.close_panel()
         else:
+                # v0.3.4 §5 — باز شدن کوله حین نصب: با پیام روشن لغو می‌شود (نه بی‌صدا)
+                if not placing.is_empty():
+                        cancel_placement(true)
                 # انحصار رابط‌ها: فروشگاه/دستفروش/رادیو بسته شوند
                 if shop.panel_open():
                         shop._on_close()
@@ -343,13 +654,18 @@ func _toggle_backpack() -> void:
                 bp_ui.open_panel()
 
 ## باز کردن معمای رادیو (بخش ۸) — v0.2.4: فقط در حالت آزاد؛ در غیر این صورت در صف می‌ماند
+## v0.3.4 §10 — گیت موج ۴: اگر تصمیم شب ۳ «بررسی همان امشب» بوده، رادیو همان شبِ موج ۴ (حین شلیک هم) باز است
 func _open_radio() -> void:
         if radio.panel_open():
                 radio.close_panel()
                 return
         audio.click()
-        if int(economy.saved_wave) >= 4 or wave >= 4:
+        var radio_ok := int(economy.saved_wave) >= 4 or wave >= 4 \
+                        or (str(economy.d1_choice) == "probe" and wave >= 4)
+        if radio_ok:
                 # قانون ۲ کاربر: اگر بازیکن مشغول رویداد دیگری است، رادیو در صف انتظار می‌ماند
+                if not placing.is_empty():
+                        cancel_placement(true)
                 if not events.is_idle():
                         if not events.has_pending("radio"):
                                 events.enqueue("radio", EventManager.St.RADIO_ACTIVE, func() -> void: _radio_open_now())
@@ -398,11 +714,18 @@ func _on_exit_to_menu() -> void:
 func _to_menu_common() -> void:
         paused = false
         mouse_down = false
-        move_dir = 0
+        move_amt = 0.0
+        fire_hold = false
+        joystick_vec = 0.0
+        climb = {}
+        player.on_roof = false
+        player.control_lock = false
+        player.visible = true
         intro_active = false
         _story_on_done = Callable()
         subs.hide_now()
         events.reset_all()
+        _pause_gate_direct = false         # v0.3.7 §5 — مالک مستقیمِ مکث هم پاک شود
         _ped_pending = {}
         _ped_grace = 0.0
         for c in get_children():
@@ -444,11 +767,19 @@ func _cycle_weapon() -> void:
         select_weapon(str(owned[(idx + 1) % owned.size()]))
 
 ## پیام آموزشی شب — فقط یک‌بار (انتهای روز اول)
+## v0.2.7 بخش ۱۰ — پنجرهٔ توضیحات «مودال» است: با باز شدن، دیالوگ afterWave،
+## ورود فروشنده، حرکت/انیمیشن‌ها و همهٔ رویدادهای پس‌زمینه متوقف می‌شوند؛
+## پس از «فهمیدم» بازی از همان وضعیت ادامه پیدا می‌کند و هیچ رویدادی از
+## ابتدا اجرا نمی‌شود.
 func _on_night_hint_ack() -> void:
         economy.night_hint_shown = true
         GameConfig.night_hint_shown = true
         GameConfig.save_cfg()
         economy.save_game()
+        if events.is_owner("info"):
+                events.release("info")     # ← پایان وضعیت مودال + آزادسازی دنیا
+        paused = false                     # پاک‌سازی fallback مسیر بدون قفل
+        _pause_gate_direct = false         # v0.3.7 §5
 
 func _toggle_fullscreen() -> void:
         var win := get_window()
@@ -488,7 +819,12 @@ func start_game() -> void:
                 if is_instance_valid(t):
                         t.queue_free()
         turrets = []
-        _add_turret("gatling", TFTD.TOWER_X - 235.0)
+        _add_turret("gatling", TFTD.TOWER_X - 152.0)
+        # v0.3.4 §5 — پاک‌سازی تله‌ها در شروع تازه
+        for tr in traps:
+                if is_instance_valid(tr):
+                        tr.queue_free()
+        traps = []
         peddler_stock = []
         placing = {}
         adren_t = 0.0
@@ -510,8 +846,31 @@ func start_game() -> void:
         fire_timer = 0.0
         mouse_down = false
         paused = false
+        _pause_gate_direct = false         # v0.3.7 §5
         intermission = TFTD.INTERMISSION_FIRST
-        player.position.x = TFTD.TOWER_X
+        player.position = Vector2(TFTD.TOWER_X + 150.0, TFTD.GROUND_Y)
+        player.on_roof = false
+        player.control_lock = false
+        player.visible = true
+        player.modulate.a = 1.0
+        player.rotation = 0.0
+        player.hit_flash = 0.0
+        # v0.3.1 — بازنشانی کامل ارشان (پس از کات‌سین باخت سر جای بام برمی‌گردد)
+        arshan.position = Vector2(TFTD.TOWER_X + TFTD.ARSHAN_ROOF_DX, TFTD.TOWER_TOP_Y)
+        arshan.rotation = 0.0
+        arshan.visible = true
+        arshan.reset_run()
+        # سلامتی آرش کامل (بخش ۴) — v0.3.2 بخش ۷: شروع تازه = ازپاافتادگی/احیا پاک
+        player_max = float(TFTD.BALANCE.player_hp_max)
+        player_hp = player_max
+        player_iframe = 0.0
+        player_regen_t = 0.0
+        player_down = false
+        player_down_t = 0.0
+        player.downed = false
+        fire_latch = false
+        chase_slots.clear()
+        climb = {}
         player.rapid_left = 0.0
         player.weapon_id = economy.current_weapon
         player.gold_ammo = false
@@ -530,9 +889,14 @@ func start_game() -> void:
         radio.close_panel()
         subs.hide_now()
         cine = null
+        placing = {}                     # v0.3.5 — هیچ وضعیت نصبی به منو منتقل نمی‌شود
+        place_reject_n = 0
         _horde_listen_done = false
         _story_on_done = Callable()
         _update_hud()
+        # v0.3.0 — دوربین بدون تاخیر روی نقطهٔ شروع بنشیند (بدون گِلاید اولِ بازی)
+        if cam != null:
+                cam.reset_smoothing()
         # ---------- شروع سینمایی افتتاحیه — بخش ۶ v0.2.4 + بند ۲ v0.2.5 ----------
         # ویدیوی نهایی سینمایی کاربر (assets/videos + manifest) پخش می‌شود؛
         # وگرنه کات‌سین اسپرایتیِ مرجع (بدون هیچ تصویر ثابتِ جانشین).
@@ -583,6 +947,7 @@ func _on_subs_advanced() -> void:
 
 ## ادامهٔ بازی از سیو — شروع از روزِ موج ذخیره‌شده (هم‌ارز applySave مرجع)
 ## v0.2.4 بخش ۴ — دو موجودی پس از بارگذاری هم جدا می‌مانند؛ ویدیو دوباره پخش نمی‌شود
+## v0.3.4 §8 — بازیابی کامل موقعیت‌ها: برجک‌ها + تله‌ها + موقعیت/سلامتی آرش
 func continue_game() -> void:
         var d := Economy.load_save_data()
         if d.is_empty():
@@ -598,6 +963,36 @@ func continue_game() -> void:
         dayness = 1.0
         day_target = 1.0
         going_night = false
+        # ---------- v0.3.4 §8 — بازیابی برجک‌های نصب‌شده (سیوهای قدیمی بدون این فیلد = پیش‌فرض) ----------
+        var tlist: Array = d.get("turrets", [])
+        if not tlist.is_empty():
+                for t in turrets:
+                        if is_instance_valid(t):
+                                t.queue_free()
+                turrets = []
+                for tr in tlist:
+                        if typeof(tr) == TYPE_DICTIONARY:
+                                var tt := str(tr.get("t", "gatling"))
+                                if TFTD.TURRETS.has(tt):
+                                        _add_turret(tt, float(tr.get("x", TFTD.TOWER_X - 152.0)), float(tr.get("y", -1.0)))
+                if turrets.is_empty():
+                        _add_turret("gatling", TFTD.TOWER_X - 152.0)
+        # ---------- v0.3.4 §8 — بازیابی تله‌های زنده (مین/تیغ) ----------
+        for tr2 in traps:
+                if is_instance_valid(tr2):
+                        tr2.queue_free()
+        traps = []
+        for tl in d.get("traps", []):
+                if typeof(tl) == TYPE_DICTIONARY:
+                        var tk := str(tl.get("t", "mine"))
+                        if tk == "mine" or tk == "blade":
+                                _add_trap(tk, float(tl.get("x", TFTD.TOWER_X - 200.0)), int(tl.get("d", 6)))
+        # ---------- v0.3.4 §8 — بازیابی موقعیت و سلامتی آرش ----------
+        var ax := float(d.get("arashX", TFTD.TOWER_X + 150.0))
+        player.position.x = clampf(ax, TFTD.ARASH_X_MIN, TFTD.ARASH_X_MAX)
+        player.position.y = TFTD.GROUND_Y
+        player_hp = clampf(float(d.get("playerHp", float(TFTD.BALANCE.player_hp_max))), 1.0, float(TFTD.BALANCE.player_hp_max))
+        player_max = float(TFTD.BALANCE.player_hp_max)
         player.weapon_id = economy.current_weapon
         player.gold_ammo = bool(economy.buffs.goldAmmo)
         arshan.reset_run()
@@ -624,8 +1019,18 @@ func continue_game() -> void:
                 peddler_stock = _restore_ped_stock(d3.get("peddlerStock", []))
                 economy.peddler.here = true
                 var look_i := int(d3.get("peddlerLook", 0))
-                peddler.enter(look_i, 1)
-                peddler.position.x = TFTD.TOWER_X - Peddler.STAND_OFF
+                # v0.3.7 §4 — جهت و موقعیت دقیق ذخیره‌شده: فروشنده از همان سمتی که بود
+                # و در همان نقطهٔ x برمی‌گردد (قبلاً dir_from=1 هاردکد بود و موقعیت به
+                # «چپ برج» تلپورت می‌شد — گزارش کاربر)
+                var ped_dir := int(d3.get("peddlerDirFrom", 1))
+                if ped_dir == 0:
+                        ped_dir = 1
+                peddler.enter(look_i, ped_dir)
+                var ped_x := float(d3.get("peddlerX", 0.0))
+                if absf(ped_x) > 1.0 and absf(ped_x - TFTD.TOWER_X) > Peddler.STAND_OFF * 0.4:
+                        peddler.position.x = ped_x
+                else:
+                        peddler.position.x = TFTD.TOWER_X - Peddler.STAND_OFF * float(ped_dir)
                 peddler.phase = "stay"
                 events.acquire("peddler", EventManager.St.MERCHANT_ACTIVE)
                 _announce("فروشندهٔ دوره‌گرد همین‌جاست", "پای برج منتظر است — لمسش کن")
@@ -671,7 +1076,13 @@ func build_wave_queue(w: int) -> Array:
 func spawn_interval_for(w: int) -> float:
         var e := Zombie.world_wv_eff(w, TFTD.CHAPTER_1)
         var ch := Zombie.wave_chapter(w)
-        return clampf(2.15 - e * 0.12 - (ch - 1) * 0.16, 0.6, 2.15)
+        var base := clampf(2.15 - e * 0.12 - (ch - 1) * 0.16, 0.6, 2.15)
+        # v0.3.1 بخش ۶ — فشار موج‌های ابتدایی شب متعادل‌تر: فاصلهٔ تولید بیشتر در شب ۱ و ۲
+        if w <= 1:
+                base += float(TFTD.BALANCE.wave1_interval_bonus)
+        elif w == 2:
+                base += float(TFTD.BALANCE.wave2_interval_bonus)
+        return base
 
 func start_wave(n: int) -> void:
         wave = n
@@ -680,14 +1091,28 @@ func start_wave(n: int) -> void:
         spawn_timer = 1.2
         spawn_interval = spawn_interval_for(n)
         going_night = false
+        # v0.3.1 بخش ۴ — آرش با هر موج سالم‌سر می‌شود (انصاف؛ شفا تدریجی حین موج هم هست)
+        player_max = float(TFTD.BALANCE.player_hp_max)
+        player_hp = player_max
+        player_iframe = 0.0
+        player_regen_t = 0.0
         audio.wave_start()
         _announce(wave_label_text(), "دفاع کن!")
         _update_hud()
 
+## پایان موج → روز: v0.3.2 بخش ۷ — اگر آرش افتاده بود، با آرامش صبح به هوش می‌آید
+## (شب تمام شده و دفاع موفق بوده — شمارش احیا دیگر معنا ندارد)
 func wave_complete() -> void:
         if wave >= WAVES_IN_CH1:
                 _chapter1_end()
                 return
+        if player_down:
+                player_down = false
+                player_down_t = 0.0
+                player.downed = false
+                player_hp = maxf(player_hp, float(TFTD.BALANCE.player_revive_canned))
+                player_iframe = float(TFTD.BALANCE.player_revive_iframe)
+                hud.show_player_down(false, 0.0)
         audio.clear_wave()
         audio.morning()
         var bonus := 14 + wave * 4
@@ -702,16 +1127,26 @@ func wave_complete() -> void:
         going_night = false
         slowmo = maxf(slowmo, 0.45)
         _announce("روز شد!", "موج " + Gfx.fa_num(wave) + " پاک شد — شب را شروع کن")
+        # v0.2.7 بخش ۱۰ — پنجرهٔ آموزشی شب «اول» قفل مودال می‌گیرد تا ورود فروشنده
+        # و دیالوگ afterWave پشت پنجره شروع نشوند (هر دو پس از «فهمیدم» انجام می‌شوند)
+        var hint_modal := false
+        if wave == 1 and not economy.night_hint_shown and not GameConfig.night_hint_shown:
+                hint_modal = events.acquire("info", EventManager.St.INFO_WINDOW)
         # ملاقات ۱ فروشنده — بعد از موج ۲ (NIGHTS[2].merchant مرجع): ظاهر شنل‌پوش + گفت‌وگوی M1
         if wave == 2:
                 peddler.meeting = "m1"
                 peddler_roll(true)
         else:
-                peddler_roll()
+                peddler_roll()          # اگر info مودال است → ورود فروشنده به تعویق می‌افتد (صف EventManager)
         # رویدادهای داستانی صبح — عیناً مرجع (afterWave، تأخیر ۱٫۲ ثانیه) — بخش ۵
+        # (تایمر با process_always=false ساخته می‌شود — حین توقفِ مودال نمی‌سوزد)
         story.after_wave(wave)
         # پیام آموزشی تغییر روز به شب — فقط در پایان روز اول، یک‌بار برای همیشه
+        # v0.2.7 بخش ۱۰ — باز شدن پنجره = وضعیت مودال INFO_WINDOW: دنیا + دیالوگ‌ها
+        # متوقف؛ پس از «فهمیدم» دیالوگ afterWave (که در صف تایمر بود) پخش می‌شود
         if wave == 1 and not economy.night_hint_shown and not GameConfig.night_hint_shown:
+                if not hint_modal:
+                        paused = true            # fallback نادر — قفل آزاد نبود؛ توقف با پرچم
                 hud.show_night_hint()
         economy.save_game()
         _update_hud()
@@ -734,11 +1169,59 @@ func _chapter1_end() -> void:
         audio.clear_wave()
         audio.morning()
         # خطوط پایان فصل — عیناً مرجع (t30a1/t30a2/t30n1) سپس پیام + صفحهٔ پیروزی
+        # v0.3.6 §7 — پس از دیالوگ: بیتِ آسیب برج (لرزش/ترک/گردوغبار) → ویدیوی فرار
         story.play(StorySys.CH_END, func() -> void:
                 hud.announce(StorySys.CH_END_MSG, "آماده‌ی حرکت شو...")
                 announce_t = 5.0
-                _victory_phase1())
+                _escape_beat())
         _update_hud()
+
+## v0.3.6 §7 — بیتِ پایانی شب ۶ (بلافاصله صفحهٔ پیروزی باز نمی‌شود):
+##   ۱) لرزش فزایندهٔ دوربین + رشد ترک‌های برج (cine_cracks) + دو موج گردوغبار
+##      (پایه و طبقات) — آسیب‌دیدگی برج پس از شش شب دیده می‌شود؛
+##   ۲) سپس اسلات «ch1_escape» از manifest.json پخش می‌شود (ویدیوی فرار با ماشین
+##      از مسیر StoryVideo)؛ اگر فایل هنوز در دسترس نیست → بدون کرش و با گذار
+##      کوتاه (۰٫۶ ثانیه) به صفحهٔ پایان فصل می‌رود.
+const ESCAPE_BEAT_T := 1.6
+func _escape_beat() -> void:
+        if mode != "chapter_end":
+                return
+        tower_view.reset_cine()
+        tower_view.cine_cracks = 0.0
+        var t := 0.0
+        while t < ESCAPE_BEAT_T and mode == "chapter_end":
+                var dt := get_process_delta_time()
+                t += dt
+                var k := clampf(t / ESCAPE_BEAT_T, 0.0, 1.0)
+                tower_view.cine_cracks = k
+                # لرزش فزاینده — decay خودش را دارد، هر فریم دوباره پر می‌کنیم
+                shake = maxf(shake, 2.0 + 5.0 * k)
+                # گردوغبار پای برج (غبار فروریختن) — غیرگرافیکی و کارتونی
+                if randf() < 0.75:
+                        spawn_particles(TFTD.TOWER_X + randf_range(-95.0, 95.0),
+                                TFTD.GROUND_Y - randf_range(4.0, 24.0), 2,
+                                Color(0.545, 0.475, 0.365, 0.72),
+                                {"speed": 46, "life": 0.75, "size": 2.6, "grav": -34, "spread": PI})
+                # غبار ریز از طبقه‌ها + خرده‌آوار چوبی از بام
+                if randf() < 0.4:
+                        spawn_particles(TFTD.TOWER_X + randf_range(-46.0, 46.0),
+                                TFTD.TOWER_TOP_Y + randf_range(16.0, 96.0), 2,
+                                Color(0.62, 0.55, 0.45, 0.55),
+                                {"speed": 24, "life": 0.8, "size": 2.2, "grav": 60, "spread": PI})
+                await get_tree().process_frame
+        if mode != "chapter_end":
+                return
+        tower_view.cine_cracks = 1.0     # ترک‌ها به‌عنوان شاهد آسیب شب ۶ می‌مانند
+        shake = 0.0
+        if StoryVideoPlayer.has_video("ch1_escape"):
+                audio.music_stop()
+                video_player.play("ch1_escape", func() -> void:
+                        _victory_phase1())
+        else:
+                # فایل ویدیوی فرار هنوز ثبت نشده — گذار کوتاه و رفتن به پایان فصل
+                await get_tree().create_timer(0.6).timeout
+                if mode == "chapter_end":
+                        _victory_phase1()
 
 func _victory_phase1() -> void:
         mode = "victory"
@@ -761,12 +1244,17 @@ func start_night() -> void:
         going_night = true
         audio.dusk()
         audio.click()
+        # v0.3.0 — بازگشت امن: اگر آرش روی بام/در حال پله است، قبل از تاریکی پایین می‌آید
+        # (بستن مسیر در شب هیچ‌وقت باعث گیر افتادن شخصیت نمی‌شود — بند ۱۰ دستور)
+        _safe_return_from_roof()
         shop.night_btn.visible = false      # بلافاصله مخفی (hideDayPanel مرجع)
         if shop.ped_dialog_open():
                 shop.close_ped_dialog()     # dlg-on مرجع: با شروع شب دیالوگ بسته می‌شود
-        # بدرقهٔ فروشنده — از همان سمتی که آمد (خط ۱۲۳۶۰)
+        # بدرقهٔ فروشنده — از همان سمتی که آمد (خط ۱۲۳۶۰ مرجع)
+        # v0.3.8 §4 — خروجِ سریع (۴۰۰px/s ≈ هم‌گام با تاریک‌شدن) تا در موج‌های شب
+        # کنار برج جا نماند؛ سیگنال left هم فقط پس از خروجِ واقعی از صحنه صادر می‌شود.
         if peddler.active:
-                peddler.leave()
+                peddler.leave(true)
                 shop.hide_bubble()
                 _announce("غروب شد... باید رفت.", "فروشندهٔ دوره‌گرد رفت — شب بعد شاید برگشت")
         economy.peddler.here = false
@@ -781,7 +1269,7 @@ func spawn_zombie(ztype: String) -> Zombie:
         var z := Zombie.make(ztype, wave, TFTD.CHAPTER_1, self)
         entities.add_child(z)
         zombies.append(z)
-        spawn_particles(8.0 if z.dir > 0 else TFTD.W - 8.0, TFTD.GROUND_Y - 4, 5, Color(0.353, 0.29, 0.2),
+        spawn_particles(8.0 if z.dir > 0 else TFTD.WORLD_W - 8.0, TFTD.GROUND_Y - 4, 5, Color(0.353, 0.29, 0.2),
                 {"speed": 55, "life": 0.4, "size": 2.2, "grav": 180, "up": true})
         _update_hud()
         return z
@@ -1111,85 +1599,221 @@ func buy_gear(kind: String) -> void:
         shop.refresh_all()
 
 # ---------------- نصب برجک (خط ۱۲۴۸ مرجع) ----------------
-func placement_valid(x: float, y: float) -> bool:
-        if y < TFTD.GROUND_Y - 34.0 or y > TFTD.GROUND_Y + 16.0:
-                return false
-        if x < 26.0 or x > TFTD.W - 26.0:
-                return false
+## بررسی محل نصب — خروجی همیشه با دلیل فارسی؛ منطقِ «چرا» فقط همین‌جاست (بند ۶)
+## ۱) نوار جدول کنار خیابان (ممنوعیت وسط جاده/مسیر زامبی‌ها — بخش ۱۷.۲)
+## ۲) بیرون پایهٔ برج ۳) فاصله از برجک‌های موجود (جایگاه پر)
+## ۴) دور از چاله‌ها — سکه/سقف هم این‌جا چک می‌شوند تا وضعیتِ پیش‌نمایش کامل باشد
+func placement_check(x: float, y: float, kind: String) -> Dictionary:
+        # v0.3.4 §5 — مین/تیغ: روی جاده (مسیر خودِ زامبی‌ها) + جدول؛ فاصله از هم؛ سقف جدا
+        if kind == "mine" or kind == "blade":
+                return _trap_check(x, y, kind)
+        var td: Dictionary = TFTD.TURRETS[kind]
+        if turrets.size() >= TFTD.MAX_TURRETS:
+                return {"valid": false, "reason": PLACE_ERR_MAX}
+        if coins < int(td.price):
+                return {"valid": false, "reason": PLACE_ERR_COINS}
+        var y_min := TFTD.GROUND_Y + float(TFTD.BALANCE.placement_y_min)
+        var y_max := TFTD.GROUND_Y + float(TFTD.BALANCE.placement_y_max)
+        if y < y_min or y > y_max:
+                return {"valid": false, "reason": PLACE_ERR_GROUND}
+        if x < 26.0 or x > TFTD.WORLD_W - 26.0:
+                return {"valid": false, "reason": PLACE_ERR_GROUND}
         if absf(x - TFTD.TOWER_X) < TFTD.TOWER_BASE_HALF + 34.0:
-                return false
+                return {"valid": false, "reason": PLACE_ERR_GROUND}
         for t in turrets:
-                if Vector2(t.position.x - x, t.position.y - y).length() < 36.0:
-                        return false
+                if Vector2(t.position.x - x, t.position.y - y).length() < 44.0:
+                        return {"valid": false, "reason": PLACE_ERR_OCCUPIED}
         for p in scenery.puddles:
                 if absf(x - float(p.x)) < float(p.w) / 2.0 + 8.0:
-                        return false
-        return true
+                        return {"valid": false, "reason": PLACE_ERR_GROUND}
+        return {"valid": true, "reason": ""}
+
+## v0.3.4 §5 — اعتبارسنجی نصب مین/تیغ: نوار جاده + جدول (فقط جایی که زامبی رد می‌شود)
+func _trap_check(x: float, y: float, kind: String) -> Dictionary:
+        var max_n := int(TFTD.BALANCE.mine_max) if kind == "mine" else int(TFTD.BALANCE.blade_max)
+        var have := 0
+        for tr in traps:
+                if is_instance_valid(tr) and tr.ttype == kind:
+                        have += 1
+        if have >= max_n:
+                return {"valid": false, "reason": TRAP_ERR_MAX}
+        var price := int(TFTD.BALANCE.mine_price) if kind == "mine" else int(TFTD.BALANCE.blade_price)
+        if coins < price:
+                return {"valid": false, "reason": PLACE_ERR_COINS}
+        # نوار جاده + جدول: زامبی‌ها در y ≈ GROUND_Y−۲۷..GROUND_Y رد می‌شوند
+        var y_min_t := TFTD.GROUND_Y - 34.0
+        var y_max_t := TFTD.GROUND_Y + float(TFTD.BALANCE.placement_y_max)
+        if y < y_min_t or y > y_max_t:
+                return {"valid": false, "reason": TRAP_ERR_GROUND}
+        if x < 26.0 or x > TFTD.WORLD_W - 26.0:
+                return {"valid": false, "reason": TRAP_ERR_GROUND}
+        # داخل پایهٔ برج ممنوع (در پناهگاه تله نگذار)
+        if absf(x - TFTD.TOWER_X) < 96.0:
+                return {"valid": false, "reason": TRAP_ERR_GROUND}
+        # فاصله از تله‌ها و برجک‌ها
+        for tr in traps:
+                if is_instance_valid(tr) and absf(tr.position.x - x) < 30.0:
+                        return {"valid": false, "reason": PLACE_ERR_OCCUPIED}
+        for t in turrets:
+                if is_instance_valid(t) and absf(t.position.x - x) < 34.0:
+                        return {"valid": false, "reason": PLACE_ERR_OCCUPIED}
+        return {"valid": true, "reason": ""}
+
+## سازگاری با تست‌های قدیمی — امضای بدون نوع
+func placement_valid(x: float, y: float, kind: String = "gatling") -> bool:
+        return bool(placement_check(x, y, kind).valid)
 
 func start_placement(kind: String) -> void:
         if not can_play():
                 return
+        # v0.3.2 بخش ۷ — حین ازپاافتادگی آرش، نصب برجک انجام نمی‌شود (دفاع خودکار جریان دارد)
+        if player_down:
+                _announce("الان نمی‌شود", "آرش از پا افتاده — اول احیا کن")
+                return
+        var is_trap := kind == "mine" or kind == "blade"
         if not placing.is_empty():
                 if str(placing.get("type", "")) == kind:
                         cancel_placement(true)
                 else:
-                        placing = {"type": kind}
+                        # v0.3.4 — تعویض هدف نصب با ریست کامل وضعیت (قبلاً کلید pos/valid جا می‌ماند)
+                        cancel_placement(false)
+                        _start_placement_now(kind, is_trap)
                 return
-        var td: Dictionary = TFTD.TURRETS[kind]
-        if bool(td.get("rare", false)) and not bool(economy.bps[kind]):
+        _start_placement_now(kind, is_trap)
+
+func _start_placement_now(kind: String, is_trap: bool) -> void:
+        var td: Dictionary = TFTD.TURRETS[kind] if not is_trap else {}
+        var price := int(TFTD.BALANCE.mine_price) if kind == "mine" else (int(TFTD.BALANCE.blade_price) if kind == "blade" else int(td.price))
+        var item_name := ("مین" if kind == "mine" else "تیغ خاردار") if is_trap else str(td.name)
+        if not is_trap:
+                if bool(td.get("rare", false)) and not bool(economy.bps[kind]):
+                        audio.deny()
+                        _announce("نقشهٔ ساخت نداری!", "این برجک ویژه فقط از «دستفروش مرموز» باز می‌شود")
+                        shop.deny_tile(kind)
+                        return
+                if turrets.size() >= TFTD.MAX_TURRETS:
+                        audio.deny()
+                        shop.deny_tile(kind)
+                        _announce("سقف برجک‌ها پر است!", "حداکثر " + Gfx.fa_num(TFTD.MAX_TURRETS) + " برجک روی نقشه جا می‌شود")
+                        return
+        else:
+                var max_n := int(TFTD.BALANCE.mine_max) if kind == "mine" else int(TFTD.BALANCE.blade_max)
+                var have := 0
+                for tr in traps:
+                        if is_instance_valid(tr) and tr.ttype == kind:
+                                have += 1
+                if have >= max_n:
+                        audio.deny()
+                        shop.deny_tile(kind)
+                        _announce(TRAP_ERR_MAX, "")
+                        return
+        if coins < price:
                 audio.deny()
-                _announce("نقشهٔ ساخت نداری!", "این برجک ویژه فقط از «دستفروش مرموز» باز می‌شود")
                 shop.deny_tile(kind)
+                _deny_message(price)
                 return
-        if turrets.size() >= TFTD.MAX_TURRETS:
-                audio.deny()
-                shop.deny_tile(kind)
-                _announce("سقف برجک‌ها پر است!", "حداکثر " + Gfx.fa_num(TFTD.MAX_TURRETS) + " برجک روی نقشه جا می‌شود")
-                return
-        if coins < int(td.price):
-                audio.deny()
-                shop.deny_tile(kind)
-                _deny_message(int(td.price))
-                return
-        placing = {"type": kind}
-        shop.panel.visible = false
-        _announce("نصب " + str(td.name), "روی زمینِ سبز کلیک کن — راست‌کلیک/Esc: لغو")
+        placing = {"type": kind, "pos": Vector2(mouse), "valid": false, "reason": ""}
+        place_reject_n = 0
+        # v0.2.9 — پنل جمع می‌شود (نه حذف) تا بازیکن بتواند برجک دیگری را عوض کند؛
+        # نوار تأیید/لغو پایین صفحه + پیش‌نمایش شبح‌وار فعال می‌شوند
+        shop.collapsed = true
+        shop._apply_collapsed()
+        shop.show_placement(kind)
+        # v0.3.6 §4 — راهنمای شفاف مین/تیغ: بازیکن باید بداند «کجا» بکار/نصب کند؛
+        # نوار تأیید/انصراف پایین صفحه هم برای تله‌ها فعال است (shop.show_placement)
+        if kind == "mine":
+                _announce("کاشت مین", "روی جادهٔ خاکی لمس/کلیک کن — مین جایی کاشته می‌شود که زامبی‌ها رد می‌شوند؛ «انصراف» پایین صفحه لغو می‌کند")
+        elif kind == "blade":
+                _announce("نصب تیغ خاردار", "روی جادهٔ خاکی لمس/کلیک کن — تیغ مسیر زامبی‌ها را می‌بُرد؛ «انصراف» پایین صفحه لغو می‌کند")
+        else:
+                _announce("نصب " + item_name, "محل نصب را لمس/کلیک کن — سبز = مجاز، قرمز = غیرمجاز")
 
 func cancel_placement(notify: bool) -> void:
         if placing.is_empty():
                 return
         placing = {}
+        shop.hide_placement()
         if notify:
                 hud.announce("نصب لغو شد", "")
                 announce_t = 0.9
 
-func handle_place_click() -> void:
+## تأیید نصب — دسکتاپ: کلیک روی محل | لمس: دکمهٔ «تأیید نصب» (بند ۶ گام‌های ۶..۸)
+## سکه فقط پس از اعتبارسنجی کامل و همین‌جا کم می‌شود؛ شکست = بدون هزینه
+func confirm_placement() -> void:
         if placing.is_empty():
+                # دفاعی: دکمهٔ تأیید فقط در حالت نصب دیده می‌شود
+                _announce(PLACE_ERR_SELECT, "")
                 return
         var kind := str(placing.get("type", ""))
-        var td: Dictionary = TFTD.TURRETS[kind]
-        var mx := mouse.x
-        var my := mouse.y
-        if not placement_valid(mx, my):
-                _announce("اینجا نمی‌شود ساخت!", "فقط نوار زمینِ خالی — دور از برج، برجک‌ها و چاله‌ها")
-                return
-        if turrets.size() >= TFTD.MAX_TURRETS:
-                cancel_placement(false)
-                return
-        if coins < int(td.price):
+        var is_trap := kind == "mine" or kind == "blade"
+        var td: Dictionary = TFTD.TURRETS[kind] if not is_trap else {}
+        var price := int(TFTD.BALANCE.mine_price) if kind == "mine" else (int(TFTD.BALANCE.blade_price) if kind == "blade" else int(td.price))
+        var p: Vector2 = placing.get("pos", mouse)
+        var chk := placement_check(p.x, p.y, kind)
+        if not bool(chk.valid):
+                # ناموفق — هیچ سکه‌ای کم نمی‌شود؛ دلیل مشخص فارسی + لغش شدید نشانگر؛
+                # v0.3.4 §5: پنج تلاش ناموفق = لغو خودکار نصب با پیام روشن (قبلاً ۳ و خیلی زود بود)
+                audio.deny()
+                placing.valid = false
+                placing.reason = str(chk.reason)
+                place_reject_n += 1
+                place_ghost.reject_flash = 1.0
+                hud.announce(str(chk.reason), "محل دیگری را انتخاب کن یا «انصراف» بزن")
+                announce_t = 1.8
                 shop.deny_tile(kind)
-                _deny_message(int(td.price))
+                push_warning("[Placement] rejected: kind=%s pos=%s reason=%s n=%d" % [kind, str(p), str(chk.reason), place_reject_n])
+                _update_placement_state()
+                if place_reject_n >= int(TFTD.BALANCE.placement_reject_max):
+                        cancel_placement(false)
+                        _announce("نصب لغو شد", "پنج بار محلِ نامجاز تأیید شد — برای نصب دوباره از فروشگاه شروع کن")
+                return
+        if coins < price:
+                # بین پیش‌نمایش و تأیید سکه کم شده؟ — خطای واقعی: لاگ + پیام
+                push_error("[Placement] coins changed during placement: %d < %d" % [coins, price])
+                audio.deny()
+                _announce(PLACE_ERR_COINS, "")
                 cancel_placement(false)
                 return
-        coins -= int(td.price)
+        coins -= price
         economy.coins = coins
-        _add_turret(kind, mx, my)
+        if is_trap:
+                _add_trap(kind, p.x)
+        else:
+                _add_turret(kind, p.x, p.y)
         audio.place_t()
-        spawn_particles(mx, my, 14, Color("#cfd8e6"), {"speed": 130, "life": 0.5, "size": 2.4, "grav": 320, "up": true})
+        spawn_particles(p.x, p.y, 14, Color("#cfd8e6"), {"speed": 130, "life": 0.5, "size": 2.4, "grav": 320, "up": true})
         placing = {}
+        shop.hide_placement()
+        # v0.3.4 §5 — پیام نصب موفق (دستور: «پیام نصب موفق نمایش داده شود»)
+        var ok_name := ("مین" if kind == "mine" else "تیغ خاردار") if is_trap else str(TFTD.TURRETS[kind].name)
+        _announce(ok_name + " نصب شد", "وسیله روی زمین فعال است")
         economy.save_game()
         _update_hud()
         shop.refresh_all()
+
+## v0.3.4 §5 — افزودن تلهٔ نصب‌شده به دنیا (مین/تیغ — PlacedTrap واقعی روی زمین)
+func _add_trap(ttype: String, x: float, dur := 6) -> PlacedTrap:
+        var tr := PlacedTrap.new(ttype, x, dur)
+        tr.world = self
+        entities.add_child(tr)
+        traps.append(tr)
+        return tr
+
+## سازگاری با کدهای قبلی
+func handle_place_click() -> void:
+        confirm_placement()
+
+## به‌روزرسانی وضعیت پیش‌نمایش (موقعیت/اعتبار/دلیل) — از _process و ورودی لمس
+func _update_placement_state() -> void:
+        if placing.is_empty():
+                return
+        var kind := str(placing.get("type", ""))
+        var p: Vector2 = placing.get("pos", mouse)
+        var chk := placement_check(p.x, p.y, kind)
+        placing.pos = p
+        placing.valid = bool(chk.valid)
+        placing.reason = str(chk.reason)
+        shop.set_placement_state(bool(chk.valid), str(chk.reason))
 
 # ---------------- سلاح‌ها ----------------
 func select_weapon(id: String) -> void:
@@ -1208,16 +1832,37 @@ func weapon_dmg() -> int:
         return economy.weapon_dmg(economy.current_weapon, adren_t > 0.0)
 
 func gun_anchor() -> Vector2:
-        return player.position + Vector2(0, -17)
+        # v0.2.7 بند ۱۳ — لنگر اسلحه با مقیاس بدن هم‌رشد می‌شود (زانوی آرش)
+        return player.position + Vector2(0.0, TFTD.GUN_KNEE_Y)
 
 func gun_muzzle() -> Vector2:
         var w: Dictionary = TFTD.WEAPONS[economy.current_weapon]
         var a := gun_anchor()
-        return a + Vector2(cos(aim_angle), sin(aim_angle)) * (float(w.barrel) + 6)
+        # طول لولهٔ منطقی هم با ضریب تناسب بدن مقیاس می‌شود تا با رندر یکی باشد
+        return a + Vector2(cos(aim_angle), sin(aim_angle)) * ((float(w.barrel) + 6.0) * TFTD.GUN_K)
+
+## v0.3.5 §7 — سقف زاویهٔ شلیک به بالا (حدود ۲۰ درجه — دستور کاربر):
+## شلیک افقی/کمی رو به بالا آزاد، شلیک تقریباً عمودی به آسمان ممنوع؛
+## جهت چپ/رست حفظ می‌شود و همین تابع برای رندر لوله، دهانه و مسیر گلوله به‌کار می‌رود
+func _clamp_aim_angle(a: float) -> float:
+        if a >= 0.0:
+                return a                       # نیم‌صفحهٔ پایین (به سمت زمین) — آزاد
+        var max_up := deg_to_rad(float(TFTD.BALANCE.aim_max_up_deg))
+        var elev := minf(-a, PI + a)           # فاصلهٔ زاویه‌ای از افق در نیم‌صفحهٔ بالا
+        if elev <= max_up:
+                return a
+        var side := 0                          # سمت افقی حفظ شود (راست +۱ / چپ −۱)
+        if cos(a) > 0.0001:
+                side = 1
+        elif cos(a) < -0.0001:
+                side = -1
+        else:
+                side = 1 if player.facing_direction >= 0 else -1   # عمودِ کامل = سمت نگاه
+        return -max_up if side > 0 else -(PI - max_up)
 
 func update_aim() -> void:
         var a := gun_anchor()
-        aim_angle = atan2(mouse.y - a.y, mouse.x - a.x)
+        aim_angle = _clamp_aim_angle(atan2(mouse.y - a.y, mouse.x - a.x))
 
 func try_shoot() -> void:
         if fire_timer > 0:
@@ -1226,11 +1871,24 @@ func try_shoot() -> void:
         var w: Dictionary = TFTD.WEAPONS[wid]
         fire_timer = economy.fire_rate(wid, power_rapid > 0.0)
         update_aim()
-        var m := gun_muzzle()
+        # v0.3.6 §1 — نقطهٔ شروع گلوله/جرقه همیشه «نوک واقعی لولهٔ اسپرایت» است:
+        # عادی = دهانهٔ پوز شلیک (فریم شعله)؛ اگر انیمیشن شلیک در دسترس نبود هم
+        # مسیر برداریِ ارتفاع زانو استفاده نمی‌شود — همان muzzle_local اندازه‌گیری‌شده
+        # با فلیپ scale.x منفی (گزارش کاربر: «هیچ تیری از وسط بدن خارج نشود»)
+        var m := player.muzzle_world_any(1 if mouse.x >= player.position.x else -1)
+        # v0.2.8 بند ۳ — افکت شلیک مخصوص همان سلاح: بدن از فریمِ شعلهٔ دهانه
+        # شروع می‌شود (هم‌زمان با شلیک واقعی) و گلوله از دهانهٔ داخل انیمیشن
+        # خارج می‌شود؛ جهت گلوله از دهانهٔ واقعی به سمت هدف محاسبه می‌شود.
+        var base_a := aim_angle
+        player.play_shot(wid, 1 if mouse.x >= player.position.x else -1)
+        if player.shot_active:
+                m = player.shot_muzzle_world()
+                # v0.3.5 §7 — مسیر گلوله هم از سقف زاویه پیروی می‌کند (نه فقط رندر لوله)
+                base_a = _clamp_aim_angle(atan2(mouse.y - m.y, mouse.x - m.x))
         var dmg := weapon_dmg()
         var is_pellet := int(w.pellets) > 1
         for i in range(int(w.pellets)):
-                var a: float = aim_angle + (randf() - 0.5) * 2.0 * float(w.spread)
+                var a: float = base_a + (randf() - 0.5) * 2.0 * float(w.spread)
                 var sp: float = float(w.spd) * randf_range(0.92, 1.08)
                 bullets.append({
                         "x": m.x, "y": m.y,
@@ -1249,10 +1907,12 @@ func try_shoot() -> void:
                 audio.shoot_shotgun()
         else:
                 audio.shoot_mg()
-        spawn_particles(m.x, m.y, 3, Color("#ffe9a8"), {"speed": 90, "life": 0.18, "size": 2, "grav": 0, "dir": aim_angle, "spread": PI / 3})
-        # پوکهٔ پرتاب‌شده (خط ۹۳۴)
-        var gx := gun_anchor() + Vector2(cos(aim_angle), sin(aim_angle)) * 8
-        var sa := aim_angle + randf_range(1.6, 2.2)
+        spawn_particles(m.x, m.y, 3, Color("#ffe9a8"), {"speed": 90, "life": 0.18, "size": 2, "grav": 0, "dir": base_a, "spread": PI / 3})
+        # پوکهٔ پرتاب‌شده (خط ۹۳۴) — v0.3.7 §2: پوکه از «محل خودِ سلاح» پرت می‌شود
+        # (کمی عقب‌تر از دهانه = پورت تخلیه پوکه)؛ قبلاً از gun_anchor یعنی ارتفاع
+        # زانو بیرون می‌آمد و با دهانه هم‌دید نبود (گزارش کاربر)
+        var gx := m - Vector2(cos(base_a), sin(base_a)) * 14.0
+        var sa := base_a + randf_range(1.6, 2.2)
         particles.append({
                 "x": gx.x, "y": gx.y,
                 "vx": cos(sa) * randf_range(60, 130), "vy": sin(sa) * randf_range(60, 130) - 70,
@@ -1308,6 +1968,13 @@ func hit_zombie(z: Zombie, dmg: float, bx: float, by: float, dir: int, crit: boo
                 add_text(z.position.x, ty, Gfx.fa_num(int(round(total))), Color(1, 1, 1, 0.85), 11)
         spawn_particles(bx, by, 2, Color("#8fd06a"), {"speed": 110, "life": 0.3, "size": 2, "grav": 400})
         spawn_particles(bx, by, 2, Color("#7a2f2f"), {"speed": 90, "life": 0.35, "size": 2, "grav": 500})
+        # v0.3.4 §2 — واکنش زامبی به ضربهٔ برجک تک‌تیرانداز: لرش قوی‌تر + لرزش کوتاه کنترل‌شدهٔ دوربین در محل اصابت
+        if src == "sniper":
+                z.stagger = maxf(z.stagger, float(TFTD.TURRETS.sniper.get("stagger", 0.35)))
+                if GameConfig.shake_on:
+                        shake = maxf(shake, 3.2)
+        elif src == "mine":
+                z.stagger = maxf(z.stagger, 0.4)
         if randf() < 0.3:
                 add_decal(z.position.x, false)
         hit_mark = 0.14
@@ -1316,6 +1983,10 @@ func hit_zombie(z: Zombie, dmg: float, bx: float, by: float, dir: int, crit: boo
                 audio.crit()
         else:
                 audio.hit()
+        # v0.3.2 بخش ۶ — گلولهٔ آرش می‌تواند زامبیِ ضرب‌خورده را موقتاً معطوف خود کند
+        # (فقط اگر در شعاع معقول باشد — خودِ اسلات سقف تعداد را کنترل می‌کند)
+        if src == "player":
+                z.shot_aggro = 2.5
         if z.hp <= 0:
                 kill_zombie(z)
 
@@ -1324,17 +1995,17 @@ func kill_zombie(z: Zombie) -> void:
                 return
         z.dead = true
         z.death_t = 0.0
+        chase_release(z)                 # v0.3.2 بخش ۶ — اسلات تعقیب فوراً آزاد می‌شود
         stats.kills += 1
         audio.death()
         if z.killed_by != "" and z.killed_by != "player":
                 stats.turKills += 1
-        spawn_particles(z.position.x, z.position.y - 18, 12, Color("#5f8f3e"), {"speed": 170, "life": 0.55, "size": 3, "grav": 500})
-        spawn_particles(z.position.x, z.position.y - 18, 8, Color("#7a2f2f"), {"speed": 130, "life": 0.5, "size": 2.6, "grav": 500})
+        spawn_particles(z.position.x, z.position.y - 18, 9, Color("#5f8f3e"), {"speed": 150, "life": 0.4, "size": 2.6, "grav": 500})
+        spawn_particles(z.position.x, z.position.y - 18, 5, Color("#7a2f2f"), {"speed": 110, "life": 0.35, "size": 2.2, "grav": 500})
+        # v0.3.2 بخش ۸ — پف گردوغبار کوتاه هنگام افتادن (غیرگرافیکی، کارتونی)
+        spawn_particles(z.position.x, z.position.y - 6, 10, Color(0.545, 0.475, 0.365, 0.75),
+                {"speed": 75, "life": 0.38, "size": 2.8, "grav": -40, "spread": PI})
         add_decal(z.position.x, true)
-        particles.append({
-                "x": z.position.x, "y": z.position.y - 26, "vx": randf_range(-6, 6), "vy": -38,
-                "age": 0.0, "life": 1.3, "size": 3, "color": Color(0.745, 1.0, 0.784, 0.5), "grav": -26, "glow": true,
-        })
         drop_coins(z)
         maybe_drop_powerup(z)
         _bump_combo()
@@ -1419,6 +2090,16 @@ func use_item(i: int) -> void:
                 return
         var id := str(s.id)
         audio.click()
+        # v0.3.2 بخش ۷ — حین ازپاافتادگی، آیتم درمان = احیای آرش (به‌جای اثر عادی)
+        if player_down and (id == "medkit" or id == "canned"):
+                var hp_back: float = float(TFTD.BALANCE.player_revive_medkit) if id == "medkit" \
+                                else float(TFTD.BALANCE.player_revive_canned)
+                _revive_player(hp_back)
+                economy.backpack[i] = null
+                economy.backpack_changed.emit()
+                economy.save_game()
+                _update_hud()
+                return
         match id:
                 "battery":
                         if not bool(economy.torch.owned):
@@ -1510,6 +2191,84 @@ func damage_tower(amount: float, src_x: float) -> void:
         _update_hud()
         if tower_hp <= 0:
                 _game_over()
+
+## v0.3.2 بخش ۷ — آسیب زامبی به خودِ آرش:
+## · سلامتی آرش کاملاً مستقل از ساختمان است — صفر شدنش هرگز برج را تخریب نمی‌کند
+## · صفر شدن سلامتی = حالت ازپاافتادگی (۶ ثانیه فرصت احیا با آیتم درمان)
+## · حین ازپاافتادگی گاز ثبت نمی‌شود؛ ارشان/برجک‌ها/تله به دفاع ادامه می‌دهند
+func damage_player(amount: float, src_x: float) -> void:
+        # v0.3.5 §1 — پناهگاه حذف شد: آرش هرجا باشد از زامبی آسیب می‌بیند
+        if mode != "playing" or player_iframe > 0.0 or player.on_roof or player_down:
+                return
+        player_hp = maxf(0.0, player_hp - economy.bite_damage(amount))
+        player_iframe = float(TFTD.BALANCE.player_iframe)
+        player_regen_t = 0.0
+        player.hit_flash = 0.28
+        shake = minf(6.0, shake + 1.6)
+        audio.tower_hit()
+        var side := -1 if src_x < player.position.x else 1
+        add_text(player.position.x + side * 10.0, TFTD.GROUND_Y - 74, "-" + Gfx.fa_num(int(round(amount))), Color("#ff5a4e"), 15)
+        spawn_particles(player.position.x, TFTD.GROUND_Y - 34, 8, Color("#c0302a"), {"speed": 110, "life": 0.4, "size": 2.4, "grav": 420})
+        if player_hp <= 0.0:
+                _player_downed()
+
+## v0.3.2 بخش ۷ — ازپاافتادگی آرش: نه تخریب برج، نه پایان فوری — ۶ ثانیه فرصت
+func _player_downed() -> void:
+        if player_down:
+                return
+        player_down = true
+        player_down_t = 0.0
+        player.downed = true
+        player.hit_flash = 0.0
+        fire_hold = false
+        mouse_down = false
+        fire_latch = false
+        _release_chase_all()             # تعقیب‌کننده‌ها برمی‌گردند سراغ ساختمان
+        audio.death()
+        shake = minf(9.0, shake + 4.0)
+        spawn_particles(player.position.x, TFTD.GROUND_Y - 20, 14, Color("#b03230"), {"speed": 140, "life": 0.5, "size": 2.6, "grav": 380})
+        _announce("آرش از پا افتاد!", "با آیتم درمان از کوله احیا کن — ارشان و برجک‌ها همچنان دفاع می‌کنند")
+        hud.show_player_down(true, float(TFTD.BALANCE.player_down_time))
+
+## v0.3.2 بخش ۷ — احیا با آیتم درمان (کنسرو/کیت) — محدود به آیتمِ واقعی؛ بی‌نهایت نیست
+func _revive_player(hp_back: float) -> void:
+        player_down = false
+        player_down_t = 0.0
+        player.downed = false
+        player_hp = clampf(hp_back, 1.0, player_max)
+        player_iframe = float(TFTD.BALANCE.player_revive_iframe)
+        player_regen_t = 0.0
+        audio.power()
+        _announce("آرش به هوش آمد!", "سلامتی برگشت + محافظت کوتاه — مواظب باش")
+        hud.show_player_down(false, 0.0)
+
+## v0.3.2 بخش ۷ — شکستِ «از دست رفتن آرش»: صفحهٔ باخت مخصوص — بدون کات‌سین تخریب برج
+## تخریب ساختمان فقط و فقط با صفر شدن سلامتی خودِ ساختمان رخ می‌دهد (damage_tower)
+func _game_over_arash() -> void:
+        if mode == "gameover" or mode == "defeatcine":
+                return
+        mode = "gameover"
+        mouse_down = false
+        fire_hold = false
+        combo = 0
+        player_down = false
+        audio.music_stop()
+        if shop.panel_open() or shop.is_panel_visible():
+                shop._on_close()
+        shop.hide_overlays_close()
+        shop.hide_bubble()
+        bp_ui.close_panel()
+        radio.close_panel()
+        peddler.reset()
+        subs.hide_now()
+        hud.hide_announce()
+        hud.show_player_down(false, 0.0)
+        events.reset_all()
+        _ped_pending = {}
+        _ped_grace = 0.0
+        audio.gameover()
+        hud.show_gameover_arash(stats.kills, stats.maxCombo, wave)
+        _update_hud()
 
 ## باخت — به‌جای صفحهٔ فوری: کات‌سین سقوط برج (بخش ۱۱ مرجع ۱۲٫۰/۱۵٫۰)
 func _game_over() -> void:
@@ -1625,7 +2384,15 @@ func _update_hud() -> void:
         coins = economy.coins
         var ratio := tower_hp / tower_max
         var txt := wave_label_text()
-        # مثل مرجع: چیپ مرحله فقط شمارهٔ مرحله (بدون شمارنده و پیشوند روز)
+        # v0.3.1 بخش ۱۱ — «تعداد زامبی‌های باقی‌مانده قابل مشاهده باشد»:
+        # حین موج، شمارندهٔ زندهٔ دشمن‌های باقی‌مانده (زنده + در صف تولید) روی چیپ مرحله
+        if mode == "playing":
+                var left := 0
+                for z in zombies:
+                        if not z.dead:
+                                left += 1
+                left += spawn_queue.size()
+                txt += " • " + Gfx.fa_num(left) + " زامبی"
         hud.update_hud(ratio, int(ceil(tower_hp)), int(tower_max), coins, txt)
 
 # ---------------- حلقهٔ اصلی ----------------
@@ -1638,7 +2405,9 @@ func _process(delta: float) -> void:
         arshan.dayness = dayness
         fx_layer.queue_redraw()
 
-        if paused:
+        # v0.3.2 بخش ۹ — پنل‌های واقعاً مودال گیم‌پلی پشت خود را متوقف می‌کنند:
+        # زامبی، شلیک، حرکت، شمارش موج و دیالوگ‌ها بدون اطلاع بازیکن ادامه پیدا نمی‌کنند
+        if paused or modal_ui_open():
                 return
 
         var dt := delta
@@ -1738,22 +2507,113 @@ func _process(delta: float) -> void:
                 regen -= heal
                 tower_hp = minf(tower_max, tower_hp + heal)
 
-        # حرکت آرش روی بام
+        # ---- v0.3.2 بخش ۷ — شمارش معکوس احیای آرش (مستقل از ساختمان) ----
+        if player_down and can_play():
+                player_down_t += dt
+                var left_t: float = maxf(0.0, float(TFTD.BALANCE.player_down_time) - player_down_t)
+                hud.update_player_down(left_t)
+                if player_down_t >= float(TFTD.BALANCE.player_down_time):
+                        _game_over_arash()
+
+        # ---- v0.3.1 بخش ۴ — سلامتی آرش: i-frame + شفای ملایم + همگام‌سازی رندر ----
+        player_iframe = maxf(0.0, player_iframe - dt)
+        if mode == "playing" and can_play() and not player_down:
+                player_regen_t += dt
+                if player_regen_t >= float(TFTD.BALANCE.player_regen_delay) and player_hp < player_max:
+                        player_hp = minf(player_max, player_hp + float(TFTD.BALANCE.player_regen_rate) * dt)
+        player.player_hp = player_hp
+        player.player_max = player_max
+        player.iframe = player_iframe
+        # v0.3.5 §2 — نوار سلامتی بالای صفحه حذف شد؛ تنها نمایش سلامتی آرش
+        # نوار کوچک بالای سر شخصیت است (با خود او و دوربین جابه‌جا می‌شود)
+
+        # v0.2.9 — وضعیت زندهٔ نصب: دنبال‌کردن ماوس روی دسکتاپ + اعتبارسنجی هر فریم
+        if not placing.is_empty() and can_play():
+                if not hud.touch_mode:
+                        placing.pos = mouse
+                _update_placement_state()
+
+        # ---- v0.3.4 §5 — تله‌های نصب‌شده (مین/تیغ) ----
+        for i in range(traps.size() - 1, -1, -1):
+                var tr3: PlacedTrap = traps[i]
+                if not is_instance_valid(tr3):
+                        traps.remove_at(i)
+                        continue
+                tr3.tick(dt, zombies)
+                if tr3._dead:
+                        traps.remove_at(i)
+
+        # ---------- v0.3.0 — حرکت آرش (بازسازی کنترل) ----------
+        # v0.3.1 بخش ۳ — نرمی حرکت: شتاب کوتاه در شروع/تغییر جهت و توقف طبیعی هنگام
+        # رهاکردن جوی‌استیک (بدون پرش سرعت)، بدون تغییر در پاسخ‌گویی (~۷۰ms)
+        var mv := 0.0
+        var mv_raw := 0.0
         if can_play():
                 var kd := 0
                 if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
                         kd -= 1
                 if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
                         kd += 1
-                var mv := move_dir if move_dir != 0 else kd
-                player.position.x = clampf(player.position.x + mv * 90.0 * dt, TFTD.TOWER_X - 62.0, TFTD.TOWER_X + 62.0)
+                mv_raw = joystick_vec if absf(joystick_vec) > 0.02 else float(kd)
+                mv_raw = clampf(mv_raw, -1.0, 1.0)
+                # v0.3.2 بخش ۷ — حین ازپاافتادگی ورودی حرکت قفل است (شمارش احیا جریان دارد)
+                if player.control_lock or not climb.is_empty() or player.downed:
+                        mv_raw = 0.0
+        _move_vel = move_toward(_move_vel, mv_raw,
+                        (13.0 if absf(mv_raw) > 0.05 else 19.0) * dt)
+        mv = _move_vel
+        move_amt = mv
+        if can_play():
+                if player.on_roof:
+                        # گشت روی بام + دیوار نرم ناحیهٔ ارشان (هیچ‌کدام روی دیگری قرار نمی‌گیرند)
+                        var nrx := clampf(player.position.x + mv * TFTD.ARASH_SPEED * dt,
+                                TFTD.TOWER_X - TFTD.ARASH_ROAM, TFTD.TOWER_X + TFTD.ARASH_ROAM)
+                        var az := arshan.position.x
+                        if absf(nrx - az) < TFTD.ROOF_GAP:
+                                if absf(player.position.x - az) >= TFTD.ROOF_GAP:
+                                        nrx = az - TFTD.ROOF_GAP if player.position.x < az else az + TFTD.ROOF_GAP
+                                else:
+                                        nrx = player.position.x
+                        player.position.x = nrx
+                        player.position.y = TFTD.TOWER_TOP_Y
+                else:
+                        # سطح زمین: تمام طول دنیا — سرعت ∝ جوی‌استیک (طبیعی و کنترل‌شده)
+                        player.position.x = clampf(
+                                player.position.x + mv * TFTD.ARASH_SPEED * dt,
+                                TFTD.ARASH_X_MIN, TFTD.ARASH_X_MAX)
+                        player.position.y = TFTD.GROUND_Y
                 player.tick(dt, mv)
         else:
-                player.tick(dt, 0)
+                player.tick(dt, 0.0)
+
+        # v0.3.0 — پله‌ها: به‌روزرسانی پیش‌نمایش + اجرای حرکت بین زمین و بام
+        _stair_tick(dt)
+        # دوربین: دنبال کردن نرم آرش (در کات‌سین باخت: برج) — بدون تغییر Zoom
+        if cam != null:
+                if cine != null:
+                        cam.position = Vector2(TFTD.TOWER_X, TFTD.H / 2.0)
+                else:
+                        cam.position = Vector2(player.position.x, TFTD.H / 2.0)
+        _overlay_follow_cam()
 
         update_aim()
-        if mouse_down and can_play() and placing.is_empty():
-                try_shoot()
+        # v0.3.0 — شلیک: لمس/کلیک صحنه + نگه‌داشتن دکمهٔ شلیک (حین حرکت هم — دو ورودی مستقل)
+        # v0.3.2 بخش ۴ — تفکیک سلاح خودکار/نیمه‌خودکار:
+        #  · خودکار (مسلسل): نگه‌داشتن = شلیک پیوسته با همان Fire Rate
+        #  · نیمه‌خودکار (کلت/شاتگان): هر فشار = فقط یک شلیک معتبر — نگه‌داشتن بی‌اثر
+        #  · حین ازپاافتادگی آرش: هیچ شلیکی انجام نمی‌شود
+        var want_fire := (mouse_down or fire_hold) and can_play() \
+                        and placing.is_empty() and climb.is_empty() and not player.downed
+        if want_fire:
+                var wfire: Dictionary = TFTD.WEAPONS[economy.current_weapon]
+                var is_auto := bool(wfire.get("auto", false))
+                if is_auto or not fire_latch:
+                        if fire_hold and not mouse_down:
+                                _auto_aim()
+                        try_shoot()
+                        fire_latch = true
+        else:
+                fire_latch = false
 
         # شمارش معکوس موج اول — تا پایان دیالوگ افتتاحیه نگه داشته می‌شود
         if mode == "intermission":
@@ -1777,9 +2637,12 @@ func _process(delta: float) -> void:
                         _horde_listen()
                 var ratio := tower_hp / tower_max
                 if ratio < 0.4 and randf() < dt * (15.0 if ratio < 0.2 else 7.0):
+                        var K := TFTD.TOWER_K      # v0.2.9 — نقاط دود/شرار روی برج پهن‌تر
                         var spots := [
-                                [TFTD.TOWER_X - 36, TFTD.GROUND_Y - 108], [TFTD.TOWER_X + 36, TFTD.GROUND_Y - 108],
-                                [TFTD.TOWER_X - 28, TFTD.GROUND_Y - 176], [TFTD.TOWER_X + 28, TFTD.GROUND_Y - 176],
+                                [TFTD.TOWER_X - 36.0 * K, TFTD.GROUND_Y - 108.0 * K],
+                                [TFTD.TOWER_X + 36.0 * K, TFTD.GROUND_Y - 108.0 * K],
+                                [TFTD.TOWER_X - 28.0 * K, TFTD.GROUND_Y - 176.0 * K],
+                                [TFTD.TOWER_X + 28.0 * K, TFTD.GROUND_Y - 176.0 * K],
                         ]
                         var sp: Array = spots[randi_range(0, 3)]
                         if randf() < 0.7:
@@ -1800,8 +2663,13 @@ func _process(delta: float) -> void:
                 _update_powerups(dt)
                 _update_zaps(dt)
                 for dd in decals:
-                        dd.a -= dt / 18.0
+                        dd.a -= dt / float(TFTD.BALANCE.decal_life)   # v0.3.2 بخش ۸ — لکه‌ها زود پاک می‌شوند
                 decals = decals.filter(func(dd2) -> bool: return dd2.a > 0)
+        # v0.3.8 §4 — فروشندهٔ در حال خروج حتی بیرون از can_play (مودهای گذاری مثل منو)
+        # هم به راه‌رفتن ادامه می‌دهد تا در طول موج‌های شب کنار برج جا نماند؛
+        # در مکث طبق بند ۵ v0.3.7 منجمد می‌ماند (پردازش از همان ابتدا متوقف است).
+        elif peddler.active and peddler.phase == "leave" and not paused:
+                peddler.tick(dt)
         _update_particles(dt)
         _update_texts(dt)
 
@@ -1816,9 +2684,25 @@ func _process(delta: float) -> void:
 
         # همگام‌سازی وضعیت رندر
         scenery.dayness = dayness
+        ground_strip.dayness = dayness               # v0.3.0 — خیابان جهان هم‌گذر روز/شب
+        # v0.2.8 بند ۴ — پس‌زمینهٔ ویدیویی: کراس‌فید با dayness؛ فقط داخل بازی فعال؛
+        # منو/بین‌بازی، استریم‌ها pause می‌شوند (صرفه منابع)
+        backdrop.set_dayness(dayness, mode != "menu")
+        # v0.3.6 §2 — هم‌سویی دوطرفهٔ محیط: تعطیلی موقت محافظ FPS → Scenery؛
+        # و بازگشت سلامت FPS → ویدیو دوباره «لایهٔ اصلی» می‌شود (بازیابی‌پذیر —
+        # دیگر هیچ افت موقت فریمی پس‌زمینهٔ ویدیویی کاربر را برای همیشه نمی‌بندد)
+        if not backdrop.video_should_show():
+                if scenery.backdrop_on or ground_strip.visible:
+                        scenery.backdrop_on = false
+                        ground_strip.visible = false
+        else:
+                if not scenery.backdrop_on or not ground_strip.visible:
+                        scenery.backdrop_on = true
+                        ground_strip.visible = true
         tower_view.dayness = dayness
         tower_view.hp = tower_hp
         tower_view.max_hp = tower_max
+        tower_view.stair_hint = stair_zone() != ""   # v0.3.0 — نشانگر پله‌ها
         player.dayness = dayness
         player.aim_angle = aim_angle
         player.recoil = recoil
@@ -1855,7 +2739,29 @@ func _update_zombies(dt: float) -> void:
                 rank[str(z.attack_side)] += 1
         for z in zombies:
                 z.tick(dt, TFTD.TOWER_X, TFTD.TOWER_BASE_HALF, rank[str(-1 if z.position.x < TFTD.TOWER_X else 1)])
-        zombies = zombies.filter(func(z: Zombie) -> bool: return not z.dead or z.death_t < 0.55)
+        # ---- v0.3.1 بخش ۱۷.۳ — برخورد فیزیکی زامبی × آرش (تفکیک‌شده از سیستم آسیب):
+        # زامبی از وسط بدن آرش عبور نمی‌کند؛ از هر دو سمت؛ فقط خروجی نرم بدون لرزش
+        if mode == "playing" and not player.on_roof:
+                const PBODY := 15.0     # نیم‌پهنای بدن آرش (هم‌مقیاس اسپرایت)
+                for z in zombies:
+                        if z.dead:
+                                continue
+                        var gap: float = float(z.radius) + PBODY
+                        var ddx: float = float(z.position.x) - player.position.x
+                        if absf(ddx) < gap and absf(float(z.position.y) - player.position.y) < 26.0:
+                                if ddx == 0.0:
+                                        ddx = 1.0 if randf() < 0.5 else -1.0
+                                var push: float = (gap - absf(ddx)) * minf(1.0, dt * 14.0)
+                                # هر دو طرف یک‌سان هدایت می‌شوند — آرش اولویت مسیر دارد
+                                z.position.x += signf(ddx) * push
+        # v0.3.6 §5 — جسد: پس از محوِ کوتاه، نمونهٔ نود واقعاً queue_free می‌شود؛
+        # قبلاً فقط از آرایه حذف می‌شد و نودِ نامرئی برای همیشه در درخت می‌ماند
+        # (نشتی حافظه + مانع دیده‌شدن لاشه‌های قدیمی روی زمین)
+        var corpse_limit := float(TFTD.BALANCE.corpse_fade)
+        for z2 in zombies:
+                if z2.dead and z2.death_t >= corpse_limit and is_instance_valid(z2):
+                        z2.queue_free()
+        zombies = zombies.filter(func(z: Zombie) -> bool: return not z.dead or z.death_t < corpse_limit)
 
 func _update_bullets(dt: float) -> void:
         for b in bullets:
@@ -1887,7 +2793,7 @@ func _update_bullets(dt: float) -> void:
                                 continue
                         spawn_particles(b.x, TFTD.GROUND_Y, 4, Color("#6a5a43"), {"speed": 70, "life": 0.3, "size": 2, "grav": 300, "up": true})
                         continue
-                if b.x < -40 or b.x > TFTD.W + 40 or b.y < -40 or b.life <= 0:
+                if b.x < -40 or b.x > TFTD.WORLD_W + 40 or b.y < -40 or b.life <= 0:
                         b.dead = true
                         if b.get("missile", false):
                                 missile_burst(b)
@@ -1929,7 +2835,8 @@ func _update_bullets(dt: float) -> void:
         bullets = bullets.filter(func(b2) -> bool: return not b2.dead)
 
 func _update_coins(dt: float) -> void:
-        var target := hud.coin_target()
+        # v0.3.0 — هدف پرواز سکه‌ها: شمارندهٔ UI در فضای صفحه است → به فضای جهان تبدیل می‌شود
+        var target := screen_to_world(hud.coin_target())
         for c in coins_arr:
                 if c.dead:
                         continue
@@ -2027,16 +2934,14 @@ func _update_texts(dt: float) -> void:
 
 # ---------------- ورودی ----------------
 func _unhandled_input(event: InputEvent) -> void:
-        # لمس/کلیک روی دیالوگ مسدودکنندهٔ زیرنویس = ادامهٔ متن (بخش ۳)
-        if subs.is_blocking() and ((event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
-                        or (event is InputEventScreenTouch and event.pressed)):
-                subs.advance()
-                return
+        # v0.2.7 بخش ۱۰ — لمس ادامهٔ دیالوگ مسدودکننده حالا در SubtitleLayer خود
+        # پردازش می‌شود (با Process Mode ALWAYS — حتی هنگام توقفِ مودال)؛
+        # این‌جا دیگر تکرار نمی‌شود تا هیچ خطی دو بار جلو نپرد.
         if mode == "menu":
-                if (event is InputEventMouseButton and event.pressed) or \
-                        (event is InputEventScreenTouch and event.pressed):
-                        start_game()
-                elif event is InputEventKey and event.pressed and (event.keycode == KEY_ENTER or event.keycode == KEY_SPACE):
+                # v0.3.4 §8 — گارد منو: فقط Enter/Space بازی تازه می‌سازد؛ هر کلیک/لمسِ
+                # آزاد بازی جدید نمی‌سازد (قبلاً یک لمس وسط صفحه بعد از «ذخیره و خروج»
+                # بازی تازه می‌ساخت و اتوسیو، سیوی ذخیره‌شده را بازنویسی می‌کرد)
+                if event is InputEventKey and event.pressed and (event.keycode == KEY_ENTER or event.keycode == KEY_SPACE):
                         start_game()
                 return
         # دکمهٔ برگشت موبایل — بستن پنجرهٔ باز (بخش ۴: کوله با برگشت بسته شود)
@@ -2048,15 +2953,27 @@ func _unhandled_input(event: InputEvent) -> void:
                         radio.close_panel()
                         return
         if event is InputEventMouseMotion:
+                # v0.3.2 بخش ۲ — روی دستگاه لمسی، حرکتِ ماوسِ شبیه‌سازی‌شده نشانه‌گیری را
+                # نمی‌دزدد (فقط اولین انگشت را دنبال می‌کرد) — نشانه‌گیری فقط از لمس واقعی
+                if hud.touch_mode:
+                        return
                 mouse = get_global_mouse_position()
                 update_aim()
         elif event is InputEventMouseButton:
                 if event.button_index == MOUSE_BUTTON_LEFT:
-                        mouse = get_global_mouse_position()
+                        # v0.3.2 بخش ۲ — روی دستگاه لمسی، رویداد ماوسِ شبیه‌سازی‌شده از لمس
+                        # (emulate_mouse_from_touch) کامل نادیده گرفته می‌شود تا هیچ لمسی
+                        # دوبار پردازش نشود (شلیک دوگانه/نصب دوگانه — دستور بخش ۲)
+                        if hud.touch_mode:
+                                return
+                        mouse = screen_to_world(event.position)
                         update_aim()
                         if event.pressed:
                                 if not placing.is_empty() and can_play():
-                                        handle_place_click()
+                                        # دسکتاپ: کلیک = تأیید؛ روی دستگاه لمسی رویداد ماوس
+                                        # شبیه‌سازی‌شده نادیده گرفته می‌شود (پیش‌نمایش + دکمهٔ تأیید)
+                                        if not hud.touch_mode:
+                                                confirm_placement()
                                         return
                                 mouse_down = true
                                 if can_play():
@@ -2067,14 +2984,31 @@ func _unhandled_input(event: InputEvent) -> void:
                         if not placing.is_empty():
                                 cancel_placement(true)
         elif event is InputEventScreenTouch:
-                mouse = get_global_mouse_position()
+                # v0.3.2 بخش ۲ — مختصات خودِ لمس (نه ماوس شبیه‌سازی‌شده) — با چندلمسی،
+                # نشانگر ماوس فقط اولین لمس را دنبال می‌کند؛ نشانه‌گیری از انگشت دوم غلط می‌شد
+                mouse = screen_to_world(event.position)
                 update_aim()
                 if event.pressed and not placing.is_empty() and can_play():
-                        handle_place_click()
+                        # لمس حین نصب = فقط انتقال پیش‌نمایش به آن نقطه (گام ۴..۵ مرجع)؛
+                        # تأیید نهایی با دکمهٔ مشخص «تأیید نصب» تا نصب تصادفی رخ ندهد
+                        placing.pos = mouse
+                        _update_placement_state()
                         return
+                # v0.3.2 بخش ۲ — ردیابی ایندکس لمسِ صحنه برای درگ صحیح چندلمسی
+                if event.pressed:
+                        _scene_touch_idx = event.index
+                elif event.index == _scene_touch_idx:
+                        _scene_touch_idx = -1
                 mouse_down = event.pressed
                 if event.pressed and can_play():
                         try_shoot()
+        elif event is InputEventScreenDrag:
+                # v0.3.2 بخش ۲ — کشیدن همان انگشتی که صحنه را لمس کرده = نشانه‌گیری زنده؛
+                # درگ انگشتِ جوی‌استیک/دکمه‌ها هرگز مسیر نشانه‌گیری را عوض نمی‌کند
+                if not hud.touch_mode or event.index != _scene_touch_idx:
+                        return
+                mouse = screen_to_world(event.position)
+                update_aim()
         elif event is InputEventKey and event.pressed and not event.echo:
                 var keycode: int = event.keycode
                 if keycode == KEY_ESCAPE:
@@ -2114,3 +3048,7 @@ func _unhandled_input(event: InputEvent) -> void:
                         use_item(4)
                 elif keycode == KEY_U:
                         use_item(5)
+                # v0.3.0 — پله‌ها (دسکتاپ): F = رفتن به بام / پایین آمدن از دریچه
+                elif keycode == KEY_F:
+                        _on_stair_requested()
+                        return

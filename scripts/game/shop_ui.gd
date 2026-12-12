@@ -39,6 +39,9 @@ var tab := "up"
 var collapsed := true
 var _was_night := false
 var _ped_coins_sync := -1       # آخرین سکه‌های دیده‌شده در دیالوگ فروشنده — برای تازه‌سازی دکمهٔ خرید
+# v0.3.5 §3 — ماشین وضعیت باز/بستهٔ پنل: سیگنال‌های opened/closed دقیقاً از
+# وضعیت واقعیِ panel.visible+collapsed مشتق می‌شوند (تک‌مرجع؛ ضد سیگنالِ فراموش‌شده)
+var _ui_open := false
 
 # حباب گفتگوی فروشنده
 var bubble: PanelContainer
@@ -60,6 +63,20 @@ var ped_scroll: ScrollContainer      # v0.2.4 — ارتفاع متناسب کا
 # پیل بازگشایی دستفروش (شیار ۲ ستون چپ مرجع)
 var ped_reopen: Button
 
+# v0.2.9 بند ۶ — نوار تأیید/لغو نصب برجک (پایین وسط): برجک انتخابی + قیمت +
+# دلیل زندهٔ مجاز/غیرمجاز + دو دکمهٔ کاملاً مشخص؛ لمس = فقط پیش‌نمایش، تأیید صریح
+var place_bar: PanelContainer
+var place_icon: TextureRect
+var place_name: Label
+var place_price: Label
+var place_reason: Label
+var place_ok_btn: Button
+var place_no_btn: Button
+var place_kind := ""
+var _place_last_valid := false
+var _place_last_reason := ""
+var _place_shown := false
+
 var icon_cache := {}            # مسیر → Texture2D
 
 func _ready() -> void:
@@ -73,6 +90,7 @@ func _ready() -> void:
         _build_bubble()
         _build_ped_dialog()
         _build_ped_reopen()
+        _build_placement_bar()
 
 func _rtl(l: Label) -> Label:
         l.text_direction = Control.TEXT_DIRECTION_RTL
@@ -150,12 +168,17 @@ func _build_panel() -> void:
         sb.shadow_color = Color(0, 0, 0, 0.45)
         sb.shadow_size = 10
         panel.add_theme_stylebox_override("panel", sb)
-        # بالا-راست مثل مرجع: top:60 right:10 — رشد به سمت چپ (RTL)
+        # v0.3.6 §3 — جایگاه پنل زیر «نوار بالایی» اصلاح شد (گزارش کاربر:
+        # هم‌پوشانی سربرگ ساخت‌وساز با قرص‌های نوار بالا). نوار بالا تا y=74 می‌رسد
+        # (topbar offset_top=10 + offset_bottom=74)؛ پنل قبلاً از y=60 شروع می‌شد و
+        # سربرگش روی مرحله/جون/سکه/دکمهٔ فروشگاه می‌افتاد. حالا از y=86 (۱۲px زیر
+        # نوار بالا) با حاشیهٔ راست هم‌سان دکمه‌ها (−۱۴) شروع می‌شود؛ در حالت باز و
+        # جمع‌شده هر دو کاملاً جدا و خوانا هستند.
         panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
         panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
         panel.grow_vertical = Control.GROW_DIRECTION_END
-        panel.offset_right = -10
-        panel.offset_top = 60
+        panel.offset_right = -14
+        panel.offset_top = 86
         panel.visible = false
         root.add_child(panel)
 
@@ -252,8 +275,9 @@ func _build_panel() -> void:
         scroll = ScrollContainer.new()
         scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
         scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-        # v0.2.4 بخش ۵ — پنل کوچک‌تر: ۳۴۰px (۳۵٪ صفحه)؛ برج و شخصیت‌ها در پس‌زمینه دیده می‌شوند
-        scroll.custom_minimum_size = Vector2(328, 0)
+        # v0.3.2 بخش ۵/۹ — پنل جمع‌وجورتر: ۲۵۰px (۲۶٪ صفحه) — فضای دید میدان نصب
+        # بیشتر می‌شود؛ فهرست همچنان اسکرول‌شونده و خوانا است
+        scroll.custom_minimum_size = Vector2(250, 0)
         var scroll_pad := MarginContainer.new()
         scroll_pad.add_theme_constant_override("margin_left", 6)
         scroll_pad.add_theme_constant_override("margin_right", 6)
@@ -317,29 +341,46 @@ func _apply_collapsed() -> void:
                 body.visible = not collapsed
         head_chev.kind = "chev_up" if collapsed else "chev_down"
         head_chev.queue_redraw()
-        panel.custom_minimum_size.x = 170 if collapsed else 300
+        # v0.3.2 بخش ۵/۹ — عرض جمع‌وجور: ۱۵۰ جمع‌شده / ۲۵۰ باز
+        panel.custom_minimum_size.x = 150 if collapsed else 250
+        _sync_open_state()
+
+## v0.3.5 §3 — همگام‌سازی سیگنال باز/بسته با وضعیت واقعی پنل (ضدتکرار):
+## · جمع‌شدن با سربرگ/شروع نصب = closed → قفل SHOP_OPEN آزاد (ریشهٔ هنگِ پس از خرید)
+## · باز شدن از هر مسیر = opened → قفل گرفته می‌شود (فروشگاه مودال واقعی می‌ماند)
+func _sync_open_state() -> void:
+        var open_now := panel != null and is_instance_valid(panel) and panel.visible and not collapsed
+        if open_now == _ui_open:
+                return
+        _ui_open = open_now
+        if open_now:
+                opened.emit()
+        else:
+                closed.emit()
 
 func toggle_panel() -> void:
         collapsed = not collapsed
         _apply_collapsed()
 
 func open_panel(for_tab: String) -> void:
-        # انحصار رابط‌ها (بخش ۶): باز شدن پنل = بستن دیالوگ دستفروش
+        # انحصار رابط‌ها (بخش ۶): باز شدن پنل = بستن درست دیالوگ دستفروش
+        # v0.3.4 §7 — قبلاً ped_dialog.visible=false بود بدون آزادسازی قفل مودال
+        # «ped» → درخت برای همیشه متوقف می‌ماند و همهٔ دکمه‌ها «از کار می‌افتادند»
         if ped_dialog.visible:
-                ped_dialog.visible = false
+                close_ped_dialog()
         if for_tab != "":
                 tab = for_tab
         collapsed = false
-        _apply_collapsed()
         panel.visible = true
+        _apply_collapsed()
         refresh()
-        opened.emit()
+        _sync_open_state()
 
 func _on_close() -> void:
         ## بستن مثل مرجع = جمع‌شدن به قرص سربرگ (پنل در گیم‌پلی همیشه هست)
         collapsed = true
-        _apply_collapsed()
-        closed.emit()
+        _apply_collapsed()      # → _sync_open_state → closed (آزادسازی قفل فروشگاه)
+        _sync_open_state()
 
 func toggle_from_key() -> void:
         ## کلید B — مثل مرجع: جمع/باز کردن پنل
@@ -624,9 +665,11 @@ func open_ped_dialog() -> void:
         if world == null or world.peddler_stock.is_empty():
                 return
         # انحصار رابط‌ها (بخش ۶): پنل ساخت‌وساز بسته + دکمهٔ ماه مخفی
+        # v0.3.5 §3 — قبلاً panel.visible=false قبل از چکِ سیگنال بود و قفل
+        # SHOP_OPEN می‌ماند → بعد از بستن دیالوگ، دنیا برای همیشه متوقف می‌ماند
         collapsed = true
-        _apply_collapsed()
         panel.visible = false
+        _apply_collapsed()          # → _sync_open_state → closed → آزادسازی قفل shop
         for c in ped_stock_box.get_children():
                 ped_stock_box.remove_child(c)
                 c.queue_free()
@@ -643,6 +686,10 @@ func open_ped_dialog() -> void:
         _ped_coins_sync = int(world.coins)
         _fit_ped_scroll()
         ped_dialog.visible = true
+        # v0.2.7 بخش ۱۰ — پنجرهٔ دستفروش هم مودال است: دنیا متوقف می‌شود اما
+        # دیالوگِ خودِ تعامل (خداحافظی ملاقات ۱) اجازهٔ فعالیت دارد (keep_subs)
+        if world != null and world.gate != null:
+                world.gate.enter("ped", false)
 
 ## ارتفاع ناحیهٔ کارت‌ها متناسب محتوا — تا دو کارت کامل؛ بیشتر از آن با اسکرول
 func _fit_ped_scroll() -> void:
@@ -671,10 +718,24 @@ func _set_ped_name(nm: String) -> void:
                         t.text = nm
 
 func close_ped_dialog() -> void:
+        var was_open := ped_dialog != null and ped_dialog.visible
         ped_dialog.visible = false
+        # v0.2.7 بخش ۱۰ — پایان مودال دستفروش؛ اگر مودال دیگری (مکث) باز است
+        # توقف حفظ می‌شود، وگرنه دنیا از همان وضعیت ادامه پیدا می‌کند
+        if was_open and world != null and world.gate != null:
+                world.gate.exit("ped")
 
 func ped_dialog_open() -> bool:
         return ped_dialog != null and ped_dialog.visible
+
+## v0.2.7 بخش ۱۰ — برگشت موبایل/Esc پنجرهٔ دستفروش را می‌بندد، حتی وقتی
+## دنیا برای همین تعامل متوقف است (این لایه ALWAYS است)
+func _unhandled_input(event: InputEvent) -> void:
+        if ped_dialog == null or not ped_dialog.visible:
+                return
+        if event.is_action_pressed("ui_cancel"):
+                close_ped_dialog()
+                get_viewport().set_input_as_handled()
 
 ## تازه‌سازی کارت‌ها — قیمت/وضعیت + فعال‌بودن دکمهٔ خرید (بخش ۳ و ۴):
 ##   · خریداری‌شده → غیرفعال + «خریداری شد»
@@ -811,7 +872,7 @@ func _make_tile(kind: String, tex_path: String, vec_kind: String) -> Button:
         b.text = ""
         b.focus_mode = Control.FOCUS_NONE
         b.text_direction = Control.TEXT_DIRECTION_RTL
-        b.custom_minimum_size = Vector2(134, 124)
+        b.custom_minimum_size = Vector2(112, 110)
         b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         var sb := StyleBoxFlat.new()
         sb.bg_color = UiKit.TILE_A.lerp(UiKit.TILE_B, 0.42)
@@ -836,7 +897,7 @@ func _make_tile(kind: String, tex_path: String, vec_kind: String) -> Button:
         v.mouse_filter = Control.MOUSE_FILTER_IGNORE
         b.add_child(v)
         var ic_holder := CenterContainer.new()
-        ic_holder.custom_minimum_size = Vector2(0, 52)
+        ic_holder.custom_minimum_size = Vector2(0, 44)
         ic_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
         v.add_child(ic_holder)
         if tex_path != "":
@@ -844,13 +905,13 @@ func _make_tile(kind: String, tex_path: String, vec_kind: String) -> Button:
                 ic.texture = _tex(tex_path)
                 ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
                 ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-                ic.custom_minimum_size = Vector2(48, 48)
+                ic.custom_minimum_size = Vector2(40, 40)
                 ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
                 ic_holder.add_child(ic)
         else:
                 var vi := VecIcon.new()
                 vi.kind = vec_kind
-                vi.custom_minimum_size = Vector2(48, 48)
+                vi.custom_minimum_size = Vector2(40, 40)
                 vi.mouse_filter = Control.MOUSE_FILTER_IGNORE
                 ic_holder.add_child(vi)
         var nm := _rtl(_label("", 12, Color("#eef1fa"), font_semi))
@@ -976,7 +1037,8 @@ func refresh() -> void:
 ## بقیه با اسکرول (نه بزرگ‌شدن پنل) تا برج و شخصیت‌ها دیده شوند
 func _fit_scroll() -> void:
         var rows := int(ceil(grid.get_child_count() / 2.0))
-        scroll.custom_minimum_size.y = clampf(rows * 124.0 + maxf(0, rows - 1) * 6.0 + 8.0, 0.0, 262.0)
+        # v0.3.2 بخش ۵/۹ — کاشی جمع‌وجور ۱۱۰px؛ سقف ارتفاع ۲۴۰ تا میدان مبارزه دیده شود
+        scroll.custom_minimum_size.y = clampf(rows * 110.0 + maxf(0, rows - 1) * 6.0 + 8.0, 0.0, 240.0)
 
 ## متن نام/قیمت/وضعیت همهٔ کاشی‌های فروشگاه (هم‌ارز tileStatus مرجع — خط ۲۰۰۹۲)
 ## توضیح اولین کالای زبانه به‌صورت پیش‌فرض در خط وضعیت می‌ماند (خوانا روی موبایل)
@@ -1067,6 +1129,22 @@ func _tile_status(kind: String) -> Dictionary:
                         out.price_txt = Gfx.fa_num(int(TFTD.UPGRADES.repair.price))
                         out.tip = "جون برج: " + Gfx.fa_num(hp) + "/" + Gfx.fa_num(mx) + " — ترمیم ۵۰٪"
                 return out
+## v0.3.4 §5 — وضعیت کاشی مین/تیغ (قیمت/سقف/تعداد فعال)
+        if kind == "mine" or kind == "blade":
+                var tr_max := int(TFTD.BALANCE.mine_max) if kind == "mine" else int(TFTD.BALANCE.blade_max)
+                var tr_price := int(TFTD.BALANCE.mine_price) if kind == "mine" else int(TFTD.BALANCE.blade_price)
+                var tr_have := 0
+                for tr in world.traps:
+                        if is_instance_valid(tr) and tr.ttype == kind:
+                                tr_have += 1
+                if tr_have >= tr_max:
+                        out.price_txt = "سقف پر"
+                        out.color = Color(0.8, 0.82, 0.9)
+                        out.tip = str(bd_name(kind)) + " — حداکثر " + Gfx.fa_num(tr_max) + " روی نقشه"
+                else:
+                        out.price_txt = Gfx.fa_num(tr_price)
+                        out.tip = (Gfx.fa_num(tr_have) + " عدد فعال • " if tr_have > 0 else "") + str(bd_name(kind)) + " — کلیک = انتخاب محل روی جاده"
+                return out
         if TFTD.TURRETS.has(kind):
                 var td: Dictionary = TFTD.TURRETS[kind]
                 if bool(td.get("rare", false)) and not bool(eco.bps[kind]):
@@ -1099,13 +1177,29 @@ func _tile_status(kind: String) -> Dictionary:
         return out
 
 func _on_tile(kind: String) -> void:
+        # v0.3.4 §4 — رفع باگ اصلی خرید: قبلاً همهٔ سلاح‌ها به weapon_selected می‌رفتند
+        # و select_weapon برای سلاحِ ناخریده بی‌صدا return می‌کرد — خرید هرگز از UI
+        # انجام نمی‌شد. حالا: مالِ خودت = تجهیز؛ نخریده = خرید (با پیام/گارد پول)
         if kind == "pistol" or kind == "shotgun" or kind == "mg":
-                weapon_selected.emit(kind)
+                if world != null and world.economy != null and bool(world.economy.weapon_owned.get(kind, false)):
+                        weapon_selected.emit(kind)
+                else:
+                        buy_requested.emit(kind)
+                return
+        if kind == "mine" or kind == "blade":
+                placement_requested.emit(kind)
                 return
         if TFTD.TURRETS.has(kind):
                 placement_requested.emit(kind)
                 return
         buy_requested.emit(kind)
+
+## نام کاشی از BUILD_DEFS — برای وضعیت تله‌ها
+func bd_name(kind: String) -> String:
+        for d in TFTD.BUILD_DEFS:
+                if str(d.kind) == kind:
+                        return str(d.name)
+        return kind
 
 # ================= افکت‌ها =================
 ## لرزش/قرمز شدن کاشی هنگام نداشتن پول کافی (هم‌ارز denyBPItem مرجع)
@@ -1162,8 +1256,9 @@ func _process(_delta: float) -> void:
         var gameplay := m == "playing" or m == "intermission" or m == "day"
         # کل لایهٔ فروشگاه در منو مخفی: پنل + کوله + حباب + دکمهٔ شب (menu-mode مرجع)
         root.visible = gameplay
-        if not gameplay:
-                ped_dialog.visible = false
+        # v0.3.5 §3 — بستن دیالوگ دستفروش بیرون از گیم‌پلی = آزادسازی درست قفل مودال
+        if not gameplay and ped_dialog.visible:
+                close_ped_dialog()
         # دکمهٔ شب شناور پایین-راست: فقط روز، پنل جمع، بدون دیالوگ/گذار شب/پیام آموزشی
         var hint_open: bool = world.hud != null and world.hud.night_hint_overlay != null \
                 and world.hud.night_hint_overlay.visible
@@ -1179,12 +1274,128 @@ func _process(_delta: float) -> void:
                 _refresh_ped_rows()
 
 ## بستن همهٔ رابط‌های شناور (شروع دوبارهٔ بازی)
+# ---------- v0.2.9 بند ۶: نوار نصب برجک ----------
+func _build_placement_bar() -> void:
+        place_bar = PanelContainer.new()
+        place_bar.name = "PlacementBar"
+        var sb := StyleBoxFlat.new()
+        sb.bg_color = Color(0.07, 0.11, 0.22, 0.96)
+        sb.set_corner_radius_all(14)
+        sb.border_color = Color("#e8b54a", 0.6)
+        sb.set_border_width_all(1)
+        sb.content_margin_left = 12
+        sb.content_margin_right = 12
+        sb.content_margin_top = 8
+        sb.content_margin_bottom = 8
+        sb.shadow_color = Color(0, 0, 0, 0.5)
+        sb.shadow_size = 8
+        place_bar.add_theme_stylebox_override("panel", sb)
+        place_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+        place_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+        place_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+        place_bar.offset_bottom = -12
+        place_bar.visible = false
+        root.add_child(place_bar)
+
+        var h := HBoxContainer.new()
+        h.layout_direction = Control.LAYOUT_DIRECTION_RTL
+        h.add_theme_constant_override("separation", 10)
+        place_bar.add_child(h)
+
+        place_icon = TextureRect.new()
+        place_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+        place_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+        place_icon.custom_minimum_size = Vector2(44, 44)
+        h.add_child(place_icon)
+
+        var info := VBoxContainer.new()
+        info.add_theme_constant_override("separation", 2)
+        info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        h.add_child(info)
+        var top := HBoxContainer.new()
+        top.add_theme_constant_override("separation", 8)
+        info.add_child(top)
+        place_name = _rtl(_label("", 13, Color("#eef1fa"), font_bold))
+        top.add_child(place_name)
+        var pw := HBoxContainer.new()
+        pw.add_theme_constant_override("separation", 3)
+        var coin_dot := UiKit.Glyph.new()
+        coin_dot.kind = "coin"
+        coin_dot.col = Color.WHITE
+        coin_dot.custom_minimum_size = Vector2(9, 9)
+        pw.add_child(coin_dot)
+        place_price = _rtl(_label("", 12, UiKit.GOLD, font_bold))
+        pw.add_child(place_price)
+        top.add_child(pw)
+        place_reason = _rtl(_label("", 11, Color("#9fe08a"), font_med))
+        place_reason.clip_text = false
+        info.add_child(place_reason)
+
+        place_ok_btn = _button("تأیید نصب", 13, UiKit.GREEN_OK.darkened(0.35), Color.WHITE)
+        place_ok_btn.custom_minimum_size = Vector2(96, 40)
+        place_ok_btn.pressed.connect(func() -> void:
+                if world != null:
+                        world.audio.click()
+                        world.confirm_placement())
+        h.add_child(place_ok_btn)
+
+        place_no_btn = _button("انصراف", 13, Color(0.32, 0.2, 0.18), Color("#f3c9c4"))
+        place_no_btn.custom_minimum_size = Vector2(78, 40)
+        place_no_btn.pressed.connect(func() -> void:
+                if world != null:
+                        world.audio.click()
+                        world.cancel_placement(true))
+        h.add_child(place_no_btn)
+
+## گام ۳..۴ — برجک/تله انتخاب شد؛ نوار با نام/قیمت/آیکون ظاهر می‌شود
+## v0.3.5 §6 — مین/تیغ هم نوار تأیید/انصراف دارند (قبلاً زود-return می‌شد و روی
+## دستگاه لمسی هیچ دکمهٔ تأییدی برای تله ظاهر نمی‌شد)
+func show_placement(kind: String) -> void:
+        place_kind = kind
+        if TFTD.TURRETS.has(kind):
+                var td: Dictionary = TFTD.TURRETS[kind]
+                place_name.text = str(td.name)
+                place_price.text = Gfx.fa_num(int(td.price))
+                var icon_path := str(TFTD.TILE_TEX.get(kind, ""))
+                place_icon.texture = _tex(icon_path) if icon_path != "" else null
+        else:
+                var is_mine := kind == "mine"
+                place_name.text = "مین" if is_mine else "تیغ خاردار"
+                place_price.text = Gfx.fa_num(int(TFTD.BALANCE.mine_price) if is_mine else int(TFTD.BALANCE.blade_price))
+                place_icon.texture = null
+        place_reason.text = "محل نصب را انتخاب کن..."
+        place_reason.add_theme_color_override("font_color", Color("#d7e0f5"))
+        place_ok_btn.disabled = true
+        place_bar.visible = true
+        _place_shown = true
+        _place_last_valid = false
+        _place_last_reason = ""
+
+## گام ۵..۷ — وضعیت زندهٔ محل: مجاز = دکمهٔ تأیید فعال؛ غیرمجاز = دلیل فارسی مشخص
+func set_placement_state(valid: bool, reason: String) -> void:
+        if not _place_shown:
+                return
+        if valid == _place_last_valid and reason == _place_last_reason:
+                return
+        _place_last_valid = valid
+        _place_last_reason = reason
+        place_ok_btn.disabled = not valid
+        place_reason.text = "محل نصب مجاز است — «تأیید نصب» را بزن" if valid else reason
+        place_reason.add_theme_color_override("font_color",
+                Color("#9fe08a") if valid else Color("#ffb0a8"))
+
+## پایان نصب/لغو — نوار مخفی می‌شود
+func hide_placement() -> void:
+        _place_shown = false
+        place_bar.visible = false
+
 func hide_overlays_close() -> void:
         panel.visible = false
         collapsed = true
-        _apply_collapsed()
+        _apply_collapsed()      # → _sync_open_state → closed → آزادسازی قفل shop
         ped_dialog.visible = false
         hide_bubble()
+        hide_placement()
 
 func refresh_all() -> void:
         refresh_backpack()

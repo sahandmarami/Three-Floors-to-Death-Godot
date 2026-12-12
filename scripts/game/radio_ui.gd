@@ -151,8 +151,8 @@ func _build() -> void:
 func open_panel() -> void:
         visible = true
         _on_freq(slider.value)
-        if world != null and world.arshan != null:
-                world.arshan.radio_hint_voice()
+        # v0.2.7 بخش ۱۰ — صدای راهنمای آرشان حذف شد: با شروع تعامل کوک، هیچ
+        # مکالمه/زیرنویس جدیدی شروع نمی‌شود؛ فقط متن راهنمای داخل پنجره است
 
 func close_panel() -> void:
         visible = false
@@ -162,6 +162,15 @@ func close_panel() -> void:
 
 func panel_open() -> bool:
         return visible
+
+## v0.2.7 بخش ۱۰ — دکمهٔ برگشت موبایل/Esc: بستن پنجره حتی وقتی دنیا برای
+## همین تعامل متوقف است (این لایه ALWAYS است — خودش ورودی‌اش را می‌گیرد)
+func _unhandled_input(event: InputEvent) -> void:
+        if not visible:
+                return
+        if event.is_action_pressed("ui_cancel"):
+                close_panel()
+                get_viewport().set_input_as_handled()
 
 func _on_freq(f: float) -> void:
         read_label.text = "%.1f" % f

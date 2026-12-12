@@ -12,7 +12,11 @@ signal start_pressed
 signal continue_pressed
 signal night_pressed
 signal restart_pressed
-signal move_changed(dir: int)
+# v0.3.0 — سیستم کنترل جدید: جوی‌استیک مجازی آنالوگ + دکمهٔ شلیک + پله‌ها؛
+# سیگنال قدیمی move_changed (دکمه‌های چپ/راست) کامل حذف شد.
+signal move_vec_changed(v: float)
+signal fire_hold_changed(on: bool)
+signal stair_requested
 signal pause_pressed
 signal fullscreen_pressed
 signal save_exit_pressed
@@ -23,6 +27,7 @@ signal night_hint_ack
 signal backpack_pressed
 signal radio_pressed
 signal exit_requested
+# v0.3.5 §1 — سیگنال/دکمهٔ پناهگاه امن حذف شد (دستور حذف کامل خانهٔ امن)
 
 var font_black: FontFile = null
 var font_semi: FontFile = null
@@ -36,6 +41,10 @@ var wave_label: Label
 var coins_label: Label
 var hp_fill: ColorRect
 var hp_text: Label
+# v0.3.5 §2 — قرص سلامتی آرش از نوار بالا حذف شد؛ نمایش سلامتی = نوار کوچک بالای سر شخصیت
+var down_card: PanelContainer      # v0.3.2 بخش ۷ — بنر ازپاافتادگی + شمارش معکوس احیا
+var down_sub: Label
+var over_title: Label              # عنوان صفحهٔ باخت — دو نوع شکست جدا (بخش ۷)
 var ann_big: Label
 var ann_sub: Label
 var continue_btn: TextureButton        # v0.2.4 — دکمهٔ تصویری شیت (TexBtn)
@@ -44,9 +53,11 @@ var version_label: Label
 var toast_panel: PanelContainer
 var mute_btn: Button
 var mute_glyph: UiKit.Glyph
-var arrows_box: HBoxContainer
-var btn_left: Button
-var btn_right: Button
+var joystick: GameJoystick
+var btn_fire: Button
+var btn_stair: Button
+var _stair_avail := false
+# v0.3.5 §1 — btn_shelter/shelter_banner حذف شدند
 
 var menu_overlay: Control
 var pause_overlay: Control
@@ -64,6 +75,7 @@ var win_stat_lbls: Array = []
 var backpack_btn: UiKit.TexBtn        # v0.2.4 — آیکون کوله از شیت
 var shop_top_btn: UiKit.TexBtn          # v0.2.4 — دکمهٔ فروشگاه نوار بالا (سبد خرید)
 var pause_tex_btn: UiKit.TexBtn         # v0.2.4 — توقف/ادامه با آیکون شیت
+var fire_glyph: UiKit.Glyph             # v0.3.2 بخش ۴ — آیکون نشانه‌گیر دکمهٔ دایره‌ای شلیک
 var radio_btn: Button
 
 var _ann_card: PanelContainer
@@ -104,12 +116,24 @@ func detect_touch() -> bool:
                 return true
         return false  # X11/Windows/macOS دسکتاپ — کیبورد/ماوس
 
-## ارتقای خودکار به حالت لمس وقتی رویداد لمس واقعی رسید (لپ‌تاپ لمس‌دار)
+## ارتقای خودکار به حالت لمس وقتی رویداد لمس «واقعی» رسید (لپ‌تاپ لمس‌دار)
+## v0.3.4 §5 — رفع باگ دسکتاپ: رویداد لمسِ شبیه‌سازی‌شده از ماوس (emulate_touch_from_mouse)
+## دیگر حالت لمس را فعال نمی‌کند — فقط دستگاه لمس واقعی (device ≥ ۰) یا موبایل؛
+## قبلاً اولین کلیک ماوس روی دسکتاپ کل جریان را لمسی می‌کرد، کلیک = تأیید نصب
+## از کار می‌افتاد و جوی‌استیک/شلیک بی‌جا ظاهر می‌شدند.
 func _input(ev: InputEvent) -> void:
-        if ev is InputEventScreenTouch and ev.pressed and not touch_mode:
+        if ev is InputEventScreenTouch and ev.pressed and not touch_mode and int(ev.device) >= 0:
                 touch_mode = true
                 _apply_input_mode()
                 set_process_input(false)
+
+## v0.2.7 بخش ۱۰ — دکمهٔ برگشت موبایل در منوی توقف = ادامهٔ بازی
+## (این لایه ALWAYS است؛ حتی وقتی دنیا برای مودال متوقف است پاسخ می‌دهد؛
+## برای سایر پنجره‌ها خودِ پنجره برگشت را می‌گیرد — رادیو/کوله/دستفروش)
+func _unhandled_input(ev: InputEvent) -> void:
+        if ev.is_action_pressed("ui_cancel") and pause_overlay != null and pause_overlay.visible:
+                pause_pressed.emit()
+                get_viewport().set_input_as_handled()
 
 # ================= سازنده‌های مشترک =================
 func _label(txt: String, size: int, col: Color, f: FontFile = null) -> Label:
@@ -199,7 +223,10 @@ func _build() -> void:
         root.add_child(topbar)
         _topbar_nodes = [topbar]
 
-        # گروه راست (لبهٔ راست فیزیکی): [موج][جون][سکه] — سکه نزدیک‌ترین به گوشه
+        # گروه راست (لبهٔ راست فیزیکی): [موج][جون][سکه][فروشگاه] — v0.2.7 بند ۱۳:
+        # دکمهٔ فروشگاه در «گوشهٔ بالا-راست»، کنار سایر دکمه‌های رابط؛ قرص‌های
+        # اطلاعاتی (دکمه نیستند) به‌عنوان یک بلوک کنار هم می‌مانند. با لنگر
+        # TOP_RIGHT + رشد به چپ، در هر رزولوشنی دکمه در گوشه می‌ماند.
         # توجه: گروه LTR می‌ماند چون RTL در گودو جای خود گروه را هم قرینه می‌کند؛
         # ترتیب بچه‌ها دستی معادل RTL چیده شده و داخل قرص‌ها RTL است
         var right_group := HBoxContainer.new()
@@ -212,25 +239,8 @@ func _build() -> void:
         right_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
         topbar.add_child(right_group)
 
-        # ترتیب بچه‌ها در HBox از چپ: موج → جون → سکه (سکه کنار گوشهٔ راست — مثل مرجع)
+        # ترتیب بچه‌ها در HBox از چپ: موج → جون → سکه → فروشگاه (گوشهٔ راست — بند ۱۳)
         # داخل هر قرص RTL است تا آیکون سمت راست بنشیند
-
-        # دکمهٔ فروشگاه — v0.2.6 بند ۸: به سمت راست صفحه منتقل شد (اولِ گروه راست،
-        # کنار قرص‌های اطلاعاتی؛ همان ۴۶×۴۶ و هم‌ترازی بقیهٔ دکمه‌ها)
-        shop_top_btn = UiKit.icon_tex_button("icon_cart.png", 46, "ShopTopBtn")
-        shop_top_btn.tooltip_text = "فروشگاه و ساخت‌وساز (B)"
-        shop_top_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-        shop_top_btn.pressed.connect(func() -> void:
-                if world != null and world.shop != null:
-                        world.audio.click()
-                        world.shop.toggle_from_key())
-        right_group.add_child(shop_top_btn)
-
-        # فاصلهٔ کافی بین دکمهٔ فروشگاه و قرص‌های اطلاعاتی — اطلاعاتی‌ها دکمه نیستند
-        var info_gap := Control.new()
-        info_gap.custom_minimum_size = Vector2(6, 0)
-        info_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        right_group.add_child(info_gap)
 
         # مرحله (#waveText)
         var wave_pill := UiKit.hud_pill()
@@ -244,6 +254,9 @@ func _build() -> void:
         wave_box.add_child(wave_label)
         wave_pill.add_child(wave_box)
         right_group.add_child(wave_pill)
+
+        # v0.3.5 §2 — قرص سلامتی آرش از نوار بالا حذف شد (دستور: نوار باید بالای سر
+ # شخصیت باشد — در PlayerArash._draw رسم می‌شود و با آرش/دوربین حرکت می‌کند)
 
         # جون برج (#healthBar داخل hud-item) — RTL: قلب راست، نوار وسط، متن چپ
         var hp_pill := UiKit.hud_pill()
@@ -292,6 +305,23 @@ func _build() -> void:
         coin_pill.add_child(coin_box)
         right_group.add_child(coin_pill)
 
+        # فاصلهٔ یکنواخت بین بلوک اطلاعاتی و دکمهٔ فروشگاه (بند ۸/۱۳)
+        var info_gap := Control.new()
+        info_gap.custom_minimum_size = Vector2(8, 0)
+        info_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        right_group.add_child(info_gap)
+
+        # دکمهٔ فروشگاه — v0.2.7 بند ۱۳: «گوشهٔ بالا-راست» (آخرین عضو گروه راست،
+        # نزدیک‌ترین به لبهٔ فیزیکی)؛ v0.3.2 بخش ۲: ۵۲×۵۲ — محدودهٔ لمس مناسب انگشت
+        shop_top_btn = UiKit.icon_tex_button("icon_cart.png", 52, "ShopTopBtn")
+        shop_top_btn.tooltip_text = "فروشگاه و ساخت‌وساز (B)"
+        shop_top_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        shop_top_btn.pressed.connect(func() -> void:
+                if world != null and world.shop != null:
+                        world.audio.click()
+                        world.shop.toggle_from_key())
+        right_group.add_child(shop_top_btn)
+
         # گروه چپ (لبهٔ چپ فیزیکی، LTR تا لنگر قرینه نشود) — v0.2.6 بند ۸:
         # [کوله‌پشتی] [صدا] [توقف] — همه ۴۶×۴۶، فاصلهٔ ۸ یکسان؛ دکمهٔ فروشگاه به سمت راست منتقل شد
         var left_group := HBoxContainer.new()
@@ -304,15 +334,15 @@ func _build() -> void:
         left_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
         topbar.add_child(left_group)
 
-        # دکمهٔ آیکونی کوله‌پشتی — آیکون شیت
-        backpack_btn = UiKit.icon_tex_button("icon_backpack.png", 46, "BackpackBtn")
+        # دکمهٔ آیکونی کوله‌پشتی — آیکون شیت (v0.3.2 بخش ۲: ۵۲×۵۲ لمس‌پذیر)
+        backpack_btn = UiKit.icon_tex_button("icon_backpack.png", 52, "BackpackBtn")
         backpack_btn.tooltip_text = "کوله‌پشتی"
         backpack_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         backpack_btn.pressed.connect(func() -> void: backpack_pressed.emit())
         left_group.add_child(backpack_btn)
 
-        # صدا — گلیف برداری داخل قاب هم‌سبکِ آیکون‌های شیت (هم‌اندازه و هم‌تراز بقیه)
-        mute_btn = UiKit.icon_button(46, 12, false)
+        # صدا — گلیف برداری داخل قاب هم‌سبکِ آیکون‌های شیت (۵۲×۵۲ لمس‌پذیر)
+        mute_btn = UiKit.icon_button(52, 12, false)
         mute_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         var msb := UiKit.icon_frame_style()
         mute_btn.add_theme_stylebox_override("normal", msb)
@@ -325,8 +355,8 @@ func _build() -> void:
         mute_btn.pressed.connect(_toggle_mute)
         left_group.add_child(mute_btn)
 
-        # توقف — آیکون شیت؛ هنگام توقف به آیکون «شروع» تبدیل می‌شود
-        pause_tex_btn = UiKit.icon_tex_button("icon_pause.png", 46, "PauseTopBtn")
+        # توقف — آیکون شیت؛ هنگام توقف به آیکون «شروع» تبدیل می‌شود (۵۲×۵۲ لمس‌پذیر)
+        pause_tex_btn = UiKit.icon_tex_button("icon_pause.png", 52, "PauseTopBtn")
         pause_tex_btn.tooltip_text = "توقف بازی (P)"
         pause_tex_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         pause_tex_btn.pressed.connect(func() -> void: pause_pressed.emit())
@@ -373,7 +403,12 @@ func _build() -> void:
         ann_card.add_theme_stylebox_override("panel", asb)
         ann_card.set_anchors_preset(Control.PRESET_CENTER_TOP)
         ann_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
-        ann_card.offset_top = 316
+        # v0.3.1 بخش ۱۷.۶ — کادر پیام از «مرکز ساختمان» (که درِ برج و شخصیت‌ها را
+        # می‌پوشاند) به زیر نوار وضعیتِ بالای صفحه منتقل شد: فقط آسمان را می‌گیرد،
+        # با رزولوشن‌های مختلف جابه‌جا نمی‌شود (لنگر مرکز-بالا) و هرگز روی جوی‌استیک/
+        # دکمهٔ شلیک/زیرنویس نمی‌نشیند. هر پیام قبلی قبل از نمایش بعدی پاک می‌شود
+        # (announce تکی است — چند کادر هم‌زمان ساختنی نیست).
+        ann_card.offset_top = 46
         ann_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
         var av := VBoxContainer.new()
         av.add_theme_constant_override("separation", 2)
@@ -389,6 +424,42 @@ func _build() -> void:
         av.add_child(ann_sub)
         root.add_child(ann_card)
         _ann_card = ann_card
+
+        # ---------- v0.3.2 بخش ۷ — بنر ازپاافتادگی آرش + شمارش معکوس احیا ----------
+        # زیر کادر پیام، مرکز-بالا؛ روی شخصیت/در برج/جوی‌استیک نمی‌نشیند؛
+        # با پایان احیا یا شکست پنهان می‌شود
+        down_card = PanelContainer.new()
+        down_card.name = "PlayerDownCard"
+        var dsb := StyleBoxFlat.new()
+        dsb.bg_color = Color(0.24, 0.05, 0.05, 0.93)
+        dsb.set_corner_radius_all(14)
+        dsb.border_color = Color(0.95, 0.42, 0.36, 0.85)
+        dsb.set_border_width_all(2)
+        dsb.content_margin_left = 18
+        dsb.content_margin_right = 18
+        dsb.content_margin_top = 9
+        dsb.content_margin_bottom = 9
+        dsb.shadow_color = Color(0, 0, 0, 0.5)
+        dsb.shadow_size = 10
+        down_card.add_theme_stylebox_override("panel", dsb)
+        down_card.set_anchors_preset(Control.PRESET_CENTER_TOP)
+        down_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+        down_card.offset_top = 112
+        down_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        down_card.visible = false
+        var dv := VBoxContainer.new()
+        dv.add_theme_constant_override("separation", 2)
+        dv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        var down_big := _rtl(_label("آرش از پا افتاد!", 17, Color("#ffb3ab"), font_black))
+        down_big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        down_big.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        dv.add_child(down_big)
+        down_sub = _rtl(_label("", 12, Color("#ffe3de"), font_semi))
+        down_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        down_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        dv.add_child(down_sub)
+        down_card.add_child(dv)
+        root.add_child(down_card)
 
         # ---------- توست «ذخیره شد» (#saveToast — پایین‌راست) ----------
         toast_panel = PanelContainer.new()
@@ -414,28 +485,76 @@ func _build() -> void:
         toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
         root.add_child(toast_panel)
 
-        # ---------- فلش‌های حرکت — فقط دستگاه لمسی؛ گوشهٔ پایین-چپ، بالای ناحیهٔ زیرنویس ----------
-        arrows_box = HBoxContainer.new()
-        arrows_box.name = "Arrows"
-        arrows_box.add_theme_constant_override("separation", 8)
-        arrows_box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-        arrows_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-        arrows_box.grow_horizontal = Control.GROW_DIRECTION_END
-        arrows_box.offset_left = 12
-        arrows_box.offset_bottom = -78
-        arrows_box.visible = false
-        root.add_child(arrows_box)
-        btn_left = UiKit.sec_button("‹", 24, 14)
-        btn_right = UiKit.sec_button("›", 24, 14)
-        for pair in [[btn_left, -1], [btn_right, 1]]:
-                var b: Button = pair[0]
-                var dir: int = pair[1]
-                b.custom_minimum_size = Vector2(56, 46)
-                b.modulate.a = 0.85
-                b.button_down.connect(func() -> void: move_changed.emit(dir))
-                b.button_up.connect(func() -> void: move_changed.emit(0))
-        arrows_box.add_child(btn_left)
-        arrows_box.add_child(btn_right)
+        # ---------- v0.3.0 — کنترل‌های لمسی جدید (بازسازی کنترل حرکت) ----------
+        # جوی‌استیک مجازی پایین-چپ (آنالوگ، چندلمسی) — جایگزین کامل دکمه‌های چپ/راست
+        # v0.3.4 §6 — حاشیهٔ مناسب از لبهٔ صفحه + فاصله از ناحیهٔ زیرنویس
+        joystick = GameJoystick.new()
+        root.add_child(joystick)
+        joystick.visible = false
+        joystick.move_vec_changed.connect(func(v: float) -> void: move_vec_changed.emit(v))
+        joystick.offset_left = 14.0
+        joystick.offset_bottom = -84.0
+
+        # ---------- v0.3.2 بخش ۴ — دکمهٔ شلیک دایره‌ای شوتر (پایین-راست) ----------
+        # دایرهٔ کامل ۱۰۸×۱۰۸ با آیکون نشانه‌گیر؛ محدودهٔ لمس بزرگ برای شست؛
+        # بازخورد تصویری فشار: پس‌زمینه روشن + آیکون سفید؛ نگه‌داشتن = شلیک پیوسته
+        # (سلاح خودکار) / تک‌شلیک (نیمه‌خودکار — منطق در world.gd)
+        btn_fire = Button.new()
+        btn_fire.name = "BtnFire"
+        btn_fire.text = ""
+        btn_fire.focus_mode = Control.FOCUS_NONE
+        btn_fire.custom_minimum_size = Vector2(108, 108)
+        btn_fire.modulate.a = 0.94
+        var fsb := StyleBoxFlat.new()
+        fsb.bg_color = Color(0.086, 0.129, 0.243, 0.94)
+        fsb.set_corner_radius_all(54)                      # دایرهٔ کامل
+        fsb.border_color = Color(1.0, 0.784, 0.353, 0.9)
+        fsb.set_border_width_all(3)
+        fsb.shadow_color = Color(0, 0, 0, 0.45)
+        fsb.shadow_size = 8
+        btn_fire.add_theme_stylebox_override("normal", fsb)
+        var fh := fsb.duplicate()
+        fh.bg_color = Color(0.13, 0.19, 0.36, 0.96)
+        fh.border_color = Color("#ffd873")
+        btn_fire.add_theme_stylebox_override("hover", fh)
+        var fp := fsb.duplicate()
+        fp.bg_color = Color(0.17, 0.24, 0.45, 0.98)
+        fp.border_color = Color("#fff2c8")
+        fp.set_border_width_all(4)
+        btn_fire.add_theme_stylebox_override("pressed", fp)
+        btn_fire.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+        fire_glyph = _glyph("crosshair", 48, UiKit.GOLD, 1.15)
+        fire_glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        btn_fire.add_child(UiKit.centered(fire_glyph))
+        btn_fire.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+        btn_fire.grow_vertical = Control.GROW_DIRECTION_BEGIN
+        btn_fire.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+        btn_fire.offset_right = -16.0
+        btn_fire.offset_bottom = -78.0
+        btn_fire.visible = false
+        btn_fire.button_down.connect(func() -> void:
+                fire_glyph.col = Color("#ffffff")
+                fire_glyph.queue_redraw()
+                fire_hold_changed.emit(true))
+        btn_fire.button_up.connect(func() -> void:
+                fire_glyph.col = UiKit.GOLD
+                fire_glyph.queue_redraw()
+                fire_hold_changed.emit(false))
+        root.add_child(btn_fire)
+
+        # دکمهٔ پله‌ها — فقط وقتی آرش در زون درِ پله‌ها/دریچهٔ بام است (توسط World)
+        btn_stair = UiKit.sec_button(TFTD.STAIR_MSG_UP, 15, 14)
+        btn_stair.name = "BtnStair"
+        btn_stair.custom_minimum_size = Vector2(190, 46)
+        btn_stair.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+        btn_stair.grow_vertical = Control.GROW_DIRECTION_BEGIN
+        btn_stair.grow_horizontal = Control.GROW_DIRECTION_BOTH
+        btn_stair.offset_bottom = -96.0
+        btn_stair.visible = false
+        btn_stair.pressed.connect(func() -> void: stair_requested.emit())
+        root.add_child(btn_stair)
+
+        # v0.3.5 §1 — دکمه/بنر پناهگاه حذف شد (حذف کامل خانهٔ امن)
 
         _build_menu(_over_root)
         _build_pause(_over_root)
@@ -550,7 +669,7 @@ func _build_menu(root: Control) -> void:
         # v0.2.6 بند ۳ — پیل «سازنده» از منوی اصلی حذف شد (دربارهٔ بازی فقط با دکمهٔ خودش)
 
         # پایین-راست: چیپ نسخه (#ver42 مرجع) — فقط در منو
-        var ver := _label("v0.2.6 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
+        var ver := _label("v0.3.5 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
         ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
         ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
         ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -664,6 +783,17 @@ func _build_settings(root: Control) -> void:
         row_shake.get_meta("slot").add_child(sw_shake)
         grid.add_child(row_shake)
 
+        # v0.3.7 §1 — «نمایش دکمه‌های کنترل (جوی‌استیک و شلیک)» — تنظیم ذخیره‌شدنی:
+        # دکمهٔ دایره‌ای شلیک + جوی‌استیک حرکت هرگز از صفحه حذف نمی‌شوند؛ روی دسکتاپ
+        # هم با این کلید قابل فعال‌سازی است (پیش‌فرض روشن — درخواست بازیکن محترم است)
+        var row_ctrl := _settings_row("crosshair", "نمایش دکمه‌های کنترل (جوی‌استیک و شلیک)")
+        var sw_ctrl := _make_toggle(GameConfig.touch_controls_on)
+        sw_ctrl.toggled.connect(func(on: bool) -> void:
+                GameConfig.touch_controls_on = on
+                GameConfig.save_cfg())
+        row_ctrl.get_meta("slot").add_child(sw_ctrl)
+        grid.add_child(row_ctrl)
+
         var row_vol := _settings_row("volume", "بلندی صدا")
         var slider := _make_volume(GameConfig.volume)
         slider.changed.connect(func(val: float) -> void:
@@ -728,6 +858,10 @@ class ToggleSwitch extends Control:
         var on := true
         var _knob_x := 0.0          # موقعیت فعلی دسته (انیمیشن‌شده)
         var _tw: Tween
+        # v0.3.6 §8 — ضد دوبار‌تغییر: روی دستگاه لمسی گودو بعد از InputEventScreenTouch
+        # یک InputEventMouseButton شبیه‌سازی‌شدهٔ «در همان فریم» هم می‌فرستد؛ با هر دو
+        # رویداد، کلید دو بار toggle می‌شد و «با اولین لمس کار نمی‌کرد» (گزارش کاربر)
+        var _last_touch_frame := -1
         const W := 56.0
         const H := 30.0
         const PAD := 5.0
@@ -742,18 +876,31 @@ class ToggleSwitch extends Control:
                 # RTL: روشن = دسته نزدیک لبهٔ چپ (مثل کلیدهای فارسی)
                 return PAD + (H - PAD * 2.0) / 2.0 if on else W - PAD - (H - PAD * 2.0) / 2.0
 
+        func _flip() -> void:
+                on = not on
+                _animate()
+                toggled.emit(on)
+
         func _gui_input(ev: InputEvent) -> void:
-                if (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT) \
-                                or (ev is InputEventScreenTouch and ev.pressed):
-                        on = not on
-                        _animate()
-                        toggled.emit(on)
+                if ev is InputEventScreenTouch:
+                        if ev.pressed:
+                                _last_touch_frame = Engine.get_process_frames()
+                                _flip()
+                        accept_event()
+                elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+                        # رویداد موسِ شبیه‌سازی‌شدهٔ همان لمس — نادیده (یک بار پردازش شد)
+                        if _last_touch_frame == Engine.get_process_frames():
+                                return
+                        _flip()
                         accept_event()
 
         func _animate() -> void:
                 if _tw != null and _tw.is_valid():
                         _tw.kill()
-                _tw = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+                # v0.3.6 §8 — انیمیشن حتی حین مکث مودال جریان دارد (تنظیمات داخل
+                # منوی توقف باز می‌شود؛ تویینِ پیش‌فرضِ متوقف‌شدنی دسته را می‌خواباند)
+                _tw = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT) \
+                        .set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
                 _tw.tween_property(self, "_knob_x", _target_x(), 0.14)
 
         func _draw() -> void:
@@ -794,27 +941,36 @@ class ToggleSwitch extends Control:
                         Color("#b98a1e") if on else Color("#485a7d"), 1.2, true)
 
 ## بلندی صدا — بازطراحی هم‌سبک با کلیدهای جدید v0.2.6 (ارتفاع یکسان، جهت LTR مثل HTML)
+## v0.3.6 §8 — لمس واقعی: کشیدن انگشت = InputEventScreenDrag (قبلاً نادیده گرفته
+## می‌شد و اسلایدر «گیر می‌کرد»)؛ رویداد موسِ شبیه‌سازی‌شدهٔ همان لمس هم نادیده است
 class VolSlider extends Control:
         signal changed(v: float)
         var value := 50.0
         var _drag := false
+        var _last_touch_frame := -1
         func _init(v := 50.0) -> void:
                 value = v
                 custom_minimum_size = Vector2(150, 30)
                 size = custom_minimum_size
         func _gui_input(ev: InputEvent) -> void:
-                if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+                if ev is InputEventScreenTouch:
+                        _last_touch_frame = Engine.get_process_frames()
+                        _drag = ev.pressed
+                        if ev.pressed:
+                                _set_from_x(ev.position.x)
+                        accept_event()
+                elif ev is InputEventScreenDrag:
+                        _set_from_x(ev.position.x)
+                        accept_event()
+                elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+                        if ev.pressed and _last_touch_frame == Engine.get_process_frames():
+                                return          # موسِ شبیه‌سازی‌شدهٔ همان لمس — نادیده
                         _drag = ev.pressed
                         if ev.pressed:
                                 _set_from_x(ev.position.x)
                                 accept_event()
                 elif ev is InputEventMouseMotion and _drag:
                         _set_from_x(ev.position.x)
-                        accept_event()
-                elif ev is InputEventScreenTouch:
-                        _drag = ev.pressed
-                        if ev.pressed:
-                                _set_from_x(ev.position.x)
                         accept_event()
         func _set_from_x(x: float) -> void:
                 value = clampf(x / maxf(1.0, size.x) * 100.0, 0, 100)
@@ -964,6 +1120,8 @@ func _build_confirm(root: Control) -> void:
         acts.add_child(confirm_no)
         confirm_yes = UiKit.gold_button("بله، انجامش بده", 15, 14, 54)
         confirm_yes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        # v0.3.4 §7 — رفع باگ: دکمهٔ «بله» هیچ‌جا وصل نبود و اورلی باز می‌ماند
+        confirm_yes.pressed.connect(_on_confirm_yes)
         acts.add_child(confirm_yes)
 
         root.add_child(confirm_overlay)
@@ -984,6 +1142,14 @@ func ask_confirm(title: String, msg: String, danger: bool, on_yes: Callable) -> 
                 yes_sb.border_color = Color(0, 0, 0, 0)
         confirm_yes.add_theme_stylebox_override("normal", yes_sb)
         confirm_overlay.visible = true
+
+## v0.3.4 §7 — اجرای callback «بله» + بستن اورلی (قبلاً دکمه وصل نبود و اورلی گیر می‌کرد)
+func _on_confirm_yes() -> void:
+        confirm_overlay.visible = false
+        if _confirm_yes.is_valid():
+                var cb := _confirm_yes
+                _confirm_yes = Callable()
+                cb.call()
 
 # ================= پیام آموزشی شب — فقط یک‌بار =================
 func _build_night_hint(root: Control) -> void:
@@ -1047,6 +1213,7 @@ func _build_gameover(root: Control) -> void:
         tr.add_theme_constant_override("separation", 10)
         tr.add_child(_glyph("skull", 34, Color("#ff8d7a")))
         var h1 := _rtl(_label("باختی!", 29, UiKit.GOLD, font_black))
+        over_title = h1                      # v0.3.2 بخش ۷ — عنوان بین دو نوع شکست عوض می‌شود
         tr.add_child(h1)
         v.add_child(tr)
 
@@ -1190,8 +1357,35 @@ func update_hud(ratio: float, hp: int, max_hp: int, coins: int, wave_txt: String
         coins_label.text = Gfx.fa_num(coins)
         wave_label.text = wave_txt
 
+## v0.3.5 §2 — قرص سلامتی آرش حذف شد؛ این تابع دیگر رابطی به‌روز نمی‌کند
+## (سلامتی روی نوار بالای سر شخصیت در PlayerArash._draw نمایش داده می‌شود)
+func update_player_hp(_hp: float, _mx: float) -> void:
+        pass
+
+## v0.3.2 بخش ۷ — بنر ازپاافتادگی: نمایش/پنهان‌سازی
+func show_player_down(on: bool, total: float) -> void:
+        if down_card == null:
+                return
+        down_card.visible = on
+        if on:
+                update_player_down(total)
+
+## v0.3.2 بخش ۷ — شمارش معکوس زندهٔ احیا (هر فریم از World)
+func update_player_down(left: float) -> void:
+        if down_sub == null or not down_card.visible:
+                return
+        var ms := maxi(0, int(round(left * 10.0)))
+        down_sub.text = "احیا با آیتم درمان از کوله • %s٫%s ثانیه" % [
+                Gfx.fa_num(ms / 10), Gfx.fa_num(ms % 10)]
+
 func coin_target() -> Vector2:
         return coins_label.get_global_rect().get_center()
+
+## v0.3.0 — پرامپت پله‌ها (توسط World در هر فریم به‌روز می‌شود)
+func set_stair_prompt(on: bool, label: String) -> void:
+        _stair_avail = on
+        if label != "":
+                btn_stair.text = label
 
 func announce(big: String, sub: String) -> void:
         ann_big.text = big
@@ -1234,7 +1428,9 @@ func set_menu_mode(v: bool) -> void:
         for n in _topbar_nodes:
                 n.visible = not v
         if v:
-                arrows_box.visible = false
+                joystick.visible = false
+                btn_fire.visible = false
+                btn_stair.visible = false
 
 func show_pause(v: bool) -> void:
         pause_overlay.visible = v
@@ -1244,7 +1440,18 @@ func show_pause(v: bool) -> void:
 
 func show_gameover(kills: int, max_combo: int, wave: int) -> void:
         over_overlay.visible = true
+        # v0.3.2 بخش ۷ — عنوان استاندارد = تخریب ساختمان
+        if over_title != null:
+                over_title.text = "باختی!"
         over_subtitle.text = "تا مرحلهٔ %s دوام آوردی" % Gfx.fa_num(wave)
+        over_stats.text = "کشتار: %s   •   بهترین کمبو: ×%s" % [Gfx.fa_num(kills), Gfx.fa_num(max_combo)]
+
+## v0.3.2 بخش ۷ — شکست جداگانهٔ «از دست رفتن آرش» (بدون تخریب ساختمان)
+func show_gameover_arash(kills: int, max_combo: int, wave: int) -> void:
+        over_overlay.visible = true
+        if over_title != null:
+                over_title.text = "آرش از پا افتاد!"
+        over_subtitle.text = "کسی از دفاع برج نماند — تا مرحلهٔ %s" % Gfx.fa_num(wave)
         over_stats.text = "کشتار: %s   •   بهترین کمبو: ×%s" % [Gfx.fa_num(kills), Gfx.fa_num(max_combo)]
 
 func show_victory(kills: int, earned: int, max_combo: int, tur_kills: int, hp_left: int) -> void:
@@ -1263,6 +1470,9 @@ func hide_overlays() -> void:
         confirm_overlay.visible = false
         night_hint_overlay.visible = false
         set_menu_mode(false)
+        # v0.3.4 §7 — همگام‌سازی کامل وضعیت توقف: آیکون نوار بالا هم به pause برمی‌گردد
+        if pause_tex_btn != null:
+                pause_tex_btn.texture_normal = UiKit.btn_tex("icon_pause.png")
 
 # ================= صدا =================
 func _toggle_mute() -> void:
@@ -1274,9 +1484,12 @@ func _toggle_mute() -> void:
 
 # ================= تفکیک PC/لمسی =================
 func _apply_input_mode() -> void:
-        arrows_box.visible = false          # فقط در _process همگام می‌شود
+        joystick.visible = false            # فقط در _process همگام می‌شود
+        btn_fire.visible = false
+        btn_stair.visible = false
 
-## همگام‌سازی هر فریم: فلش‌ها فقط روی لمس، در گیم‌پلی، بدون رابط باز؛ رادیو فقط روز موج≥۴
+## همگام‌سازی هر فریم: فلش‌ها فقط روی لمس، در گیم‌پلی، بدون رابط باز
+## v0.3.4 §10 — رادیو: روزِ موج≥۴، یا شبِ موج≥۴ وقتی تصمیم شب ۳ «بررسی همان امشب» بوده
 func _process(_delta: float) -> void:
         if menu_overlay.visible:
                 return
@@ -1290,10 +1503,20 @@ func _process(_delta: float) -> void:
                 ui_blocked = true
         if world != null and world.radio != null and world.radio.panel_open():
                 ui_blocked = true
-        arrows_box.visible = touch_mode and gameplay and not ui_blocked
-        # رادیو: روز، موج ≥۴، حل‌نشده (avail مرجع)
-        var radio_avail: bool = gameplay and world.mode == "day" \
-                and (world.wave >= 4 or int(world.economy.saved_wave) >= 4) \
+        # v0.3.0 — کنترل‌های لمسی: جوی‌استیک/شلیک در گیم‌پلی بدون رابط باز؛
+        # دکمهٔ پله‌ها مستقل از touch_mode است (دسکتاپ هم دارد — با کلید F)
+        # v0.3.7 §1 — «نمایش دکمه‌های کنترل»: علاوه بر دستگاه لمسی، با تنظیم
+        # ذخیره‌شدنی GameConfig.touch_controls_on روی هر پلتفرمی فعال می‌ماند تا
+        # جوی‌استیک و دکمهٔ شلیک از صفحه حذف نشوند (گزارش کاربر)
+        var touch_ui := (touch_mode or GameConfig.touch_controls_on) and gameplay and not ui_blocked
+        joystick.visible = touch_ui
+        btn_fire.visible = touch_ui
+        btn_stair.visible = _stair_avail and gameplay and not ui_blocked
+        # رادیو: روز، موج ≥۴، حل‌نشده + حالت «بررسی همان امشب» شب‌هنگام (avail مرجع)
+        var radio_ok: bool = world.wave >= 4 or int(world.economy.saved_wave) >= 4
+        var radio_mode: bool = world.mode == "day" or \
+                (world.mode == "playing" and str(world.economy.d1_choice) == "probe")
+        var radio_avail: bool = gameplay and radio_mode and radio_ok \
                 and not bool(world.economy.radio_done)
         radio_btn.visible = radio_avail and not ui_blocked
 

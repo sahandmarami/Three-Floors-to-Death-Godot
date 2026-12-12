@@ -2,7 +2,16 @@ class_name AudioSys
 extends Node
 ## موتور صوتی فاز ۰٫۲٫۲ — بازسازی وفادار Snd + SFX + MUSIC + VOICE نسخهٔ HTML (v43).
 ## همهٔ جلوه‌ها و قطعه‌ها «رویه‌ای» همان‌طور که مرجع در مرورگر می‌سازد؛ اینجا در حافظه
-## رندر می‌شوند (AudioStreamWAV) — هیچ فایل صوتی جدیدی تولید/ذخیره نمی‌شود.
+## رندر می‌شوند (AudioStreamWAV). v0.3.0 — بند ۱۷ دستور فصل ۱: صداهای واقعیِ قابل
+## تفکیک از دو ویدیوی ضبط‌شدهٔ اجرای بازی استخراج شده بودند؛ v0.3.3 — به فرمان کاربر
+## («از یه جا چند تا صدای جذاب شلیک متفاوت بگرد و برای هر تفنگ صداگذاری کن»)
+## صدای شلیک «هر تفنگ» جدا و واقعی شد: کتابخانهٔ CC0 «The Free Firearm Sound Library»
+## (Prepared SFX Library — Ben Jaszczak و همکاران؛ CC0 بدون نیاز به ارجاع) — برش و
+## نرمال‌سازی با اسکریپت پروژه؛ فایل‌های قبلیِ حاصل از ویدیوی اجرا حذف شدند تا هیچ
+## صدای شلیکِ مشتق از ضبط ویدیو باقی نماند. هر کلید در GUN_SFX نبود/باز نشد →
+## رندر برنامه‌ایِ همان جلوه خودکار جایگزین می‌شود (بدون سکوت).
+## صداهای غیرقابل تفکیک از موسیقی پس‌زمینه (برخورد/مرگ/سکه/...) رندر برنامه‌ای قبلی‌اند
+## و در گزارش نسخه مستند شده‌اند؛ هیچ موسیقی/افکت تازه‌ای بدون اجازهٔ کاربر ساخته نشده.
 ## گفتار: کلیپ‌های اصلی MP3 پروژه (VOICES23 مرجع) + بلیپ جایگزین شخصیت‌محور.
 ## مسیر همهٔ خروجی‌ها به باس‌های SFX/Music/Voice → دکمهٔ قطع صدا (Master) همه را قطع می‌کند.
 
@@ -248,10 +257,72 @@ static func _mix(layers: Array) -> PackedFloat32Array:
         return out
 
 # ============================================================ SFX کتابخانه
-## رندر/کش هر جلوه — هر نام یک AudioStreamWAV
-func _sfx(name: String) -> AudioStreamWAV:
+# v0.3.3 — صدای شلیک واقعی و «متفاوت» برای هر تفنگ (CC0 — Prepared SFX Library):
+# هر تفنگ سلاح/کالیبر خودش را دارد؛ کلید = نام جلوه، مقدار = مسیر OGG داخل پروژه.
+# غیبت فایل یا خطای بازکردن → رندر برنامه‌ای همان جلوه (بدون سکوت).
+## v0.3.4 — هر جلوه «فهرست فایل» است: واریانت دوم هم‌سلاح (فاصلهٔ متوسط از همان
+## کتابخانهٔ CC0) + پخش تصادفی بین واریانت‌ها + لغزش pitch در play() = «تنوع کنترل‌شده»
+## بدون تکرار آزاردهنده. نبود همهٔ واریانت‌ها → اولین موجود؛ نبود همه → رندر برنامه‌ای.
+const GUN_SFX := {
+        # v0.3.6 §6 — صدای کلت: دو برشِ تک‌گلولهٔ «خشک» از همان کتابخانهٔ CC0
+        # (Free Firearm Sound Library — Prepared SFX؛ A_42P=1911 .45 / X_31P=PPQ 9mm)
+        # جای برش‌های قبلیِ پر از اکو و مصنوعی؛ برش/فید/نرمال‌سازی با اسکریپت پروژه.
+        "shootP": ["res://assets/audio/guns/gun_pistol.ogg", "res://assets/audio/guns/gun_pistol_b.ogg"],
+        "shootS": ["res://assets/audio/guns/gun_shotgun.ogg", "res://assets/audio/guns/gun_shotgun_b.ogg"],    # شاتگان آرش — Winchester Model 12 پمپی
+        "shootM": ["res://assets/audio/guns/gun_mg.ogg", "res://assets/audio/guns/gun_mg_b.ogg"],              # مسلسل آرش — AK-47 (تک‌گلوله × rate خودکار)
+        "shootA": ["res://assets/audio/guns/gun_arshan.ogg", "res://assets/audio/guns/gun_arshan_b.ogg"],      # اهرمی آرشان — S&W 642 .38 (سبک‌تر از کلت آرش)
+        "turShot": ["res://assets/audio/guns/gun_gatling.ogg", "res://assets/audio/guns/gun_gatling_b.ogg"],    # برجک مسلسل — PPSh-41 (رگبار مکانیکی)
+        "sniperShot": ["res://assets/audio/guns/gun_sniper.ogg", "res://assets/audio/guns/gun_sniper_b.ogg"],  # برجک تک‌تیرانداز — Mosin Nagant + اکو
+}
+## v0.3.4 — صداهای واقعی تجهیزات (Kenney «Sci-Fi Sounds» — CC0): یخ‌زن/تسلا/موشک/شعله + مین/تیغ
+const FX_SFX := {
+        "frostShot": ["res://assets/audio/fx/fx_frost_shot.ogg", "res://assets/audio/fx/fx_frost_shot_b.ogg"],   # برجک یخ‌زن — شات انرژی الکترونیکی
+        "zap": ["res://assets/audio/fx/fx_tesla_zap.ogg", "res://assets/audio/fx/fx_tesla_zap_b.ogg"],           # برجک تسلا — آذرخش
+        "missileShot": ["res://assets/audio/fx/fx_missile_shot.ogg"],                                            # برجک موشک — پرتاب
+        "missileBoom": ["res://assets/audio/fx/fx_missile_boom.ogg"],                                            # انفجار موشک
+        "flameShot": ["res://assets/audio/fx/fx_flame_shot.ogg"],                                                # برجک شعله‌افکن
+        "mineBoom": ["res://assets/audio/fx/fx_mine_boom.ogg"],                                                  # مین — انفجار بم
+        "bladeHit": ["res://assets/audio/fx/fx_blade_hit.ogg"],                                                  # تیغ خاردار — اصابت فلزی
+}
+# گین پخش هر جلوه — قانون: صدای آرشان همیشه ضعیف‌تر از آرش (دستور دائمی کاربر)
+# v0.3.4 — متعادل‌سازی: برجک‌های پس‌زمینه‌ای ≤ ۰٫۸؛ انفجار بم مین کمی بلندتر برای بازخورد
+const GUN_GAIN := {
+        "shootP": 1.0, "shootS": 1.0, "shootM": 0.9,
+        "shootA": 0.7,            # آرشان — همیشه کم‌صداتر از آرش
+        "turShot": 0.75,          # برجک پس‌زمینه‌ای — نباید از سلاح بازیکن بلندتر باشد
+        "sniperShot": 0.95,
+        "frostShot": 0.8, "zap": 0.75, "missileShot": 0.85,
+        "missileBoom": 0.9, "flameShot": 0.6,
+        "mineBoom": 1.0, "bladeHit": 0.7,
+}
+var _file_sfx_cache := {}            # مسیر فایل → AudioStream (کش مشترک)
+
+## رندر/کش هر جلوه — اولویت: فایل واقعی (GUN_SFX/FX_SFX — واریانت تصادفی)؛ نبود → رندر برنامه‌ای (AudioStreamWAV)
+func _sfx(name: String) -> AudioStream:
         if _sfx_cache.has(name):
                 return _sfx_cache[name]
+        var table: Array = []
+        if GUN_SFX.has(name):
+                table = GUN_SFX[name]
+        elif FX_SFX.has(name):
+                table = FX_SFX[name]
+        if not table.is_empty():
+                # واریانت‌های موجود — انتخاب تصادفی (تنوع کنترل‌شده)
+                var avail: Array = []
+                for xp0 in table:
+                        if ResourceLoader.exists(xp0) or FileAccess.file_exists(xp0):
+                                avail.append(xp0)
+                if not avail.is_empty():
+                        var xp: String = avail[randi() % avail.size()]
+                        if _file_sfx_cache.has(xp):
+                                _sfx_cache[name] = _file_sfx_cache[xp]
+                                return _sfx_cache[name]
+                        var xs: AudioStream = load(xp)
+                        if xs != null:
+                                _file_sfx_cache[xp] = xs
+                                _sfx_cache[name] = xs
+                                return xs
+                        push_warning("[AudioSys] فایل شلیک باز نشد — رندر برنامه‌ای: " + xp)
         var layers: Array = []
         match name:
                 "click":
@@ -390,10 +461,11 @@ func _sfx(name: String) -> AudioStreamWAV:
         _sfx_cache[name] = w
         return w
 
-## پخش یک جلوه از استخر (۶ صدا هم‌زمان کافی است)
+## پخش یک جلوه از استخر (۱۰ صدا هم‌زمان) — گین تفنگ‌محور × ولوم صدازننده
 func play(name: String, vol := 1.0) -> void:
         if _pool.is_empty():
                 return
+        vol *= float(GUN_GAIN.get(name, 1.0))
         for p in _pool:
                 if not p.playing:
                         p.stream = _sfx(name)
@@ -420,6 +492,7 @@ func click() -> void: play("click")
 func shoot_pistol() -> void: play("shootP")
 func shoot_shotgun() -> void: play("shootS")
 func shoot_mg() -> void: play("shootM")
+func shoot_arshan() -> void: play("shootA")   # v0.3.3 — صدای اختصاصی اهرمی آرشان
 func hit() -> void: gated("hit", 60)
 func crit() -> void: gated("crit", 60)
 func death() -> void: gated("death", 70)
@@ -449,6 +522,8 @@ func missile_boom() -> void: gated("missileBoom", 90)
 func flame_shot() -> void: gated("flameShot", 70)
 func place_t() -> void: play("placeT")
 func peddler() -> void: play("peddler")
+func mine_boom() -> void: play("mineBoom")       # v0.3.4 — مین
+func blade_hit() -> void: gated("bladeHit", 120)  # v0.3.4 — تیغ خاردار
 
 ## کمبو صعودی — SFX.combo(n) مرجع: f = 420 × ۱٫۱۴^min(n,18)
 func combo(n: int) -> void:

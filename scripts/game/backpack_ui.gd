@@ -119,6 +119,15 @@ func close_panel() -> void:
 func panel_open() -> bool:
         return visible
 
+## v0.2.7 بخش ۱۰ — برگشت موبایل/Esc پنجرهٔ کوله را می‌بندد، حتی وقتی دنیا
+## برای یک تعامل مودال متوقف است (این لایه ALWAYS است)
+func _unhandled_input(event: InputEvent) -> void:
+        if not visible:
+                return
+        if event.is_action_pressed("ui_cancel"):
+                close_panel()
+                get_viewport().set_input_as_handled()
+
 ## بازسازی فهرست — دستهٔ «وسایل بقا» (تعداد در کوله) + «توانایی‌های دائمی»
 func refresh() -> void:
         if world == null:

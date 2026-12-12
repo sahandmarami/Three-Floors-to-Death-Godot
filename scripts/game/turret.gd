@@ -13,6 +13,32 @@ var spin := 0.0
 var bob := 0.0
 var world: Node = null
 var anim_time := 0.0
+# ---- v0.2.8 بند ۲: اسپرایت‌های جدید برجک‌ها (دارایی کاربر) ----
+# سه برجک اصلی (مسلسل/تک‌تیرانداز/یخ‌زن) با فریم‌های کاربر رسم می‌شوند؛
+# تسلا/موشک‌انداز/شعله‌افکن مثل قبل برداری. عملکرد (برد/دمیج/نرخ/گلوله/پارتیکل)
+# دست‌نخورده؛ فقط نقطهٔ خروج گلوله به نوک لولهٔ واقعی اسپرایت می‌رود و
+# جهت اسپرایت با فلیپِ افقی به سمت هدف می‌چرخد (بدون کج‌شدن پایه).
+var spr: Sprite2D = null
+var sframes: Array[Texture2D] = []
+var sdef: Dictionary = {}                # خالی = رسم برداری قبلی
+var sdir := 1                            # جهت اسپرایت (۱ = راست، مثل خود تصویر)
+var anim_f := 0.0
+var base_off := Vector2.ZERO
+var pins: PinLayer = null
+
+class PinLayer extends Node2D:
+        var owner_t: Turret = null
+        func _draw() -> void:
+                if owner_t == null or owner_t.sdef.is_empty():
+                        return
+                var lvl := 0
+                if owner_t.world != null:
+                        lvl = int(owner_t.world.economy.upgrades.turretUp)
+                # پین‌های ارتقا بالای سر برجک اسپرایتی (ارتفاع ۴۰px) — زیر اسپرایت دفن نشود
+                for i in range(lvl):
+                        draw_colored_polygon(PackedVector2Array([
+                                        Vector2(-10 + i * 6, -46), Vector2(-7 + i * 6, -50), Vector2(-4 + i * 6, -46)]),
+                                        Color("#ffd873"))
 
 func _init(ttype: String, x: float, y: float = -1.0) -> void:
         type = ttype
@@ -22,10 +48,47 @@ func def() -> Dictionary:
         return TFTD.TURRETS[type]
 
 func setup_after_add() -> void:
-        # اول رو به برج (مثل مرجع: خط ۱۲۹۲)
+        # اول رو به برج (مثل مرجع: خط ۱۲۹۲) — هم جهت چرخش، هم جهت اسپرایت
         aim = 0.0 if position.x < TFTD.TOWER_X else PI
+        sdir = 1 if position.x < TFTD.TOWER_X else -1
         bob = randf_range(0.0, TAU)
         cd = 0.45
+
+func _ready() -> void:
+        if TFTD.TURRET_SPRITES.has(type):
+                var sd: Dictionary = TFTD.TURRET_SPRITES[type]
+                for i in range(int(sd.frames)):
+                        var tex: Texture2D = load("%s/sprite_00%d.png" % [str(sd.dir), i + 1])
+                        if tex == null:
+                                push_warning("[Turret] فریم اسپرایت نیست: " + str(sd.dir) + " #" + str(i + 1))
+                                return
+                        sframes.append(tex)
+                if sframes.size() == int(sd.frames):
+                        sdef = sd
+                        base_off = sd.off
+                        spr = Sprite2D.new()
+                        spr.texture = sframes[0]
+                        spr.offset = base_off
+                        spr.scale = Vector2(float(sd.scale), float(sd.scale))
+                        add_child(spr)
+                        pins = PinLayer.new()
+                        pins.owner_t = self
+                        add_child(pins)
+
+## نوک لولهٔ اسپرایت در مختصات جهانی — نقطهٔ خروج گلوله
+## v0.3.6 §1 — جابه‌جایی لگد (recoil) هم لحاظ می‌شود: اسپرایت هنگام شلیک با
+## «offset − recoil×۱۶» به عقب می‌پرد؛ اگر نوک لوله ثابت می‌ماند، گلوله/جرقه در
+## حالت رگبار ~۲px جلوتر از نوکِ دیده‌شده بیرون می‌آمد («با فاصله از لوله» — گزارش کاربر)
+func _muzzle_world() -> Vector2:
+        var rec: float = float(recoil) * 16.0
+        return position + Vector2((float(sdef.muzzle.x) - rec) * float(sdef.scale) * float(sdir),
+                        float(sdef.muzzle.y) * float(sdef.scale))
+
+## ارتفاع چرخش لوله (لنگر هدف‌گیری) — اسپرایتی: نوک لوله؛ برداری: h جدول
+func _pivot_h(d: Dictionary) -> float:
+        if sdef.is_empty():
+                return float(d.h)
+        return -float(sdef.muzzle.y) * float(sdef.scale)
 
 func tick(dt: float, zombies: Array) -> void:
         anim_time += dt
@@ -45,7 +108,11 @@ func tick(dt: float, zombies: Array) -> void:
                         best = z
         if best != null:
                 var s: float = (best.radius / 15.0) * best.depth
-                var want := atan2((best.position.y - 20.0 * s) - (position.y - float(d.h)), best.position.x - position.x)
+                var piv_h := _pivot_h(d)
+                var want := atan2((best.position.y - 20.0 * s) - (position.y - piv_h), best.position.x - position.x)
+                # جهت اسپرایت به سمت هدف (ضد لرزش در نزدیکی مرکز)
+                if not sdef.is_empty() and absf(best.position.x - position.x) > 14.0:
+                        sdir = 1 if best.position.x >= position.x else -1
                 var diff := want - aim
                 while diff > PI:
                         diff -= TAU
@@ -60,6 +127,21 @@ func tick(dt: float, zombies: Array) -> void:
                         _fire(best)
         if type == "gatling":
                 spin += dt * (16.0 if best != null else 3.0)
+        # انیمیشن اسپرایتی: بی‌کار آرام، هنگام درگیری سریع — هم‌گام با وضعیت واقعی هدف‌گیری
+        if spr != null:
+                anim_f += dt * (14.0 if best != null else 3.0)
+                spr.texture = sframes[int(anim_f) % sframes.size()]
+                # v0.2.9 — فلیپ با scale.x منفی: آینه حول مبدأ (= مرکز نوار تماس پایه)
+                # پایهٔ برجک با تغییر جهت سر جایش می‌ماند؛ flip_h قدیمی حول مرکز بافت
+                # آینه می‌کرد و پایه را ~۵px می‌پراند و دهانهٔ گلوله را ناهم‌دید می‌کرد.
+                spr.scale = Vector2(float(sdef.scale) * float(sdir), float(sdef.scale))
+                # لگد شلیک در فضای بافت به عقب (هنر رو به راست است؛ فلیپ آن را درست می‌کند)
+                spr.offset = Vector2(base_off.x - recoil * 16.0, base_off.y)
+                # v0.2.9 — تینت مهتابی خیلی ملایم در شب (بدون تغییر فایل‌ها)
+                var night := 1.0 - clampf(world.dayness if world != null else 0.0, 0.0, 1.0)
+                spr.modulate = Color(1.0, 1.0, 1.0).lerp(Color(1.12, 1.16, 1.3), night * 0.6)
+        if pins != null:
+                pins.queue_redraw()
         queue_redraw()
 
 # ---------- شلیک‌ها ----------
@@ -69,8 +151,16 @@ func _fire(z: Zombie) -> void:
         var d := def()
         var dmg: int = world.economy.turret_dmg(type)
         var rate: float = world.economy.turret_rate(type)
-        var mx := position.x + cos(aim) * (float(d.len) + 4)
-        var my := position.y - float(d.h) + sin(aim) * (float(d.len) + 4)
+        var mx: float
+        var my: float
+        if sdef.is_empty():
+                mx = position.x + cos(aim) * (float(d.len) + 4)
+                my = position.y - float(d.h) + sin(aim) * (float(d.len) + 4)
+        else:
+                # خروج گلوله از نوک لولهٔ واقعی اسپرایت (سمت درست با فلیپ)
+                var mzl := _muzzle_world()
+                mx = mzl.x
+                my = mzl.y
         if type == "flame":
                 # رگبار شعله: دو گلولهٔ آتشین با پراکندگی زیاد (خط ۱۳۲۸)
                 if world.audio != null:
@@ -167,7 +257,25 @@ func _tesla_discharge(zombies: Array) -> void:
 func _draw() -> void:
         var d := def()
         var OUT := Color(0, 0, 0, 0.35)
-        Gfx.ellipse_fill(self, 0, 2, 15, 4.5, Color(0, 0, 0, 0.35))
+        # سایهٔ زیر پایه — متناسب با پهنای واقعی پایهٔ هر برجک (v0.2.9)
+        var sh: Vector2 = sdef.get("shadow", Vector2(15.0, 4.5)) if not sdef.is_empty() else Vector2(15.0, 4.5)
+        Gfx.ellipse_fill(self, 0, 2, float(sh.x), float(sh.y), Color(0, 0, 0, 0.35))
+        if not sdef.is_empty():
+                # v0.2.9 — خوانایی شب: هالهٔ ملایم زیر برجک (روشنایی صحنه، بدون تغییر هنر)
+                var night := 1.0 - clampf(world.dayness if world != null else 0.0, 0.0, 1.0)
+                if night > 0.25:
+                        Gfx.glow(self, Vector2(0, -16), 26.0, Color(1.0, 0.86, 0.6), 0.16 * night)
+                # برجک اسپرایتی — بدنه با فریم‌های کاربر (فرزند Sprite2D)؛ فقط سایه این‌جا
+                # v0.3.4 §2 — افکت خروج گلوله «قابل مشاهده»: فلش دهانهٔ واقعی روی نوک لوله
+                # (قبلاً در حالت اسپرایتی فلش رسم نمی‌شد و شلیک بی‌بازخورد تصویری بود)
+                if flash > 0.0:
+                        var mz: Vector2 = _muzzle_world()
+                        var fl_a: float = flash / (0.09 if type == "sniper" else 0.07)
+                        var fl_r: float = (11.0 if type == "sniper" else 7.5) * fl_a
+                        draw_circle(mz, fl_r, Color(1.0, 0.92, 0.62, 0.75 * fl_a))
+                        draw_circle(mz, fl_r * 0.55, Color(1.0, 0.98, 0.85, 0.9 * fl_a))
+                        draw_circle(mz, fl_r * 1.9, Color(1.0, 0.85, 0.5, 0.18 * fl_a))
+                return
         if type == "gatling":
                 _draw_gatling(d, OUT)
         elif type == "sniper":
@@ -180,7 +288,10 @@ func _draw() -> void:
                 _draw_flame(d)
         else:
                 _draw_frost(d, OUT)
-        # پین‌های سطح ارتقای برجک‌ها (خط ۳۲۱۶)
+        # پین‌های سطح ارتقای برجک‌ها (خط ۳۲۱۶) — فقط در رسم برداری؛
+        # در حالت اسپرایتی، PinLayer (فرزند) پین‌ها را بالای اسپرایت می‌کشد
+        if not sdef.is_empty():
+                return
         var lvl := 0
         if world != null:
                 lvl = int(world.economy.upgrades.turretUp)

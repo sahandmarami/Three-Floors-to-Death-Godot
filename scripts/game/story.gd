@@ -125,6 +125,9 @@ func _play_lines(lines: Array, on_done: Callable) -> void:
         world._story_on_done = on_done
 
 ## صبحِ بعد از موج — هم‌ارز storyAfterWave مرجع (تأخیر ۱٫۲ ثانیه، فقط حالت روز)
+## v0.2.7 بخش ۱۰ — تایمر با process_always=false ساخته می‌شود: اگر پنجرهٔ مودال
+## (توضیحات/رادیو/مکث) دنیا را متوقف کرده باشد، تایمر هم متوقف می‌ماند و
+## هیچ دیالوگی پشت پنجره شروع نمی‌شود؛ بعد از آزاد شدن پخش می‌شود.
 func after_wave(w: int) -> void:
         var ids: Array = AFTER_WAVE.get(w, [])
         if ids.is_empty():
@@ -132,9 +135,21 @@ func after_wave(w: int) -> void:
         var on_done := Callable()
         if w == 3 and str(world.economy.d1_choice) == "":
                 on_done = _show_decision_d1
-        get_tree().create_timer(1.2).timeout.connect(func() -> void:
-                if is_instance_valid(self) and world != null and world.mode == "day" \
-                                and not world.paused and not _decision_open:
+        # v0.3.4 §10 — کارت تصمیم/دیالوگ هرگز گم نمی‌شود: اگر در لحظهٔ تایمر
+        # مودال دیگری (فروشنده/رادیو/مکث) باز باشد، به‌جای حذف، بازهٔ بررسی تکرار می‌شود
+        _schedule_after_wave(ids, on_done, 1.2)
+
+func _schedule_after_wave(ids: Array, on_done: Callable, delay: float) -> void:
+        get_tree().create_timer(delay, false).timeout.connect(func() -> void:
+                if not is_instance_valid(self) or world == null:
+                        return
+                var blocked: bool = world.mode != "day" or world.paused or _decision_open
+                if not blocked and world.events != null:
+                        blocked = not world.events.is_idle()
+                if blocked:
+                        # صبر: دوباره بررسی کن (هر ۲ ثانیه) — هیچ رویداد داستانی از بین نمی‌رود
+                        _schedule_after_wave(ids, on_done, 2.0)
+                else:
                         play(ids, on_done))
 
 ## تصمیم D1_N03 مرجع — «آنتنِ برج هارمونیکِ عجیب می‌دهد. امشب چه کنیم؟»
@@ -142,7 +157,11 @@ func _show_decision_d1() -> void:
         if _decision_open:
                 return
         _decision_open = true
-        world.paused = true
+        # v0.2.7 بخش ۱۰ — کارت تصمیم هم مودال است: دنیا واقعاً متوقف می‌شود
+        # (DECISION_ACTIVE → ModalGate → SceneTree.paused) و هیچ دیالوگ/رویدادی
+        # پشت کارت اجرا نمی‌شود؛ اگر قفل آزاد نبود، fallback پرچمِ مکث قدیمی
+        if not world.events.acquire("decision", EventManager.St.DECISION_ACTIVE):
+                world.paused = true
         var root := Control.new()
         root.name = "DecisionD1"
         root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -159,8 +178,11 @@ func _show_decision_d1() -> void:
         sb.border_color = Color(140.0 / 255.0, 170.0 / 255.0, 220.0 / 255.0, 0.35)
         sb.set_border_width_all(1)
         sb.set_content_margin_all(20)
-        sb.set_content_margin_left(22)
-        sb.set_content_margin_right(22)
+        # v0.2.7 — رفع باگ نهفتهٔ v0.2.3: متد set_content_margin_left/right در
+        # StyleBoxFlat وجود ندارد و ساخت کارت تصمیم را می‌شکست (خطا در اولین
+        # اجرای موج ۳ و قفل‌ماندن دیالوگ‌های بعدی) — با مقداردهی مستقیم پراپرتی
+        sb.content_margin_left = 22
+        sb.content_margin_right = 22
         sb.shadow_color = Color(0, 0, 0, 0.6)
         sb.shadow_size = 18
         card.add_theme_stylebox_override("panel", sb)
@@ -196,8 +218,16 @@ func _choose_d1(key: String, root: Control) -> void:
         world.economy.d1_choice = key
         world.economy.save_game()
         decision_chosen.emit("D1_N03", key)
+        # v0.3.2 بخش ۱۰ — آزادسازی وضعیت مودال؛ دنیا از همان وضعیت ادامه می‌دهد
+        if world.events.is_owner("decision"):
+                world.events.release("decision")
         world.paused = false
         if key == "probe":
-                play(["CH1_N03_DEC_PROBE_01"])
+                # v0.3.4 §10 — «بررسی همان امشب» حالا اثر واقعی دارد: رادیو همان شبِ موج ۴
+                # حین گیم‌پلی هم باز است (دکمهٔ رادیو) — بازیکن می‌تواند همان شب کوک کند؛
+                # اگر انتخاب «فردا» باشد، رادیو صبحِ بعدِ موج ۴ همان‌طور که قبل بود باز می‌شود
+                play(["CH1_N03_DEC_PROBE_01"], func() -> void:
+                        world.hud.announce("بی‌سیم روی بام روشن شد", "همین امشب می‌توانی کوک کنی — آیکون رادیو بالای صفحه"))
         else:
-                play(["CH1_N03_DEC_REST_01"])
+                play(["CH1_N03_DEC_REST_01"], func() -> void:
+                        world.hud.announce("بررسی به فردا موکول شد", "از روزِ بعدِ شب چهار، آیکون رادیو فعال است"))

@@ -11,5 +11,9 @@
       "res://assets/videos/intro_07.ogv",
       "res://assets/videos/intro_08.ogv"
     ]
+  },
+  "_help_ch1_escape": "v0.3.6 §7 — ویدیوی فرار پایان فصل ۱ (سوارشدن ماشین پس از شب ۶). تا وقتی فایل ch1_escape.ogv در این پوشه گذاشته نشود، بازی بدون کرش و با گذار کوتاه مستقیم به صفحهٔ پایان فصل می‌رود (کد آمادهٔ پخش است).",
+  "ch1_escape": {
+    "file": "res://assets/videos/ch1_escape.ogv"
   }
 }

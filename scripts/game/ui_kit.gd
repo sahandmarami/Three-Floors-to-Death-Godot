@@ -598,6 +598,33 @@ class Glyph extends Control:
                                 c.draw_rect(Rect2(-7 * s, -4 * s, 14 * s, 12 * s), col)
                                 c.draw_arc(Vector2(0, -4 * s), 5 * s, PI, TAU, 10, col, 2.4 * s, true)
                                 c.draw_circle(Vector2(0, 2 * s), 3.6 * s, Color("#ffe9a8"))
+                        "crosshair":
+                                # نشانه‌گیر شوتر — دایره + چهار خط + نقطهٔ مرکز (دکمهٔ شلیک v0.3.2)
+                                c.draw_arc(Vector2.ZERO, 8.5 * s, 0, TAU, 28, col, 2.6 * s, true)
+                                c.draw_line(Vector2(0, -12 * s), Vector2(0, -5.5 * s), col, 2.6 * s)
+                                c.draw_line(Vector2(0, 5.5 * s), Vector2(0, 12 * s), col, 2.6 * s)
+                                c.draw_line(Vector2(-12 * s, 0), Vector2(-5.5 * s, 0), col, 2.6 * s)
+                                c.draw_line(Vector2(5.5 * s, 0), Vector2(12 * s, 0), col, 2.6 * s)
+                                c.draw_circle(Vector2.ZERO, 2.2 * s, col)
+                        "shield":
+                                # v0.3.4 §3 — سپر پناهگاه: بدنهٔ سپر + تیک امنیت
+                                var shp := PackedVector2Array([
+                                        Vector2(0, -10 * s), Vector2(8.6 * s, -6.4 * s),
+                                        Vector2(7.4 * s, 4.4 * s), Vector2(0, 10.4 * s),
+                                        Vector2(-7.4 * s, 4.4 * s), Vector2(-8.6 * s, -6.4 * s)])
+                                c.draw_colored_polygon(shp, col)
+                                c.draw_line(Vector2(-3.4 * s, 0.2 * s), Vector2(-1.0 * s, 3.2 * s),
+                                        Color(0.06, 0.12, 0.1), 2.0 * s, true)
+                                c.draw_line(Vector2(-1.0 * s, 3.2 * s), Vector2(3.8 * s, -3.6 * s),
+                                        Color(0.06, 0.12, 0.1), 2.0 * s, true)
+                        "person":
+                                # سر و تنه — قرص سلامتی آرش (متمایز از قلبِ برج)
+                                c.draw_circle(Vector2(0, -6.2 * s), 4.6 * s, col)
+                                var body_p := PackedVector2Array([
+                                        Vector2(-7 * s, 10 * s), Vector2(-6 * s, 1.5 * s),
+                                        Vector2(-3 * s, -1.6 * s), Vector2(3 * s, -1.6 * s),
+                                        Vector2(6 * s, 1.5 * s), Vector2(7 * s, 10 * s)])
+                                c.draw_colored_polygon(body_p, col)
                                 c.draw_arc(Vector2(0, 2 * s), 3.6 * s, 0, TAU, 12, Color("#b98a1e"), 1.4 * s, true)
                         "sword":
                                 c.draw_line(Vector2(-7 * s, 7 * s), Vector2(6 * s, -6 * s), col, 3.2 * s)

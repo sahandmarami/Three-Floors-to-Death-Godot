@@ -33,6 +33,9 @@ var listen_t := 0.0                # مکثِ گله (شب ۲ مرجع) — ای
 var world: Node = null          # صاحب بازی — برای آسیب برج/ذرات
 var dayness := 0.0              # برای برق مهتاب
 var freeze_active := false      # قدرت انجماد فعال؟
+var target_player := false      # هدف فعلی: بازیکن؟ (وگرنه ساختمان — فقط با اسلات)
+var target_cd := 0.0            # v0.3.2 بخش ۶ — ضد تغییر هدف هر فریم (هیسترزیس زمانی)
+var shot_aggro := 0.0           # v0.3.2 بخش ۶ — ثانیه‌های اعتبار «تازه به او شلیک شده»
 
 static var _pal := {}
 
@@ -43,14 +46,18 @@ static func make(ztype: String, wave: int, ch: Dictionary, w: Node) -> Zombie:
         var z := Zombie.new()
         z.type = ztype
         var side := -1 if randf() < 0.5 else 1
-        z.position = Vector2(-30.0 if side < 0 else TFTD.W + 30.0, TFTD.GROUND_Y + randf_range(-3, 3))
+        # v0.3.0 — ورود از دو سر دنیای کشیده (خارج از قاب دوربین؛ دوربین با آرش حرکت می‌کند)
+        z.position = Vector2(-30.0 if side < 0 else TFTD.WORLD_W + 30.0, TFTD.GROUND_Y + randf_range(-3, 3))
         z.y_jit = randf_range(-3, 3)
         z.dir = 1 if side < 0 else -1
         var hpv := maxf(1.0, roundf((T.hpBase + T.hpWave * wv) * (1.0 if ztype == "boss" else ch.mulHp)))
         z.hp = hpv
         z.max_hp = hpv
         z.speed = (T.spdBase + T.spdWave * wv) * ch.mulSpd * randf_range(0.85, 1.15)
-        z.radius = T.r
+        # v0.3.1 بخش ۵ — اندازهٔ ظاهری/برخورد زامبی +۱۵٪ (ضریب بالانس متمرکز)
+        # شعاع هم مقیاس رسم است و هم محدودهٔ برخورد → هر دو هم‌زمان درست می‌شوند؛
+        # مبدأ بدن روی «کف پا» است → پاها روی زمین می‌مانند (بدون فرو رفتن/سر خوردن)
+        z.radius = float(T.r) * float(TFTD.BALANCE.zombie_scale)
         z.bite_int = T.bite
         z.bite_timer = randf_range(0.2, 0.6)
         z.dmg = T.dmg
@@ -114,7 +121,6 @@ func tick(dt: float, tower_x: float, base_half: float, rank_side: int) -> void:
                                 world.kill_zombie(self)
                         return
 
-        var dx := tower_x - position.x
         var side := -1 if position.x < tower_x else 1
         var ln := lane if attacking else mini(rank_side, 4)
         var stop := base_half + radius * 0.55 + ln * 15.0
@@ -122,10 +128,49 @@ func tick(dt: float, tower_x: float, base_half: float, rank_side: int) -> void:
         var slow := 0.32 if freeze_active else 1.0
         var spd := speed * slow * (0.55 if chill > 0 else 1.0) * (0.25 if stagger > 0 else 1.0)
 
-        if absf(dx) > stop:
+        # ---- v0.3.2 بخش ۶ — هدف‌گذاری سه‌حالته: پیش‌فرض = ساختمان ----
+        # حالت ۱: به‌صورت پیش‌فرض همه زامبی‌ها ساختمان را هدف می‌گیرند و به آن آسیب می‌زنند
+        # حالت ۲: فقط اگر آرش نزدیک باشد/به آن شلیک کرده باشد و «اسلات تعقیب» آزاد باشد،
+        #          موقتاً هدفش به آرش تغییر می‌کند — سقف هم‌زمان: BALANCE.zombie_chase_max
+        # حالت ۳: خروج آرش از محدودهٔ رهاکردن = بازگشت به ساختمان
+        # تغییر هدف فقط با فاصلهٔ زمانی zombie_target_cd — هیچ هدفی هر فریم عوض نمی‌شود
+        target_cd = maxf(0.0, target_cd - dt)
+        shot_aggro = maxf(0.0, shot_aggro - dt)
+        var px := INF
+        var p_alive := false
+        # v0.3.5 §1 — پناهگاه حذف شد: آرش همیشه برای زامبی‌ها قابل‌هدف است
+        if world != null and world.player != null and world.can_play() \
+                        and not world.player.on_roof and not world.player.downed:
+                px = world.player.position.x
+                p_alive = float(world.player_hp) > 0.0
+        if p_alive:
+                var pd := absf(px - position.x)
+                var aggro := float(TFTD.BALANCE.zombie_aggro)
+                var drop := float(TFTD.BALANCE.zombie_aggro_drop)
+                if target_player:
+                        # صاحب اسلات — تا وقتی آرش از محدودهٔ رهاکردن خارج نشده پایدار می‌ماند
+                        if pd > drop:
+                                target_player = false
+                                world.chase_release(self)
+                                target_cd = float(TFTD.BALANCE.zombie_target_cd)
+                elif target_cd <= 0.0:
+                        # درخواست اسلات: آرش در شعاع نزدیکی، یا تازه به این زامبی شلیک شده
+                        if world.chase_request(self, pd, shot_aggro > 0.0):
+                                target_player = true
+                # اگر اسلات رد شد → مأموریت ساختمان ادامه دارد (رفتار پیش‌فرض)
+        elif target_player:
+                # آرش روی بام/ازپاافتاده/ناموجود → همه به ساختمان برمی‌گردند
+                target_player = false
+                world.chase_release(self)
+                target_cd = float(TFTD.BALANCE.zombie_target_cd)
+
+        var tx2 := tower_x if not target_player else px
+        var stop2 := stop if not target_player else radius + float(TFTD.BALANCE.player_bite_range)
+        var dx2 := tx2 - position.x
+        if absf(dx2) > stop2:
                 attacking = false
                 lane = mini(rank_side, 4)
-                position.x += signf(dx) * spd * dt
+                position.x += signf(dx2) * spd * dt
                 walk_phase += dt * (4.0 + spd * 0.06)
                 # غبار گام‌ها (خط ۱۱۱۳)
                 if world != null and randf() < dt * 2.2:
@@ -133,13 +178,17 @@ func tick(dt: float, tower_x: float, base_half: float, rank_side: int) -> void:
                                 {"speed": 12, "life": 0.34, "size": 1.6, "grav": 60, "vxf": -dir * randf_range(5, 15), "vyf": randf_range(-20, -7)})
         else:
                 attacking = true
-                attack_side = side
+                dir = 1 if dx2 >= 0.0 else -1     # رو به هدف واقعی (برج یا آرش)
+                attack_side = -1 if position.x < tower_x else 1
                 attack_anim += dt * 5
                 bite_timer -= dt
                 if bite_timer <= 0.0:
                         bite_timer = bite_int
                         if world != null:
-                                world.damage_tower(dmg, position.x)
+                                if target_player:
+                                        world.damage_player(dmg, position.x)
+                                else:
+                                        world.damage_tower(dmg, position.x)
 
         var y_target := TFTD.GROUND_Y - lane * 9 + y_jit
         position.y += (y_target - position.y) * minf(1.0, dt * 6)
@@ -202,7 +251,9 @@ func _draw() -> void:
         var lunge := sin(attack_anim) * 3.5 if attacking else 0.0
         var M := Gfx.mtx(Vector2(dir * lunge, 0), 0, 1, 1)
         if dead:
-                var t := clampf(death_t / 0.55, 0, 1)
+                # v0.3.2 بخش ۸ — افکت مرگ کوتاه: سقوط + محو با نرخ BALANCE.corpse_fade؛
+                # بعد از آن نمونه کامل حذف می‌شود (بدون جسد نیمه‌شفافِ معلق روی زمین)
+                var t := clampf(death_t / float(TFTD.BALANCE.corpse_fade), 0, 1)
                 modulate = Color(1, 1, 1, 1.0 - t)
                 M = M * Gfx.mtx(Vector2.ZERO, -dir * t * 1.5) * Gfx.mtx(Vector2(0, t * 7), 0)
         else:

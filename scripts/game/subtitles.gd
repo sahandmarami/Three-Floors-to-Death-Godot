@@ -8,6 +8,14 @@ extends CanvasLayer
 ##    اگر باز جا نشد متن به چند بخشِ متوالی تقسیم می‌شود (هیچ حرفی حذف نمی‌شود)
 ##  · بخش بعدی با زمان‌بندی درست یا با لمس صفحه (حالت مسدودکنندهٔ دیالوگ)
 ##  · نام گوینده با رنگ مرجع DLG_WHO در ابتدای همان خط
+## v0.2.7 بخش ۱۰ — کنترل توسط ModalGate:
+##  · freeze_hide(): هنگام باز شدن پنجرهٔ مودال — موتور زیرنویس منجمد، کادر
+##    مخفی، صدای گفتار قطع؛ خط جاری «حافظه» می‌شود و بعد از بستن پنجره از
+##    همان نقطه ادامه پیدا می‌کند (هیچ دیالوگی از ابتدا اجرا نمی‌شود)
+##  · هر say/enqueue در وضعیت انجماد فقط در صف می‌ماند — تا پایان تعامل
+##    هیچ خط جدیدی پشت پنجره نمایش داده نمی‌شود
+##  · لمسِ ادامهٔ دیالوگ مسدودکننده در خود این لایه پردازش می‌شود
+##    (PROCESS_MODE_ALWAYS) — هم در جریان عادی و هم وقتی دنیا متوقف است
 
 const WHO := {
         "n": {"name": "راوی", "color": "#ffd9a0"},
@@ -35,6 +43,9 @@ var _chunks: Array = []
 var _cur_meta := {}
 var _font_size := TFTD.SUB_MAX_FONT
 var _cur_line_w := 0.0               # عرض اندازه‌گیری‌شدهٔ خط جاری (نام + متن)
+var _frozen := false                 # v0.2.7 — انجماد به‌دست ModalGate
+var _frozen_left := 0.0              # زمان باقی‌ماندهٔ خط جاری هنگام انجماد
+var _frozen_valid := false           # آیا خط جاری برای ادامهٔ بعد از انجماد ذخیره شده؟
 
 func _ready() -> void:
         layer = 7                      # بالای HUD(5) و زیر فروشگاه(10)/اورلی‌ها(20)
@@ -71,6 +82,10 @@ func _ready() -> void:
         rtl_text.add_theme_color_override("default_color", Color("#fdf7e3"))  # متن مرجع dlg
         box.add_child(rtl_text)
         set_process(false)
+        # v0.2.7 بخش ۱۰ — این لایه باید هنگام توقفِ دنیا هم قابل‌کنترل باشد
+        # (لمسِ ادامه + کنترل انجماد توسط ModalGate)؛ موتور نمایش خودش با
+        # freeze_hide/thaw مدیریت می‌شود، نه با توقفِ درختی
+        process_mode = Node.PROCESS_MODE_ALWAYS
 
 # ---------------- چیدمان ثابت ----------------
 ## کادر پایین‌وسط در فضای طراحی ۹۶۰×۵۶۰ (استرچ از خودش موبایل را هندل می‌کند).
@@ -84,12 +99,20 @@ func _place_box() -> void:
 # ---------------- API ----------------
 ## نمایش یک خط (به صف یعنی «جایگزینِ» جریان فعلی — مثل setAnnounce مرجع).
 ## blocking=true → لمس صفحه بخش/خط بعدی را می‌آورد (دیالوگ داستانی/فروشنده).
+## v0.2.7 — در وضعیت انجماد (پنجرهٔ مودال باز) هیچ خطی نمایش داده نمی‌شود؛
+## درخواست فقط در صف می‌ماند و بعد از thaw به‌ترتیب پخش می‌شود.
 func say(text: String, who := "", voice_key := "", blocking := false, dur := 0.0) -> float:
+        if _frozen:
+                _queue.append({"text": text, "who": who, "voice": voice_key, "blocking": blocking, "dur": dur})
+                return 0.0
         var total: float = _start_line(text, who, voice_key, blocking, dur)
         return total
 
 ## افزودن به صف بدون قطع خط جاری (برای دیالوگ‌های چندخطی متوالی)
 func enqueue(text: String, who := "", voice_key := "", blocking := true, dur := 0.0) -> void:
+        if _frozen:
+                _queue.append({"text": text, "who": who, "voice": voice_key, "blocking": blocking, "dur": dur})
+                return
         if not _queue.is_empty() or visible_line():
                 _queue.append({"text": text, "who": who, "voice": voice_key, "blocking": blocking, "dur": dur})
         else:
@@ -101,16 +124,57 @@ func hide_now() -> void:
         _cur_meta = {}
         _show_left = 0.0
         _blocking = false
+        _frozen_valid = false            # v0.2.7 — حافظهٔ خط منجمد هم پاک شود
         set_process(false)
         box.visible = false
         if audio != null:
                 audio.voice_stop()
 
 func visible_line() -> bool:
-        return box.visible
+        return box.visible and not _frozen
 
 func is_blocking() -> bool:
-        return _blocking and box.visible
+        return _blocking and box.visible and not _frozen
+
+# ---------------- انجماد/آب‌شدن — فقط ModalGate صدا می‌زند (بخش ۱۰ v0.2.7) ----------------
+## منجمد کردن کامل + مخفی‌سازی: هیچ زیرنویسی پشت پنجرهٔ مودال دیده نمی‌شود.
+## خط جاری با زمان باقی‌مانده‌اش حافظه می‌شود — بعد از thaw از همان نقطه ادامه.
+func freeze_hide() -> void:
+        if _frozen:
+                return
+        _frozen = true
+        _frozen_valid = box.visible
+        _frozen_left = _show_left
+        set_process(false)
+        box.visible = false
+        if audio != null:
+                audio.voice_stop()
+
+## بازگشت به حالت عادی — خط جاریِ حافظه‌شده ادامه پیدا می‌کند، سپس صف.
+## (اگر هنگام انجماد خطی در صف گذاشته شده — مثل نتیجهٔ کوک بی‌سیم — همان‌جا
+## شروع می‌شود؛ فقط پس از پایان تعامل مودال نمایش داده می‌شود)
+func thaw() -> void:
+        if not _frozen:
+                return
+        _frozen = false
+        if _frozen_valid:
+                _frozen_valid = false
+                box.visible = true
+                _show_left = maxf(_frozen_left, 0.35)
+                set_process(true)
+        elif not _queue.is_empty():
+                # خط‌های صف‌شده در وضعیت انجماد — حالا (بعد از پنجره) پخش می‌شوند
+                var nxt: Dictionary = _queue.pop_front()
+                _start_line(str(nxt.text), str(nxt.get("who", "")), str(nxt.get("voice", "")),
+                        bool(nxt.get("blocking", true)), float(nxt.get("dur", 0.0)))
+        elif box.visible:
+                box.visible = false
+                set_process(false)
+        else:
+                set_process(true)          # بدون کار معلق — _process خودش خاموش می‌شود
+
+func is_frozen() -> bool:
+        return _frozen
 
 func advance() -> void:
         if not box.visible:
@@ -127,10 +191,24 @@ func advance() -> void:
 
 ## لمس/کلیک برای ادامه — فقط در حالت مسدودکننده مصرف می‌شود
 func handle_tap() -> bool:
+        if _frozen:
+                return false
         if not is_blocking():
                 return false
         advance()
         return true
+
+## v0.2.7 بخش ۱۰ — لمس ادامهٔ دیالوگ در خود لایه (ALWAYS):
+## هم در گیم‌پلی عادی و هم وقتی دنیا برای تعامل مودال متوقف است کار می‌کند —
+## اما در وضعیت انجماد (زیرنویس مخفی) مصرف نمی‌شود تا پنجرهٔ مودال اختلال نگیرد.
+func _unhandled_input(event: InputEvent) -> void:
+        if _frozen or not is_blocking():
+                return
+        var tap: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
+                or (event is InputEventScreenTouch and event.pressed)
+        if tap:
+                advance()
+                get_viewport().set_input_as_handled()
 
 # ---------------- موتور نمایش ----------------
 func _start_line(text: String, who: String, voice_key: String, blocking: bool, dur: float) -> float:
@@ -187,6 +265,8 @@ func _chunk_dur(txt: String) -> float:
         return maxf(TFTD.SUB_MIN_DUR, 0.55 + txt.length() * TFTD.SUB_CHAR_MS / 1000.0)
 
 func _process(dt: float) -> void:
+        if _frozen:
+                return
         if not box.visible:
                 set_process(false)
                 return
