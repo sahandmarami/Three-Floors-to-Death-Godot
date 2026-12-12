@@ -490,10 +490,14 @@ func _build() -> void:
         # v0.3.4 §6 — حاشیهٔ مناسب از لبهٔ صفحه + فاصله از ناحیهٔ زیرنویس
         joystick = GameJoystick.new()
         root.add_child(joystick)
+        # v0.3.9 — جوی‌استیک به اولِ ترتیب بچه‌های root منتقل می‌شود (زیرترین ترتیب
+        # رسم/ورودی) تا به هیچ‌وجه نتواند ورودی دکمه‌های بالا-چپ (BackpackBtn/
+        # mute_btn/PauseTopBtn/RadioBtn) را بگیرد؛ جای خودش هم دیگر کاملاً
+        # پایین-چپ است (anchor/offset در GameJoystick._ready صریح قفل شده‌اند —
+        # دیگر اینجا هیچ آفستی بازنویسی نمی‌شود که مستطیل لمس را به بالا بکشد).
+        root.move_child(joystick, 0)
         joystick.visible = false
         joystick.move_vec_changed.connect(func(v: float) -> void: move_vec_changed.emit(v))
-        joystick.offset_left = 14.0
-        joystick.offset_bottom = -84.0
 
         # ---------- v0.3.2 بخش ۴ — دکمهٔ شلیک دایره‌ای شوتر (پایین-راست) ----------
         # دایرهٔ کامل ۱۰۸×۱۰۸ با آیکون نشانه‌گیر؛ محدودهٔ لمس بزرگ برای شست؛

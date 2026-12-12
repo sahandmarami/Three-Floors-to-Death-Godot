@@ -13,15 +13,21 @@ extends Control
 
 signal move_vec_changed(v: float)
 
-const BASE_R := 62.0                 # شعاع پایه (فضای UI)
+const BASE_R := 52.0                 # v0.3.9 — شعاع پایه (فضای UI) — از ۶۲ به ۵۲
 const KNOB_R := 26.0
-const DEADZONE := 0.12               # v0.3.2 بخش ۳ — کف مردهٔ ملایم‌تر (حرکت چپ/راست راحت‌تر)
-# v0.3.2 بخش ۳ — ناحیهٔ لمس بزرگ‌تر از قبل؛ جای طبیعی شست: پایین-چپ، بالای ناحیهٔ زیرنویس
-const AREA_W := 340.0
-const AREA_H := 260.0
-# حساسیت افقی — v0.3.2 بخش ۳: حتی با زاویهٔ ~۴۵ درجه هم قدرت کامل چپ/راست؛
-# هر دو سمت دقیقاً یک‌فرمول‌اند (تقارن کامل — بدون بایاس جهت)
-const H_SENS := 0.74
+const DEADZONE := 0.10               # v0.3.9 — کف مرده (نسبت به شعاع) — از ۰٫۱۲ به ۰٫۱۰
+# v0.3.9 — ناحیهٔ لمس: قفل‌شده در گوشهٔ پایین-چپ (بالای ناحیهٔ زیرنویس).
+# قبلاً ۳۴۰×۲۶۰ بود که با MOUSE_FILTER_STOP روی دکمه‌های بالا-چپ (کوله/صدا/توقف)
+# می‌افتاد و کلیکشان را می‌گرفت (گزارش کاربر) — حالا کوچک‌تر و کاملاً پایین-چپ.
+const AREA_W := 240.0
+const AREA_H := 200.0
+# v0.3.9 — منحنی سرعت افقی: خروجی مستقیماً از مؤلفهٔ افقی جابه‌جایی (d.x):
+#   · بلافاصله بعد از کف مرده = حداقل ۰٫۵۵ سرعت (دیگر با کشیدنِ کوتاه/کم‌مورب
+#     آراش کند راه نمی‌رود — ضرب دوگانهٔ mag×hx حذف شد)
+#   · در ~۶۵٪ شعاع سرعت کامل ۱٫۰
+#   · چپ و راست دقیقاً یک‌فرمول‌اند (تقارن کامل — بدون بایاس جهت)
+const OUT_MIN := 0.55
+const OUT_FULL_AT := 0.65
 
 var _touch_idx := -1                 # ایندکس لمسی فعال (−۱ = هیچ)
 var _mouse_active := false           # جلسهٔ ماوس دسکتاپ
@@ -36,13 +42,21 @@ func _init() -> void:
         mouse_filter = Control.MOUSE_FILTER_STOP
 
 func _ready() -> void:
-        # چسبیده به پایین-چپ — v0.3.2 بخش ۳: کمی پایین‌تر (جای طبیعی شست) ولی
-        # نه روی دکمه‌ها/نوار بالایی و نه زیر ناحیهٔ زیرنویس دیالوگ‌ها
-        set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-        grow_vertical = Control.GROW_DIRECTION_BEGIN
-        grow_horizontal = Control.GROW_DIRECTION_END
-        offset_left = 4.0
-        offset_bottom = -62.0
+        # v0.3.9 — قفل صریح در گوشهٔ پایین-چپ (بالای ناحیهٔ زیرنویس).
+        # ایراد قبلی: set_anchors_preset(PRESET_BOTTOM_LEFT) همراه با آفست‌های
+        # به‌جامانده از _init و بازنویسی آفست‌ها در hud.gd، مستطیل ۳۴۰×۴۷۶ را
+        # در بالا-چپ صفحه می‌نشاند که با MOUSE_FILTER_STOP روی دکمه‌های
+        # کوله‌پشتی/صدا/توقف می‌افتاد و کلیکشان را می‌گرفت (گزارش کاربر).
+        # حالا هر چهار anchor و هر چهار آفست صریح‌اند — هیچ preset متغیری
+        # در کار نیست و مستطیل دقیقاً ۲۴۰×۲۰۰ در پایین-چپ می‌نشیند:
+        anchor_left = 0.0
+        anchor_right = 0.0
+        anchor_top = 1.0
+        anchor_bottom = 1.0
+        offset_left = 14.0
+        offset_right = 14.0 + AREA_W
+        offset_bottom = -64.0
+        offset_top = -64.0 - AREA_H
 
 func _gui_input(ev: InputEvent) -> void:
         if ev is InputEventScreenTouch:
@@ -82,14 +96,13 @@ func _update_drag(pos: Vector2) -> void:
                 d = d / len_ * BASE_R
         _knob = d
         var v := 0.0
-        if len_ > BASE_R * DEADZONE:
-                # v0.3.1 بخش ۳ — نقشه‌برداری نرم: صفرِ دقیق روی لبهٔ کف مرده و یکِ کامل
-                # روی لبهٔ پایه؛ دیگر پرش سرعت هنگام عبور از کف مرده وجود ندارد
-                var mag := (len_ / BASE_R - DEADZONE) / (1.0 - DEADZONE)
-                # v0.3.2 بخش ۳ — مؤلفهٔ افقی با حساسیت H_SENS: کشیدن مورب هم قدرت
-                # چپ/راست می‌دهد (عدد بزرگ‌تر از len_) — چپ و راست متقارن و بی‌تلاش
-                var hx := absf(d.x) / maxf(H_SENS * len_, 0.001)
-                v = signf(d.x) * minf(1.0, mag) * minf(1.0, hx)
+        # v0.3.9 — خروجی افقی مستقیماً از d.x (ضرب دوگانهٔ mag×hx حذف شد):
+        # به محض عبور از کف مرده حداقل ۰٫۵۵، در ۶۵٪ شعاع سرعت کامل ۱٫۰ —
+        # قرینهٔ کامل چپ/راست از abs(d.x)
+        var rn := absf(d.x) / BASE_R
+        if rn > DEADZONE:
+                var t := (rn - DEADZONE) / (OUT_FULL_AT - DEADZONE)
+                v = signf(d.x) * clampf(OUT_MIN + (1.0 - OUT_MIN) * t, OUT_MIN, 1.0)
         move_vec_changed.emit(v)
         queue_redraw()
 
@@ -102,6 +115,7 @@ func _release() -> void:
         queue_redraw()
 
 func _draw() -> void:
+        # مرکز پایه در حالت ساکن — داخل ناحیهٔ ۲۴۰×۲۰۰ پایین-چپ
         var c := _origin if _active else Vector2(AREA_W * 0.36, AREA_H * 0.62)
         # ناحیهٔ پایه — حلقهٔ بیرونی + بدنهٔ نیمه‌شفاف (پالت HUD بازی)
         draw_circle(c, BASE_R + 8, Color(0.039, 0.067, 0.149, 0.22))

@@ -111,7 +111,10 @@ func tower_bite_damage(raw: float) -> float:
 func collect_save() -> Dictionary:
         var d := {
                 "v": 1,
-                "wave": world.wave if world != null else 0,
+                # v0.3.9 §5 — wave هرگز بالاتر از WAVES_IN_CH1 (۶) ذخیره نمی‌شود؛
+                # سیوِ موج ۷/۸ (از زنجیرهٔ «ادامهٔ بازی → شب ۷ خالی») دیگر ممکن نیست
+                # و منوی اصلی هرگز «شبِ ذخیره‌شده: ۷» نشان نمی‌دهد (گزارش کاربر)
+                "wave": (mini(int(world.wave), int(world.WAVES_IN_CH1)) if world != null else 0),
                 "coins": coins,
                 "upgrades": upgrades.duplicate(),
                 "weapons": {},
