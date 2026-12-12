@@ -216,7 +216,7 @@ func _build_panel() -> void:
         hh2.offset_right = -14
         hh2.offset_top = 4
         hh2.offset_bottom = -4
-        hh2.add_theme_constant_override("separation", UiKit.ICON_TEXT_SEP)
+        hh2.add_theme_constant_override("separation", 8)   # v0.3.9 §4 — فاصلهٔ ۸px آیکون/متن/فلش تا فلش نچسبد و بریده نشود
         hh2.alignment = BoxContainer.ALIGNMENT_CENTER
         hh2.mouse_filter = Control.MOUSE_FILTER_IGNORE
         # RTL سربرگ مثل مرجع — کل گروه (آیکون + عنوان + فلش) یک واحد وسط سربرگ
@@ -341,8 +341,10 @@ func _apply_collapsed() -> void:
                 body.visible = not collapsed
         head_chev.kind = "chev_up" if collapsed else "chev_down"
         head_chev.queue_redraw()
-        # v0.3.2 بخش ۵/۹ — عرض جمع‌وجور: ۱۵۰ جمع‌شده / ۲۵۰ باز
-        panel.custom_minimum_size.x = 150 if collapsed else 250
+        # v0.3.2 بخش ۵/۹ — عرض جمع‌وجور
+        # v0.3.9 §4 — ۱۵۰ → ۱۹۰: در ۱۵۰px محتوای سربرگ (آیکون آچار + «ساخت‌وساز»
+        # + فلش باز/بسته) جا نمی‌شد و فلش head_chev به نوشته می‌چسبید/بریده می‌شد.
+        panel.custom_minimum_size.x = 190 if collapsed else 250
         _sync_open_state()
 
 ## v0.3.5 §3 — همگام‌سازی سیگنال باز/بسته با وضعیت واقعی پنل (ضدتکرار):

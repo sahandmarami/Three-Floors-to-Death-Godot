@@ -228,6 +228,8 @@ func _draw_facade_floors(GY: float, cx: float) -> void:
                 draw_set_transform_matrix(Transform2D())
 
 ## v0.2.8 — نورِ پنجره‌های تصویر در شب (سوسوی ملایم؛ با آسیبِ برج خاموش می‌شود)
+## v0.3.9 §6 — مستطیل نور + هاله دقیقاً روی مرکز/ابعاد داخلی همان قاب پنجره
+## (FACADE_WINDOWS/FACADE_WIN_H بازاندازه‌گیری‌شده از تصویر نما)
 func _draw_facade_windows(GY: float, cx: float, d: float) -> void:
         var ratio := hp / max_hp
         for i in range(TFTD.FACADE_WINDOWS.size()):
@@ -242,9 +244,13 @@ func _draw_facade_windows(GY: float, cx: float, d: float) -> void:
                         if a <= 0.03:
                                 continue
                         var p := Vector2(cx + c.x, GY + c.y)
-                        Gfx.glow(self, p, 9.0, Color(1.0, 0.82, 0.45), a * 0.5)
-                        Gfx.rr_fill(self, p.x - TFTD.FACADE_WIN_H.x, p.y - TFTD.FACADE_WIN_H.y,
-                                        TFTD.FACADE_WIN_H.x * 2.0, TFTD.FACADE_WIN_H.y * 2.0, 2.5,
+                        # نیم‌اندازهٔ داخلی «همان پنجره» (فال‌بک امن برای فهرست کوتاه‌تر)
+                        var hs: Array = TFTD.FACADE_WIN_H[i] if i < TFTD.FACADE_WIN_H.size() else []
+                        var h: Vector2 = (hs[j] if j < hs.size() else Vector2(9.2, 15.1))
+                        # هاله — قفل به همان مرکز؛ شعاع متناسب با ابعاد خود پنجره
+                        Gfx.glow(self, p, maxf(h.x, h.y) * 1.15, Color(1.0, 0.82, 0.45), a * 0.5)
+                        Gfx.rr_fill(self, p.x - h.x, p.y - h.y,
+                                        h.x * 2.0, h.y * 2.0, 2.5,
                                         Color(1.0, 0.855, 0.52, a))
                 draw_set_transform_matrix(Transform2D())
 

@@ -65,11 +65,16 @@ func _build() -> void:
                 skyline.append({"x": x, "w": bw, "h": bh})
                 var cols := int((bw - 8.0) / 9.0)
                 var rows := int((bh - 10.0) / 13.0)
+                # v0.3.9 §6 — شبکهٔ پنجره‌های روشن دقیقاً قفل به قاب داخلی همان ساختمان:
+                # ستون‌ها حول مرکز بدنه پخش می‌شوند (نه از لبهٔ چپ با آفست ثابت) و
+                # نقطهٔ نور با حاشیهٔ تضمینی ≥۳px از هر دو لبهٔ افقی داخل بدنه می‌ماند —
+                # نور هرگز کنار ساختمان/روی مرز آن نمی‌افتد (گزارش کاربر)
                 for c in range(cols):
+                        var wx := x + bw * 0.5 + (float(c) - float(cols - 1) * 0.5) * 9.0 - 1.25
                         for r in range(rows):
                                 if Gfx.srand() > 0.72:
                                         skyline_wins.append({
-                                                "x": x + 5 + c * 9, "y": TFTD.GROUND_Y - bh + 6 + r * 13, "ph": Gfx.srange(0, 6.28),
+                                                "x": wx, "y": TFTD.GROUND_Y - bh + 6 + r * 13, "ph": Gfx.srange(0, 6.28),
                                                 "c": Color(0.5, 0.7, 1.0, 0.8) if Gfx.srand() > 0.82 else Color(1.0, 0.84, 0.48, 0.75),
                                         })
                 x += bw + 8

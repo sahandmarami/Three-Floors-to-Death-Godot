@@ -956,7 +956,9 @@ func continue_game() -> void:
         start_game()
         economy.apply_save(d)
         coins = economy.coins
-        wave = maxi(1, int(d.get("wave", 1)))
+        # v0.3.9 §5 — سقف موج هنگام ادامه از سیوهای قدیمی: سیوهای قبلی می‌توانستند
+        # wave=۷/۸ داشته باشند (موج ۷ خالی) — ادامه از آن‌ها دیگر به موج ۷ نمی‌رود
+        wave = clampi(int(d.get("wave", 1)), 1, WAVES_IN_CH1)
         tower_max = float(d.get("towerMax", 100.0))
         tower_hp = clampf(float(d.get("towerHp", tower_max)), 1.0, tower_max)
         mode = "day"
@@ -1228,6 +1230,13 @@ func _victory_phase1() -> void:
         mouse_down = false
         combo = 0
         day_target = 1.0
+        # v0.3.9 §5 — سیوِ دورِ تمام‌شدهٔ فصل ۱ پاک می‌شود (درخواست کاربر):
+        # فصل ۱ فقط همین‌جا تمام می‌شود و ادامه‌ای وجود ندارد؛ باقی‌ماندن سیو
+        # باعث می‌شد منوی اصلی پیام گمراه‌کنندهٔ «شبِ ذخیره‌شده: ۷» نشان دهد و
+        # دکمهٔ «ادامه» بازیکن را به موج ۱ یا موج ۷ِ خالی ببرد. با پاک‌کردن سیو،
+        # منو «سیوی نیست» می‌شود و ادامه غیرفعال است.
+        Economy.delete_save()
+        economy.saved_wave = 0
         spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 30, 30, Color("#ffd873"), {"speed": 240, "life": 1.1, "size": 3, "grav": 350})
         spawn_particles(TFTD.TOWER_X, TFTD.TOWER_TOP_Y - 30, 20, Color("#7bd389"), {"speed": 200, "life": 1.0, "size": 2.6, "grav": 350})
         if shop.panel_open():
@@ -2477,7 +2486,8 @@ func _process(delta: float) -> void:
         if mode == "day" and going_night and dayness <= 0.08:
                 going_night = false
                 dayness = 0.0
-                start_wave(wave + 1)
+                # v0.3.9 §5 — سقف سخت شب: هرگز موج ۷ِ خالی شروع نمی‌شود (WAVES_IN_CH1=۶)
+                start_wave(mini(wave + 1, WAVES_IN_CH1))
 
         fire_timer = maxf(0.0, fire_timer - dt)
         shake = maxf(0.0, shake - dt * 22)
@@ -2620,7 +2630,8 @@ func _process(delta: float) -> void:
                 if not intro_active:
                         intermission -= dt
                         if intermission <= 0:
-                                start_wave(wave + 1)
+                                # v0.3.9 §5 — سقف سخت شب (هم‌سو با گذار شب)
+                                start_wave(mini(wave + 1, WAVES_IN_CH1))
 
         if mode == "playing":
                 if spawn_queue.size() > 0:

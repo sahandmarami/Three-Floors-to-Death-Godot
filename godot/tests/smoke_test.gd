@@ -644,6 +644,7 @@ func _ready() -> void:
         await _v036_checks()
         await _v037_checks()
         await _v038_checks()
+        await _v039_checks()
         print("== checks: ", checks, " fails: ", fails, " ==")
         get_tree().quit(0 if fails == 0 else 1)
 
@@ -1219,6 +1220,8 @@ func _v037_checks() -> void:
         check("v037 turret barrel tips on measured texels (594/620/585)", tur_tex_ok)
 
         # ---------- §3 — حذف «تیغ خاردار» از فروشگاه + ظاهر ظریف تله‌ها ----------
+        # v0.3.9 §3 — «مین» هم از تب برجک‌ها حذف شد: کل فروشگاه فقط «یک» تله دارد
+        # («تله پایه» در تب ارتقا) — چک v0.3.7 به همین انتظار جدید به‌روز شد
         var has_blade := false
         var has_mine := false
         var has_trap := false
@@ -1230,7 +1233,7 @@ func _v037_checks() -> void:
                 elif str(bd.kind) == "trap":
                         has_trap = true
         check("v037 blade item removed from shop", not has_blade)
-        check("v037 only trap(up)+mine(tur) remain", has_mine and has_trap)
+        check("v039 mine removed from turrets tab (one trap only)", not has_mine and has_trap)
         var pt_src := ""
         var pf := FileAccess.open("res://scripts/game/placed_trap.gd", FileAccess.READ)
         if pf != null:
@@ -1397,5 +1400,192 @@ func _v038_checks() -> void:
                 int(sd.get("peddlerDirFrom", 0)) == -1
                 and absf(float(sd.get("peddlerX", 0.0)) - (TFTD.TOWER_X + Peddler.STAND_OFF)) < 0.5)
         world.peddler.reset()
+
+        world._on_exit_to_menu()
+
+
+# ================= v0.3.9 — جوی‌استیک پایین-چپ + سرعت واقعی، تلهٔ واحد،
+# ================= سربرگ ۱۹۰px، سیو بدون موج>۶، نور پنجره روی قاب پنجره =================
+func _v039_checks() -> void:
+        world.start_game()
+        world._on_intro_finished()
+        world.intro_active = false
+        world.subs.hide_now()
+        world.mode = "day"
+        world.wave = 1
+        world.paused = false
+        world.going_night = false
+        world.dayness = 1.0
+        world.day_target = 1.0
+        await get_tree().process_frame
+        await get_tree().process_frame
+
+        # ---------- §1 — جایگاه جوی‌استیک: پایین-چپِ قفل‌شده + زیر ترتیب نوار بالا ----------
+        var jr := world.hud.joystick
+        var hud_root: Control = world.hud.get_node("Root")
+        check("v039 joystick is child 0 of HUD root (input under topbar)",
+                hud_root.get_child(0) == jr)
+        check("v039 joystick anchors explicit bottom-left",
+                jr.anchor_left == 0.0 and jr.anchor_top == 1.0
+                and jr.anchor_right == 0.0 and jr.anchor_bottom == 1.0)
+        check("v039 joystick offsets locked (14 / 14+240 / -64 / -64-200)",
+                absf(jr.offset_left - 14.0) < 0.01
+                and absf(jr.offset_right - (14.0 + 240.0)) < 0.01
+                and absf(jr.offset_bottom - (-64.0)) < 0.01
+                and absf(jr.offset_top - (-64.0 - 200.0)) < 0.01)
+        var gr := jr.get_global_rect()
+        check("v039 joystick global rect = bottom-left 240x200 above subtitles",
+                absf(gr.position.x - 14.0) < 1.0 and absf(gr.position.y - 296.0) < 1.0
+                and absf(gr.size.x - 240.0) < 1.0 and absf(gr.size.y - 200.0) < 1.0)
+        check("v039 joystick rect clear of topbar buttons (y>128)",
+                gr.position.y > 128.0)
+
+        # ---------- §2 — منحنی سرعت: خروجی مستقیم از d.x، حداقل ۰٫۵۵، کامل در ۶۵٪ ----------
+        var cap := [999.0]
+        var cap_fn := func(v: float) -> void: cap[0] = v
+        jr.move_vec_changed.connect(cap_fn)
+        jr._origin = Vector2(120.0, 360.0)
+        jr._active = true
+        # کف مرده: زیر ۰٫۱ شعاع = صفر
+        jr._update_drag(Vector2(120.0 + 2.0, 360.0))
+        check("v039 drag below deadzone = 0", cap[0] == 0.0)
+        # بلافاصله بعد از کف مرده: حداقل ۰٫۵۵ (دیگر راه‌رفتن کندِ ضرب دوگانه نیست)
+        jr._update_drag(Vector2(120.0 + 0.105 * 52.0, 360.0))
+        check("v039 just past deadzone >= 0.55",
+                cap[0] >= 0.549 and absf(cap[0] - 0.5545) < 0.02)
+        # ۶۵٪ شعاع = سرعت کامل ۱٫۰
+        jr._update_drag(Vector2(120.0 + 0.65 * 52.0, 360.0))
+        check("v039 65% of radius = full speed 1.0", absf(cap[0] - 1.0) < 0.001)
+        # فراتر از شعاع = اشباع در ۱٫۰
+        jr._update_drag(Vector2(120.0 + 60.0, 360.0))
+        check("v039 beyond radius saturates at 1.0", absf(cap[0] - 1.0) < 0.001)
+        # موربِ کم‌عمق: خروجی فقط از d.x (بدون ضرب دوگانه) — d.x=12 → ~۰٫۶۵۷
+        jr._update_drag(Vector2(120.0 + 12.0, 360.0 + 24.0))
+        check("v039 shallow diagonal output from d.x (~0.657)",
+                absf(cap[0] - 0.657) < 0.01)
+        # تقارن کامل چپ/راست
+        jr._update_drag(Vector2(120.0 - 12.0, 360.0 + 24.0))
+        check("v039 left/right symmetric", absf(cap[0] + 0.657) < 0.01)
+        jr._release()
+        jr.move_vec_changed.disconnect(cap_fn)
+
+        # ---------- §3 — فروشگاه: فقط یک تله (مین حذف شد) ----------
+        var mine_in_shop := false
+        var blade_in_shop := false
+        var trap_tiles := 0
+        for d9 in TFTD.BUILD_DEFS:
+                if str(d9.kind) == "mine":
+                        mine_in_shop = true
+                elif str(d9.kind) == "blade":
+                        blade_in_shop = true
+                elif str(d9.kind) == "trap" and str(d9.tab) == "up":
+                        trap_tiles += 1
+        check("v039 mine tile removed from BUILD_DEFS", not mine_in_shop)
+        check("v039 blade tile stays removed", not blade_in_shop)
+        check("v039 exactly one trap tile (trap/up)", trap_tiles == 1)
+
+        # ---------- §4 — سربرگ ساخت‌وساز: عرض جمع‌شدهٔ ۱۹۰ + فاصلهٔ ۸px ----------
+        var shop9 := world.shop
+        var was_collapsed: bool = shop9.collapsed
+        var was_visible: bool = shop9.panel.visible
+        shop9.panel.visible = false        # بدون اثر جانبی روی قفل فروشگاه
+        shop9.collapsed = true
+        shop9._apply_collapsed()
+        check("v039 collapsed width 190",
+                absf(shop9.panel.custom_minimum_size.x - 190.0) < 0.01)
+        var hh2n: Control = shop9.head_btn.get_child(0)
+        check("v039 BpHead icon/text/chevron separation = 8px",
+                int(hh2n.get_theme_constant("separation")) == 8)
+        shop9.collapsed = false
+        shop9._apply_collapsed()
+        check("v039 open width stays 250",
+                absf(shop9.panel.custom_minimum_size.x - 250.0) < 0.01)
+        shop9.collapsed = was_collapsed
+        shop9._apply_collapsed()
+        shop9.panel.visible = was_visible
+
+        # ---------- §5 — سیو: سقف موج ۶ + پاک‌سازی بعد از پیروزی فصل ۱ ----------
+        world.wave = 9
+        check("v039 collect_save clamps wave to 6",
+                int(world.economy.collect_save().get("wave", 0)) == 6)
+        world.wave = 3
+        check("v039 collect_save keeps valid wave",
+                int(world.economy.collect_save().get("wave", 0)) == 3)
+        # سیو کهنه با موج ۷ (از زنجیرهٔ قدیمی) — ادامه نباید به موج ۷ برود
+        Economy.delete_save()
+        var f9 := FileAccess.open(Economy.SAVE_PATH, FileAccess.WRITE)
+        f9.store_string(JSON.stringify({
+                "v": 1, "wave": 7, "coins": 55,
+                "upgrades": {"weapon": 0, "speed": 0, "health": 0, "trap": 0, "turretUp": 0},
+                "towerMax": 100.0, "towerHp": 80.0,
+        }))
+        f9.close()
+        world.continue_game()
+        check("v039 continue from stale wave-7 save clamps to 6",
+                world.wave == 6 and world.mode == "day")
+        world.mode = "day"
+        world.paused = false
+        world.going_night = true
+        world.dayness = 0.05
+        world.day_target = 0.0
+        await get_tree().process_frame
+        await get_tree().process_frame
+        check("v039 nightfall never starts wave beyond 6",
+                world.wave == 6 and world.mode == "playing")
+        world.going_night = false
+        world.mode = "day"
+        world.dayness = 1.0
+        world.day_target = 1.0
+        # پیروزی فصل ۱ → سیو پاک می‌شود (منو دیگر «شبِ ذخیره‌شده: ۷» نمی‌شود)
+        var sv_ok := world.economy.save_game()
+        check("v039 pre-victory save exists", sv_ok and Economy.has_save())
+        world.mode = "chapter_end"
+        world._victory_phase1()
+        check("v039 victory deletes chapter-1 save",
+                not Economy.has_save() and int(world.economy.saved_wave) == 0)
+        check("v039 victory mode set", world.mode == "victory")
+        world.mode = "day"
+        world.hud.win_overlay.visible = false
+
+        # ---------- §6 — نور پنجره‌ها روی قاب پنجره (برج + پس‌زمینه) ----------
+        check("v039 facade window counts (2/3/3)",
+                TFTD.FACADE_WINDOWS.size() == 3
+                and TFTD.FACADE_WINDOWS[0].size() == 2
+                and TFTD.FACADE_WINDOWS[1].size() == 3
+                and TFTD.FACADE_WINDOWS[2].size() == 3)
+        check("v039 per-window half sizes (2/3/3)",
+                TFTD.FACADE_WIN_H is Array
+                and TFTD.FACADE_WIN_H[0].size() == 2
+                and TFTD.FACADE_WIN_H[1].size() == 3
+                and TFTD.FACADE_WIN_H[2].size() == 3)
+        var geo_ok := true
+        for i9 in range(3):
+                var y_top := -float(i9 + 1) * 96.0
+                for j9 in range(TFTD.FACADE_WINDOWS[i9].size()):
+                        var c9: Vector2 = TFTD.FACADE_WINDOWS[i9][j9]
+                        var h9: Vector2 = TFTD.FACADE_WIN_H[i9][j9]
+                        if absf(c9.x) > 106.0:
+                                geo_ok = false
+                        if c9.y - h9.y < y_top + 1.0 or c9.y + h9.y > y_top + 95.0:
+                                geo_ok = false
+        check("v039 window lights inside tower & own floor band", geo_ok)
+        var lxs := [TFTD.FACADE_WINDOWS[0][0].x, TFTD.FACADE_WINDOWS[1][0].x, TFTD.FACADE_WINDOWS[2][0].x]
+        var rxs := [TFTD.FACADE_WINDOWS[0][1].x, TFTD.FACADE_WINDOWS[1][2].x, TFTD.FACADE_WINDOWS[2][2].x]
+        check("v039 window light columns stack vertically across floors",
+                absf(lxs.max() - lxs.min()) < 3.0 and absf(rxs.max() - rxs.min()) < 3.0)
+        # ساختمان‌های پس‌زمینه: هر نقطهٔ نور داخل بدنهٔ همان ساختمان
+        var wins_ok := true
+        for w9 in world.scenery.skyline_wins:
+                var found := false
+                for b9 in world.scenery.skyline:
+                        var bx: float = float(b9.x)
+                        if float(w9.x) >= bx + 2.0 and float(w9.x) + 2.5 <= bx + float(b9.w) - 2.0 \
+                                        and float(w9.y) >= TFTD.GROUND_Y - float(b9.h) + 4.0 \
+                                        and float(w9.y) + 3.5 <= TFTD.GROUND_Y - 2.0:
+                                found = true
+                                break
+                if not found:
+                        wins_ok = false
+        check("v039 skyline window dots inside their building body", wins_ok)
 
         world._on_exit_to_menu()
