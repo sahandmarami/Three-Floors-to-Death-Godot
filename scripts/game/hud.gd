@@ -635,12 +635,18 @@ func _build_menu(root: Control) -> void:
 
         # ---------- v0.2.4 — دکمه‌های تصویری شیت کاربر (متن حک‌شده، بدون Label) ----------
         # «شروع داستان» — دکمهٔ اصلی
+        # v0.4.0 §2 — SHRINK_CENTER: کنترل دکمه به عرضِ «خود تصویر» جمع می‌شود؛
+        # قبلاً VBoxContainer دکمه را تا عرض ستون (۴۲۳px) می‌کشید در حالی که تصویر
+        # مرئی ~۳۲۸px است — نوار لمسی نامرئی ~۴۷px کنار هر دکمه، لمسِ «پس‌زمینه» را
+        # به شروع بازی تبدیل می‌کرد (گزارش کاربر). موقعیت تصویر مرئی هم‌چون قبل مرکز است.
         var start_btn := UiKit.tex_button("btn_start_story.png", 96, "BtnStart")
+        start_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
         start_btn.pressed.connect(func() -> void: start_pressed.emit())
         btns.add_child(start_btn)
 
         # «ادامه‌ی بازی» — نمایان ولی غیرفعال بدون سیو (مثل مرجع)
         continue_btn = UiKit.tex_button("btn_continue.png", 96, "BtnContinue")
+        continue_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
         continue_sub = _rtl(_label("سیوی نیست", 12, Color("#9fc3a8"), font_semi))
         continue_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         continue_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -673,7 +679,7 @@ func _build_menu(root: Control) -> void:
         # v0.2.6 بند ۳ — پیل «سازنده» از منوی اصلی حذف شد (دربارهٔ بازی فقط با دکمهٔ خودش)
 
         # پایین-راست: چیپ نسخه (#ver42 مرجع) — فقط در منو
-        var ver := _label("v0.3.5 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
+        var ver := _label("v0.4.0 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
         ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
         ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
         ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -886,17 +892,23 @@ class ToggleSwitch extends Control:
                 toggled.emit(on)
 
         func _gui_input(ev: InputEvent) -> void:
-                if ev is InputEventScreenTouch:
-                        if ev.pressed:
-                                _last_touch_frame = Engine.get_process_frames()
-                                _flip()
-                        accept_event()
-                elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-                        # رویداد موسِ شبیه‌سازی‌شدهٔ همان لمس — نادیده (یک بار پردازش شد)
-                        if _last_touch_frame == Engine.get_process_frames():
-                                return
-                        _flip()
-                        accept_event()
+            # v0.4.0 §3 — رویداد شبیه‌سازی‌شده (device = −۱) نادیده: روی اندروید ماوسِ
+            # شبیه‌سازی‌شده «قبل از» لمس واقعی می‌رسد و با گارد هم‌فریم قبلی دوبار-flip
+            # می‌شد (خالصِ صفر = به‌نظر کاربر کلید کار نمی‌کند). حالا فقط رویداد واقعی
+            # (لمس اندروید یا ماوس دسکتاپ) یک بار تغییر می‌دهد.
+            if ev.device == InputEvent.DEVICE_ID_EMULATION:
+                return
+            if ev is InputEventScreenTouch:
+                if ev.pressed:
+                    _last_touch_frame = Engine.get_process_frames()
+                    _flip()
+                accept_event()
+            elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+                # رویداد موسِ شبیه‌سازی‌شدهٔ همان لمس — نادیده (یک بار پردازش شد)
+                if _last_touch_frame == Engine.get_process_frames():
+                    return
+                _flip()
+                accept_event()
 
         func _animate() -> void:
                 if _tw != null and _tw.is_valid():
@@ -957,25 +969,28 @@ class VolSlider extends Control:
                 custom_minimum_size = Vector2(150, 30)
                 size = custom_minimum_size
         func _gui_input(ev: InputEvent) -> void:
-                if ev is InputEventScreenTouch:
-                        _last_touch_frame = Engine.get_process_frames()
-                        _drag = ev.pressed
-                        if ev.pressed:
-                                _set_from_x(ev.position.x)
-                        accept_event()
-                elif ev is InputEventScreenDrag:
-                        _set_from_x(ev.position.x)
-                        accept_event()
-                elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
-                        if ev.pressed and _last_touch_frame == Engine.get_process_frames():
-                                return          # موسِ شبیه‌سازی‌شدهٔ همان لمس — نادیده
-                        _drag = ev.pressed
-                        if ev.pressed:
-                                _set_from_x(ev.position.x)
-                                accept_event()
-                elif ev is InputEventMouseMotion and _drag:
-                        _set_from_x(ev.position.x)
-                        accept_event()
+            # v0.4.0 §3 — مرز رویدادهای شبیه‌سازی‌شده (توضیح در ToggleSwitch)
+            if ev.device == InputEvent.DEVICE_ID_EMULATION:
+                return
+            if ev is InputEventScreenTouch:
+                _last_touch_frame = Engine.get_process_frames()
+                _drag = ev.pressed
+                if ev.pressed:
+                    _set_from_x(ev.position.x)
+                accept_event()
+            elif ev is InputEventScreenDrag:
+                _set_from_x(ev.position.x)
+                accept_event()
+            elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+                if ev.pressed and _last_touch_frame == Engine.get_process_frames():
+                    return          # موسِ شبیه‌سازی‌شدهٔ همان لمس — نادیده
+                _drag = ev.pressed
+                if ev.pressed:
+                    _set_from_x(ev.position.x)
+                    accept_event()
+            elif ev is InputEventMouseMotion and _drag:
+                _set_from_x(ev.position.x)
+                accept_event()
         func _set_from_x(x: float) -> void:
                 value = clampf(x / maxf(1.0, size.x) * 100.0, 0, 100)
                 queue_redraw()
@@ -1432,6 +1447,8 @@ func set_menu_mode(v: bool) -> void:
         for n in _topbar_nodes:
                 n.visible = not v
         if v:
+                # v0.4.0 §1 — اگر انگشتی روی جوی‌استیک مانده، وضعیتِ نگه‌داشتن پاک شود
+                joystick.reset()
                 joystick.visible = false
                 btn_fire.visible = false
                 btn_stair.visible = false
@@ -1513,6 +1530,11 @@ func _process(_delta: float) -> void:
         # ذخیره‌شدنی GameConfig.touch_controls_on روی هر پلتفرمی فعال می‌ماند تا
         # جوی‌استیک و دکمهٔ شلیک از صفحه حذف نشوند (گزارش کاربر)
         var touch_ui := (touch_mode or GameConfig.touch_controls_on) and gameplay and not ui_blocked
+        # v0.4.0 §1 — رفتن از «نمایان» به «مخفی» (توقف/فروشگاه/کوله/دیالوگ): وضعیت
+        # نگه‌داشتنِ جوی‌استیک باید پاک شود؛ کنترلِ مخفی رویداد رهاییِ انگشت را هرگز
+        # نمی‌گیرد و پس از بازگشت به بازی، آراش با آخرین سرعت خودش راه می‌رفت.
+        if joystick.visible and not touch_ui:
+                joystick.reset()
         joystick.visible = touch_ui
         btn_fire.visible = touch_ui
         btn_stair.visible = _stair_avail and gameplay and not ui_blocked
