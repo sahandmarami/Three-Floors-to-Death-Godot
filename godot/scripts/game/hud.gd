@@ -16,6 +16,8 @@ signal restart_pressed
 # سیگنال قدیمی move_changed (دکمه‌های چپ/راست) کامل حذف شد.
 signal move_vec_changed(v: float)
 signal fire_hold_changed(on: bool)
+# v0.4.1 §2 — بردار جهتِ نشانه‌گیری از کشیدن انگشت روی دکمهٔ شلیک (Aim-on-Fire)
+signal aim_vec_changed(dir: Vector2)
 signal stair_requested
 signal pause_pressed
 signal fullscreen_pressed
@@ -76,6 +78,15 @@ var backpack_btn: UiKit.TexBtn        # v0.2.4 — آیکون کوله از شی
 var shop_top_btn: UiKit.TexBtn          # v0.2.4 — دکمهٔ فروشگاه نوار بالا (سبد خرید)
 var pause_tex_btn: UiKit.TexBtn         # v0.2.4 — توقف/ادامه با آیکون شیت
 var fire_glyph: UiKit.Glyph             # v0.3.2 بخش ۴ — آیکون نشانه‌گیر دکمهٔ دایره‌ای شلیک
+var fire_aim_dot: FireAimDot            # v0.4.1 §2 — نشانگر جهت نشانه‌گیری داخل حلقهٔ دکمهٔ شلیک
+# v0.4.1 §2 — وضعیت لمسِ دکمهٔ شلیک؛ ایندکس لمسِ دکمه کاملاً جدا از جوی‌استیک چپ
+# نگه داشته می‌شود (touch_focus گودو رویداد هر انگشت را به کنترل خودش می‌رساند)
+var _fire_touch_idx := -1               # ایندکس لمسِ فعال روی BtnFire (−۱ = هیچ)
+var _fire_mouse_active := false         # جلسهٔ ماوس دسکتاپ (پشتیبان تست)
+var _fire_origin := Vector2.ZERO        # نقطهٔ شروع لمس (مختصات داخل دکمه)
+var _fire_aim_vec := Vector2.ZERO       # آخرین بردار emit‌شده (لبهٔ کف مرده)
+const FIRE_AIM_R := 50.0                # شعاع کامل نشانه‌گیری با کشیدن انگشت
+const FIRE_AIM_DEAD := 8.0              # کف مردهٔ کوچک (px) — لمسِ ساکن = جهت خنثی
 var radio_btn: Button
 
 var _ann_card: PanelContainer
@@ -530,6 +541,9 @@ func _build() -> void:
         fire_glyph = _glyph("crosshair", 48, UiKit.GOLD, 1.15)
         fire_glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
         btn_fire.add_child(UiKit.centered(fire_glyph))
+        # v0.4.1 §2 — نشانگر جهت نشانه‌گیری داخل حلقهٔ دکمه (روی آیکون رسم می‌شود)
+        fire_aim_dot = FireAimDot.new()
+        btn_fire.add_child(fire_aim_dot)
         btn_fire.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
         btn_fire.grow_vertical = Control.GROW_DIRECTION_BEGIN
         btn_fire.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -544,6 +558,9 @@ func _build() -> void:
                 fire_glyph.col = UiKit.GOLD
                 fire_glyph.queue_redraw()
                 fire_hold_changed.emit(false))
+        # v0.4.1 §2 — ورودی خام لمس/درگ روی دکمه = Aim-on-Fire (کشیدن انگشت =
+        # نشانه‌گیری زندهٔ بالا/پایین/چپ/راست؛ ماوس هم برای تست دسکتاپ پشتیبانی می‌شود)
+        btn_fire.gui_input.connect(_on_fire_gui_input)
         root.add_child(btn_fire)
 
         # دکمهٔ پله‌ها — فقط وقتی آرش در زون درِ پله‌ها/دریچهٔ بام است (توسط World)
@@ -679,7 +696,7 @@ func _build_menu(root: Control) -> void:
         # v0.2.6 بند ۳ — پیل «سازنده» از منوی اصلی حذف شد (دربارهٔ بازی فقط با دکمهٔ خودش)
 
         # پایین-راست: چیپ نسخه (#ver42 مرجع) — فقط در منو
-        var ver := _label("v0.4.0 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
+        var ver := _label("v0.4.1 — Godot 4", 10, Color(0.627, 0.686, 0.804, 0.55), font_semi)
         ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
         ver.grow_horizontal = Control.GROW_DIRECTION_BEGIN
         ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -858,6 +875,99 @@ func _settings_row(icon: String, txt: String) -> PanelContainer:
         p.add_child(h)
         return p
 
+# ================= v0.4.1 §2 — Aim-on-Fire: نشانه‌گیری با کشیدن انگشت روی دکمهٔ شلیک =================
+## قبلاً BtnFire فقط button_down/button_up داشت (نگه‌داشتن = شلیک روی قفلِ خودکارِ
+## زامبی و بازیکن نمی‌توانست نشانه را بالا/پایین ببرد — گزارش کاربر). حالا درگِ خام
+## لمس روی همان دکمه بردار جهت (بالا/پایین/چپ/راست) می‌سازد:
+##  · ایندکس لمسِ دکمه جدا از جوی‌استیک چپ نگه داشته می‌شود (touch_focus گودو)
+##  · شعاع ۵۰px + کف مردهٔ ۸px؛ بردار با طول ≤۱ emit می‌شود
+##  · رها کردن = fire_hold_changed(false) + aim_vec_changed(Vector2.ZERO)
+##  · رویدادهای شبیه‌سازی‌شده (device=−۱) نادیده — همان مرز v0.4.0 §1 جوی‌استیک
+##  · ماوس دسکتاپ هم پشتیبانی می‌شود (تست با ماوس)
+func _on_fire_gui_input(ev: InputEvent) -> void:
+        if ev.device == InputEvent.DEVICE_ID_EMULATION:
+                return
+        if ev is InputEventScreenTouch:
+                if ev.pressed:
+                        if _fire_touch_idx == -1:
+                                _fire_touch_idx = ev.index
+                                _fire_origin = ev.position
+                                _fire_aim_vec = Vector2.ZERO
+                                _fire_start_hold()
+                elif ev.index == _fire_touch_idx:
+                        _fire_release()
+                # v0.4.1 — accept_event روی خودِ کنترل (Control.accept_event) — از
+                # متد Hud صدا زده می‌شود چون اینجا به سیگنال gui_input وصلیم؛
+                # مانع نشتِ لمسِ دکمه به مسیر نشانه‌گیریِ صحنه در world.gd
+                btn_fire.accept_event()
+        elif ev is InputEventScreenDrag and ev.index == _fire_touch_idx:
+                _fire_update_drag(ev.position)
+                btn_fire.accept_event()
+        elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+                # پشتیبان دسکتاپ — emulate_touch_from_mouse رویداد لمسیِ شبیه‌سازی‌شده
+                # هم می‌سازد که در گارد بالا نادیده می‌شود؛ فقط ماوسِ واقعی این‌جا می‌آید
+                if ev.pressed and _fire_touch_idx == -1:
+                        _fire_touch_idx = 255
+                        _fire_mouse_active = true
+                        _fire_origin = ev.position
+                        _fire_aim_vec = Vector2.ZERO
+                        _fire_start_hold()
+                elif not ev.pressed and _fire_mouse_active:
+                        _fire_release()
+        elif ev is InputEventMouseMotion and _fire_mouse_active:
+                _fire_update_drag(ev.position)
+
+func _fire_start_hold() -> void:
+        fire_glyph.col = Color("#ffffff")
+        fire_glyph.queue_redraw()
+        fire_hold_changed.emit(true)
+
+func _fire_update_drag(pos: Vector2) -> void:
+        var d := pos - _fire_origin
+        var len_ := d.length()
+        if len_ > FIRE_AIM_R:
+                d = d / len_ * FIRE_AIM_R
+        fire_aim_dot.set_dir(d / FIRE_AIM_R)          # بازخورد بصری داخل حلقه
+        if len_ > FIRE_AIM_DEAD:
+                _fire_aim_vec = d / FIRE_AIM_R         # بردار جهت (طول ≤ ۱)
+        elif _fire_aim_vec != Vector2.ZERO:
+                _fire_aim_vec = Vector2.ZERO           # بازگشت داخل کف مرده = خنثی
+        aim_vec_changed.emit(_fire_aim_vec)
+
+func _fire_release() -> void:
+        if _fire_touch_idx == -1:
+                return                                 # نشستِ فعالی نیست — بی‌اثر
+        _fire_touch_idx = -1
+        _fire_mouse_active = false
+        _fire_aim_vec = Vector2.ZERO
+        fire_aim_dot.set_dir(Vector2.ZERO)
+        fire_glyph.col = UiKit.GOLD
+        fire_glyph.queue_redraw()
+        fire_hold_changed.emit(false)
+        aim_vec_changed.emit(Vector2.ZERO)
+
+## نشانگر دایره‌ای کوچک داخل حلقهٔ BtnFire — حین درگ به سمت جهت نشانه می‌لغزد
+## تا بازیکن بازخورد بصری واضحی از جهت هدف داشته باشد (فرزند تمام‌صفحهٔ BtnFire)
+class FireAimDot extends Control:
+        var dir := Vector2.ZERO
+
+        func _init() -> void:
+                mouse_filter = Control.MOUSE_FILTER_IGNORE
+                set_anchors_preset(Control.PRESET_FULL_RECT)
+
+        func set_dir(d: Vector2) -> void:
+                dir = d
+                queue_redraw()
+
+        func _draw() -> void:
+                if dir.length_squared() < 0.0004:
+                        return
+                var c := size / 2.0
+                var p := c + dir * 32.0
+                draw_line(c, p, Color(1.0, 0.85, 0.45, 0.30), 2.0, true)
+                draw_circle(p, 5.5, Color("#ffd873"))
+                draw_arc(p, 5.5, 0, TAU, 16, Color("#8a6a1a"), 1.3, true)
+
 ## کلید روشن/خاموش — بازطراحی کامل v0.2.6 بند ۵ (سبک هم‌سو با دکمه‌های بازی):
 ##  · قرصِ شیشه‌ای با قاب دوخطی: روشن = سبزِ برج با لبهٔ طلایی، خاموش = سرمه‌ای با لبهٔ فولادی
 ##  · دستهٔ گردِ گرادیانی + برق مشخصه + سایهٔ نرم — نشانگر دقیقاً وسط سر و تهِ قرص
@@ -867,6 +977,7 @@ class ToggleSwitch extends Control:
         signal toggled(on: bool)
         var on := true
         var _knob_x := 0.0          # موقعیت فعلی دسته (انیمیشن‌شده)
+        var _blend := 1.0           # v0.4.1 §1 — ۰=خاموش، ۱=روشن؛ رنگ‌ها بین دو حالت لرپ می‌شوند
         var _tw: Tween
         # v0.3.6 §8 — ضد دوبار‌تغییر: روی دستگاه لمسی گودو بعد از InputEventScreenTouch
         # یک InputEventMouseButton شبیه‌سازی‌شدهٔ «در همان فریم» هم می‌فرستد؛ با هر دو
@@ -881,6 +992,7 @@ class ToggleSwitch extends Control:
                 custom_minimum_size = Vector2(W, H)
                 size = custom_minimum_size
                 _knob_x = _target_x()
+                _blend = 1.0 if on else 0.0
 
         func _target_x() -> float:
                 # RTL: روشن = دسته نزدیک لبهٔ چپ (مثل کلیدهای فارسی)
@@ -915,46 +1027,66 @@ class ToggleSwitch extends Control:
                         _tw.kill()
                 # v0.3.6 §8 — انیمیشن حتی حین مکث مودال جریان دارد (تنظیمات داخل
                 # منوی توقف باز می‌شود؛ تویینِ پیش‌فرضِ متوقف‌شدنی دسته را می‌خواباند)
+                # v0.4.1 §1 — tween_method روی setter: در هر فریمِ انیمیشن (۰٫۱۴ ثانیه)
+                # _set_knob_x/_set_blend صدا زده می‌شود که queue_redraw می‌زنند؛
+                # قبلاً فقط پراپرتی تغییر می‌کرد و هیچ دوباره‌رسمی در حین انیمیشن رخ
+                # نمی‌داد (دسته و رنگ کلید «یک‌دفعه‌ای» عوض می‌شد — گزارش کاربر)
+                var from_x := _knob_x
+                var from_b := _blend
+                var to_b := 1.0 if on else 0.0
                 _tw = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT) \
                         .set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-                _tw.tween_property(self, "_knob_x", _target_x(), 0.14)
+                _tw.tween_method(_set_knob_x, from_x, _target_x(), 0.14)
+                _tw.parallel().tween_method(_set_blend, from_b, to_b, 0.14)
+
+        ## v0.4.1 §1 — ستترهای کمکی: علاوه بر تغییر مقدار، دوباره‌رسم هر فریم
+        func _set_knob_x(val: float) -> void:
+                _knob_x = val
+                queue_redraw()
+
+        func _set_blend(val: float) -> void:
+                _blend = val
+                queue_redraw()
 
         func _draw() -> void:
                 var cy := size.y / 2.0
                 var r := (H - PAD * 2.0) / 2.0
+                # v0.4.1 §1 — همهٔ رنگ‌ها با _blend بین روشن/خاموش لرپ می‌شوند تا
+                # گذر رنگ هم‌گام با حرکت دسته نرم و پیوسته باشد
+                var t := _blend
                 # بدنهٔ قرص — گرادیان عمودیِ ملایم + قاب دوخطی
-                var body_a := Color("#3ec46b") if on else Color("#2a3c6e")
-                var body_b := Color("#1e7a42") if on else Color("#141d3c")
+                var body_a := Color("#2a3c6e").lerp(Color("#3ec46b"), t)
+                var body_b := Color("#141d3c").lerp(Color("#1e7a42"), t)
                 var sb := StyleBoxFlat.new()
                 sb.bg_color = body_a.lerp(body_b, 0.5)
                 sb.set_corner_radius_all(H / 2.0)
-                sb.border_color = Color("#ffd873") if on else Color("#5b79c4")
+                sb.border_color = Color("#5b79c4").lerp(Color("#ffd873"), t)
                 sb.set_border_width_all(2)
-                sb.border_color.a = 0.9 if on else 0.75
+                sb.border_color.a = lerpf(0.75, 0.9, t)
                 sb.shadow_color = Color(0, 0, 0, 0.45)
                 sb.shadow_size = 4
                 sb.shadow_offset = Vector2(0, 2)
                 draw_style_box(sb, Rect2(Vector2.ZERO, size))
                 # نوار برق شیشه‌ای بالای قرص — حس هم‌سبکی با دکمه‌های آبی
-                var gloss := Color(1, 1, 1, 0.16 if on else 0.10)
+                var gloss := Color(1, 1, 1, lerpf(0.10, 0.16, t))
                 var gr := H / 2.0 - 4.0
                 draw_rect(Rect2(4.0, 3.0, size.x - 8.0, gr), gloss)
-                # نشانگر حالت: دو خط کوچک داخل بدنه (سبز=روشن، خاکستری‌آبی=خاموش)
-                if on:
-                        draw_circle(Vector2(size.x - PAD - r, cy), 2.2, Color("#eafff0"))
-                        draw_circle(Vector2(size.x - PAD - r - 6.0, cy), 2.2, Color("#eafff0", 0.55))
-                else:
-                        draw_circle(Vector2(PAD + r, cy), 2.2, Color("#9fb2dd", 0.5))
-                        draw_circle(Vector2(PAD + r + 6.0, cy), 2.2, Color("#9fb2dd", 0.28))
+                # نشانگر حالت: دو خط کوچک داخل بدنه — محو شدن نرم بین دو حالت
+                if t > 0.01:
+                        draw_circle(Vector2(size.x - PAD - r, cy), 2.2, Color("#eafff0", t))
+                        draw_circle(Vector2(size.x - PAD - r - 6.0, cy), 2.2, Color("#eafff0", 0.55 * t))
+                if t < 0.99:
+                        draw_circle(Vector2(PAD + r, cy), 2.2, Color("#9fb2dd", 0.5 * (1.0 - t)))
+                        draw_circle(Vector2(PAD + r + 6.0, cy), 2.2, Color("#9fb2dd", 0.28 * (1.0 - t)))
                 # هالهٔ زیر دسته — روشن/خاموش کاملاً تفکیک‌پذیر
-                var halo := Color(0.35, 0.95, 0.55, 0.35) if on else Color(0.12, 0.16, 0.3, 0.4)
+                var halo := Color(0.12, 0.16, 0.3, 0.4).lerp(Color(0.35, 0.95, 0.55, 0.35), t)
                 draw_circle(Vector2(_knob_x, cy), r + 1.5, halo)
                 # دستهٔ گرادیانی با سایه و برق
                 draw_circle(Vector2(_knob_x, cy + 1.2), r - 0.5, Color(0, 0, 0, 0.4))
-                draw_circle(Vector2(_knob_x, cy), r - 1.0, Color("#f2f6ff") if on else Color("#c2cede"))
+                draw_circle(Vector2(_knob_x, cy), r - 1.0, Color("#c2cede").lerp(Color("#f2f6ff"), t))
                 draw_circle(Vector2(_knob_x, cy - r * 0.34), r * 0.55, Color(1, 1, 1, 0.5))
                 draw_arc(Vector2(_knob_x, cy), r - 1.0, 0, TAU, 20,
-                        Color("#b98a1e") if on else Color("#485a7d"), 1.2, true)
+                        Color("#485a7d").lerp(Color("#b98a1e"), t), 1.2, true)
 
 ## بلندی صدا — بازطراحی هم‌سبک با کلیدهای جدید v0.2.6 (ارتفاع یکسان، جهت LTR مثل HTML)
 ## v0.3.6 §8 — لمس واقعی: کشیدن انگشت = InputEventScreenDrag (قبلاً نادیده گرفته
@@ -1449,6 +1581,8 @@ func set_menu_mode(v: bool) -> void:
         if v:
                 # v0.4.0 §1 — اگر انگشتی روی جوی‌استیک مانده، وضعیتِ نگه‌داشتن پاک شود
                 joystick.reset()
+                # v0.4.1 §2 — نشستِ درگِ نشانه‌گیریِ دکمهٔ شلیک هم پاک شود
+                _fire_release()
                 joystick.visible = false
                 btn_fire.visible = false
                 btn_stair.visible = false
@@ -1535,6 +1669,11 @@ func _process(_delta: float) -> void:
         # نمی‌گیرد و پس از بازگشت به بازی، آراش با آخرین سرعت خودش راه می‌رفت.
         if joystick.visible and not touch_ui:
                 joystick.reset()
+        # v0.4.1 §2 — مخفی‌شدن دکمهٔ شلیک (توقف/فروشگاه/کوله/دیالوگ): نشستِ درگِ
+        # نشانه‌گیری پاک شود؛ کنترلِ مخفی رویداد رهاییِ انگشت را هرگز نمی‌گیرد و
+        # بدون این ریست، بردارِ نشانه‌گیریِ کهنه پس از بازگشت به بازی می‌ماند
+        if btn_fire.visible and not touch_ui:
+                _fire_release()
         joystick.visible = touch_ui
         btn_fire.visible = touch_ui
         btn_stair.visible = _stair_avail and gameplay and not ui_blocked

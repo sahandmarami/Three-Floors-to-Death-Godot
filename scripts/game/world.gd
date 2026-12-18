@@ -57,6 +57,7 @@ var paused := false
 var move_amt := 0.0                # v0.3.0 — حرکت آنالوگ (−۱..+۱) از جوی‌استیک/کیبورد
 var _move_vel := 0.0               # v0.3.1 — سرعت نرم‌شدهٔ حرکت (شتاب/توقف طبیعی — بخش ۳)
 var fire_hold := false             # v0.3.0 — نگه‌داشتن دکمهٔ شلیک لمسی
+var fire_aim_vec := Vector2.ZERO   # v0.4.1 §2 — بردار نشانه‌گیریِ درگ روی دکمهٔ شلیک (Aim-on-Fire)
 var joystick_vec := 0.0            # آخرین مقدار جوی‌استیک (برای دموی رکورد)
 # ---- v0.3.1 بخش ۴ — سلامتی آرش: زامبی‌ها به خود بازیکن هم آسیب می‌زنند ----
 var player_hp := 100.0
@@ -301,6 +302,7 @@ func _ready() -> void:
         # v0.3.0 — کنترل جدید: جوی‌استیک آنالوگ + دکمهٔ شلیک + پله‌ها
         hud.move_vec_changed.connect(_on_move_vec_changed)
         hud.fire_hold_changed.connect(_on_fire_hold_changed)
+        hud.aim_vec_changed.connect(_on_fire_aim_changed)   # v0.4.1 §2 — Aim-on-Fire
         hud.stair_requested.connect(_on_stair_requested)
         hud.pause_pressed.connect(_on_pause_pressed)
         hud.fullscreen_pressed.connect(_toggle_fullscreen)
@@ -438,12 +440,31 @@ func _release_chase_all() -> void:
 func _on_fire_hold_changed(on: bool) -> void:
         fire_hold = on
 
+## v0.4.1 §2 — بردار نشانه‌گیری از کشیدن انگشت روی دکمهٔ شلیک (Aim-on-Fire)
+func _on_fire_aim_changed(d: Vector2) -> void:
+        # سلاح نیمه‌خودکار (کلت/شاتگان): شروعِ هر حرکتِ نشانه‌گیری = یک ضربهٔ مجاز
+        # تازه — قبلاً پس از ضربهٔ اول، درگ هیچ شلیک دیگری نمی‌گرفت و هدف‌گیریِ
+        # کشیدنی برای این سلاح‌ها عملاً بی‌اثر بود. آهنگ شلیک هنوز با fire_timer
+        # سقف می‌خورد؛ نگه‌داشتنِ بدون حرکت هرگز تکرار نمی‌شود.
+        if d != Vector2.ZERO and fire_aim_vec == Vector2.ZERO and fire_latch:
+                fire_latch = false
+        fire_aim_vec = d
+
 ## v0.3.0 — نشانه‌گیری خودکار دکمهٔ شلیک — v0.3.2 بخش ۳ بازنویسی:
 ## اولویت مطلق با «سمت نگاه» (facing_direction): گلوله هرگز به سمت مخالف نگاه
 ## شلیک نمی‌شود. اگر زامبی در سمت نگاه هست، همان هدف می‌شود (حتی اگر آن‌طرف
 ## زامبی نزدیک‌تری باشد). نبودِ هدف در سمت نگاه = ادامهٔ شلیک در همان جهت خالی.
 ## با رها شدن جوی‌استیک، آخرین جهت معتبر حفظ می‌شود (فقط نگاه، بدون حرکت).
+## v0.4.1 §2 — Aim-on-Fire: اگر انگشت روی دکمهٔ شلیک درگ شده (بردار غیرصفر)،
+## نشانه مستقیماً در امتداد همان بردار تنظیم می‌شود (player.position + dir*۲۶۰)
+## تا بازیکن بتواند راحت به بالا، پایین، چپ و راست هدف بگیرد؛ سقف زاویهٔ ۲۰°
+## در update_aim با _clamp_aim_angle حفظ می‌شود. قفل روی زامبی/سمت نگاه فقط
+## وقتی بردار خنثی است.
 func _auto_aim() -> void:
+        if fire_aim_vec != Vector2.ZERO:
+                mouse = player.position + fire_aim_vec.normalized() * 260.0
+                update_aim()
+                return
         var best_front: Node2D = null
         var bfd := INF
         var facing: int = player.facing_direction
@@ -2617,9 +2638,13 @@ func _process(delta: float) -> void:
         if want_fire:
                 var wfire: Dictionary = TFTD.WEAPONS[economy.current_weapon]
                 var is_auto := bool(wfire.get("auto", false))
+                # v0.4.1 §2 — نشانه‌گیریِ زنده در هر فریمِ نگه‌داشتن (بیرونِ قفلِ شلیک):
+                # برای سلاح نیمه‌خودکار، پس از ضربهٔ اول قفل بسته می‌شد و درگِ ادامهٔ
+                # انگشت دیگر جهتِ نشانه را عوض نمی‌کرد؛ حالا نشانه هر فریم دنبال
+                # بردارِ درگ می‌رود (فقط شلیک هنوز به قفل/آهنگ تیر respect می‌کند)
+                if fire_hold and not mouse_down:
+                        _auto_aim()
                 if is_auto or not fire_latch:
-                        if fire_hold and not mouse_down:
-                                _auto_aim()
                         try_shoot()
                         fire_latch = true
         else:

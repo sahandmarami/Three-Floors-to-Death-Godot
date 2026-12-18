@@ -645,6 +645,7 @@ func _ready() -> void:
         await _v037_checks()
         await _v038_checks()
         await _v039_checks()
+        await _v041_checks()
         print("== checks: ", checks, " fails: ", fails, " ==")
         get_tree().quit(0 if fails == 0 else 1)
 
@@ -1588,4 +1589,146 @@ func _v039_checks() -> void:
                         wins_ok = false
         check("v039 skyline window dots inside their building body", wins_ok)
 
+        world._on_exit_to_menu()
+
+# ================= v0.4.1 — انیمیشن نرم کلید تنظیمات + Aim-on-Fire =================
+func _v041_checks() -> void:
+        # ---------- §1 — کلید تنظیمات: دوباره‌رسمِ هر-فریم (گزارش کاربر: کلید «یک‌دفعه‌ای» عوض می‌شد) ----------
+        var tg := Hud.ToggleSwitch.new(true)
+        add_child(tg)
+        check("v041 toggle initial on at target x",
+                tg.on and absf(tg._knob_x - tg._target_x()) < 0.01)
+        var draws := [0]
+        tg.draw.connect(func() -> void: draws[0] += 1)
+        var x0: float = tg._knob_x
+        tg._flip()
+        check("v041 flip flips state", tg.on == false)
+        var tgt1: float = tg._target_x()          # هدفِ حالتِ جدید (پس از flip)
+        await get_tree().process_frame
+        await get_tree().process_frame
+        var mid_x: float = tg._knob_x
+        check("v041 knob moves gradually (not instant)",
+                absf(mid_x - x0) > 2.0 and absf(mid_x - tgt1) > 0.2,
+                "x0=%f mid=%f tgt=%f" % [x0, mid_x, tgt1])
+        check("v041 redraw fired during animation frames (queue_redraw via setters)",
+                draws[0] >= 2, "draws=" + str(draws[0]))
+        await get_tree().create_timer(0.25).timeout
+        check("v041 knob settles at target after 0.14s",
+                absf(tg._knob_x - tgt1) < 0.5, "x=%f" % tg._knob_x)
+        check("v041 color blend settles to off", tg._blend < 0.02, "blend=%f" % tg._blend)
+        tg._set_knob_x(30.0)
+        check("v041 _set_knob_x helper sets value", absf(tg._knob_x - 30.0) < 0.001)
+        tg._set_blend(0.5)
+        check("v041 _set_blend helper sets value", absf(tg._blend - 0.5) < 0.001)
+
+        # ---------- §2 — انیمیشن داخل مکث (TWEEN_PAUSE_PROCESS — تنظیمات داخل منوی توقف) ----------
+        var tg2 := Hud.ToggleSwitch.new(false)
+        add_child(tg2)
+        var x_a: float = tg2._knob_x
+        get_tree().paused = true
+        tg2._flip()
+        await get_tree().process_frame
+        await get_tree().process_frame
+        var moved_pause: bool = absf(tg2._knob_x - x_a) > 2.0
+        get_tree().paused = false
+        check("v041 toggle animates while tree paused (TWEEN_PAUSE_PROCESS)", moved_pause,
+                "x=%f -> %f" % [x_a, tg2._knob_x])
+        await get_tree().create_timer(0.25).timeout
+        check("v041 paused flip settles at target", absf(tg2._knob_x - tg2._target_x()) < 0.5)
+        tg.queue_free()
+        tg2.queue_free()
+
+        # ---------- §3 — Aim-on-Fire: بردار درگ روی دکمهٔ شلیک (سطح Hud) ----------
+        var hud := world.hud
+        check("v041 fire aim dot exists inside BtnFire", hud.fire_aim_dot != null)
+        var aims: Array = []
+        var cap2 := func(d: Vector2) -> void: aims.append(d)
+        hud.aim_vec_changed.connect(cap2)
+        var holds: Array = []
+        var cap3 := func(on: bool) -> void: holds.append(on)
+        hud.fire_hold_changed.connect(cap3)
+        hud._fire_origin = Vector2(54, 54)
+        hud._fire_touch_idx = 0
+        hud._fire_update_drag(Vector2(54, 104))          # درگ کامل ۵۰px رو به پایین
+        check("v041 drag down 50px = vec (0,+1)",
+                aims.size() >= 1 and aims[aims.size() - 1] == Vector2(0, 1.0),
+                "last=" + str(aims[aims.size() - 1] if aims.size() > 0 else Vector2.ZERO))
+        check("v041 world receives aim vec", world.fire_aim_vec == Vector2(0, 1.0))
+        check("v041 aim dot shows drag direction", hud.fire_aim_dot.dir.length() > 0.9)
+        hud._fire_update_drag(Vector2(54, 14))           # درگ ۴۰px رو به بالا
+        check("v041 drag up 40px = vec (0,-0.8)",
+                aims[aims.size() - 1].is_equal_approx(Vector2(0, -0.8)),
+                "last=" + str(aims[aims.size() - 1]))
+        hud._fire_update_drag(Vector2(62, 54))           # داخل کف مردهٔ ۸px
+        check("v041 back inside deadzone = zero vec", aims[aims.size() - 1] == Vector2.ZERO)
+        check("v041 world aim vec cleared in deadzone", world.fire_aim_vec == Vector2.ZERO)
+        hud._fire_release()
+        check("v041 release emits zero aim",
+                aims[aims.size() - 1] == Vector2.ZERO and world.fire_aim_vec == Vector2.ZERO)
+        check("v041 release emits fire_hold(false)",
+                holds.size() >= 1 and holds[holds.size() - 1] == false)
+        check("v041 aim dot cleared after release", hud.fire_aim_dot.dir == Vector2.ZERO)
+        hud.aim_vec_changed.disconnect(cap2)
+        hud.fire_hold_changed.disconnect(cap3)
+
+        # ---------- §4 — نشانه‌گیری در امتداد بردار (سطح World) + سقف زاویهٔ ۲۰° ----------
+        world.start_game()
+        world._on_intro_finished()
+        world.intro_active = false
+        world.subs.hide_now()
+        world.mode = "playing"
+        world.wave = 1
+        world.paused = false
+        world.zombies = []
+        world.spawn_queue = []
+        world.player.on_roof = false
+        world.player.downed = false
+        world.player.facing_direction = 1
+        await get_tree().process_frame
+        await get_tree().process_frame
+        # حتی با زامبی در سمت نگاه، بردارِ درگ اولویت دارد (قفل روی هدف ثابت = خیر)
+        var zx := world.player.position.x + 300.0
+        var z := world.spawn_zombie("normal")
+        z.position.x = zx
+        z.dead = false
+        world.fire_hold = true
+        world.fire_aim_vec = Vector2(0, -0.8)            # درگ رو به بالا
+        world._auto_aim()
+        var want := world.player.position + Vector2(0, -1.0) * 260.0
+        check("v041 auto-aim follows drag vector (not zombie lock)",
+                world.mouse.distance_to(want) < 2.0,
+                "mouse=" + str(world.mouse) + " want=" + str(want))
+        var max_up := deg_to_rad(float(TFTD.BALANCE.aim_max_up_deg))
+        check("v041 up-drag clamped to aim_max_up_deg ceiling",
+                absf(world.aim_angle - (-max_up)) < 0.02, "angle=%f" % world.aim_angle)
+        world.fire_aim_vec = Vector2(0.6, 0.8)           # درگ رو به پایین-راست
+        world._auto_aim()
+        var want2 := world.player.position + Vector2(0.6, 0.8).normalized() * 260.0
+        check("v041 down-right drag aims along vector",
+                world.mouse.distance_to(want2) < 2.0 and world.aim_angle > 0.3,
+                "angle=%f" % world.aim_angle)
+        world.fire_aim_vec = Vector2(-1.0, 0.0)          # درگ کامل رو به چپ
+        world._auto_aim()
+        check("v041 left drag aims left of player",
+                world.mouse.x < world.player.position.x - 200.0)
+
+        # ---------- §5 — نیمه‌خودکار: شروعِ درگ = یک ضربهٔ مجاز تازه (بدون تکرار) ----------
+        world.economy.current_weapon = "pistol"
+        world.fire_timer = 0.0
+        world.fire_latch = true
+        world.fire_aim_vec = Vector2.ZERO
+        var shots0: int = world.stats.shots
+        world._on_fire_aim_changed(Vector2(0, -0.8))
+        check("v041 drag start resets semi-auto latch", world.fire_latch == false)
+        await get_tree().process_frame
+        await get_tree().process_frame
+        check("v041 semi-auto fires exactly one shot on drag start",
+                world.stats.shots == shots0 + 1, "shots=%d" % world.stats.shots)
+        check("v041 semi-auto no repeat while holding after drag",
+                world.fire_latch == true)
+        # زامبی باید پس از شلیکِ رو به بالا هنوز زنده باشد (گلوله به آسمان رفته)
+        world.fire_hold = false
+        world.fire_aim_vec = Vector2.ZERO
+        check("v041 vertical aim shots don't hit ground zombie",
+                is_instance_valid(z) and not z.dead)
         world._on_exit_to_menu()
