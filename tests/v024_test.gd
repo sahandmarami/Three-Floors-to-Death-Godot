@@ -49,11 +49,12 @@ func _ready() -> void:
         var resume := _find_tex_btn(world.hud.pause_overlay, "PauseResume")
         check("pause resume TexBtn", resume != null and resume.texture_normal != null)
         var cart := world.hud.shop_top_btn
+        # v0.4.2 — انتظار همگام با نسخه‌های ۰٫۳٫۲+ (۵۲×۵۲ لمس‌پذیر؛ قبلاً ۴۶ بود)
         check("top bar cart button", cart != null and cart.texture_normal != null
-                and absf(cart.custom_minimum_size.x - 46.0) < 0.1)
+                and absf(cart.custom_minimum_size.x - 52.0) < 0.1)
         var pb := world.hud.pause_tex_btn
         check("top bar pause/play tex button", pb != null and pb.texture_normal != null)
-        check("night btn uses sheet icon", world.shop.night_btn != null and world.shop.night_btn.texture_normal != null)
+        check("night btn uses sheet icon", world.hud.night_btn != null and world.hud.night_btn.texture_normal != null)
 
         # ---------- بخش ۵: فروشگاه اصلی کوچک، بدون تب دستفروش ----------
         check("shop has no ped tab", not world.shop.tabs_box.has_node("tab_ped"))
@@ -61,16 +62,18 @@ func _ready() -> void:
         check("shop grid 2 columns", world.shop.grid.columns == 2)
         world.shop.open_panel("up")
         await get_tree().process_frame
-        check("shop width 300 (v0.2.5 کوچک‌تر)", world.shop.panel.custom_minimum_size.x == 300)
+        # v0.4.2 — انتظار همگام با v0.3.9 §4: پنل ساخت‌وساز ۱۹۰ بسته / ۲۵۰ باز
+        check("shop width 250 open (v0.3.9)", world.shop.panel.custom_minimum_size.x == 250)
         var sizes := true
         var uniform_h := true
         for c in world.shop.grid.get_children():
                 var b := c as Button
                 if b == null or b.custom_minimum_size == Vector2.ZERO:
                         continue
-                if b.custom_minimum_size.y != 124.0:
+                if b.custom_minimum_size.y != 110.0:
                         uniform_h = false
-        check("shop tiles uniform height 124 (v0.2.5)", uniform_h)
+        # v0.4.2 — انتظار همگام با کاشی ۱۱۲×۱۱۰ فعلی (قبلاً ۱۲۴ در v0.2.5)
+        check("shop tiles uniform height 110 (v0.3.x)", uniform_h)
         var scroll_h: float = world.shop.scroll.custom_minimum_size.y
         check("shop scroll max 2 rows (≤262, v0.2.5)", scroll_h <= 262.0, "h=" + str(scroll_h))
         world.shop._on_close()

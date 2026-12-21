@@ -77,6 +77,9 @@ var win_stat_lbls: Array = []
 var backpack_btn: UiKit.TexBtn        # v0.2.4 — آیکون کوله از شیت
 var shop_top_btn: UiKit.TexBtn          # v0.2.4 — دکمهٔ فروشگاه نوار بالا (سبد خرید)
 var pause_tex_btn: UiKit.TexBtn         # v0.2.4 — توقف/ادامه با آیکون شیت
+# v0.4.2 §2 — دکمهٔ «شب شود» (ماه) از پایین-راست به نوار بالا منتقل شد؛
+# چهارمین عضو گروه بالا-چپ، دقیقاً ۵۲×۵۲ و با همان فاصلهٔ ۸px سه دکمهٔ دیگر
+var night_btn: UiKit.TexBtn
 var fire_glyph: UiKit.Glyph             # v0.3.2 بخش ۴ — آیکون نشانه‌گیر دکمهٔ دایره‌ای شلیک
 var fire_aim_dot: FireAimDot            # v0.4.1 §2 — نشانگر جهت نشانه‌گیری داخل حلقهٔ دکمهٔ شلیک
 # v0.4.1 §2 — وضعیت لمسِ دکمهٔ شلیک؛ ایندکس لمسِ دکمه کاملاً جدا از جوی‌استیک چپ
@@ -353,15 +356,26 @@ func _build() -> void:
         left_group.add_child(backpack_btn)
 
         # صدا — گلیف برداری داخل قاب هم‌سبکِ آیکون‌های شیت (۵۲×۵۲ لمس‌پذیر)
+        # v0.4.2 §1 — بازسازی لایه‌های رینگ نشان‌های شیت: خط بیرونی تیره → رینگ آبی
+        # → خط درخشش داخلی + بدنهٔ تیره (Panel درونی) — قاب یکسان با کوله/توقف/شب
         mute_btn = UiKit.icon_button(52, 12, false)
         mute_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-        var msb := UiKit.icon_frame_style()
-        mute_btn.add_theme_stylebox_override("normal", msb)
+        mute_btn.add_theme_stylebox_override("normal", UiKit.icon_frame_style())
         mute_btn.add_theme_stylebox_override("hover", UiKit.icon_frame_style())
         var mp := UiKit.icon_frame_style()
-        mp.bg_color = Color("#0a1428")
+        mp.bg_color = Color("#0b6bc4")
         mute_btn.add_theme_stylebox_override("pressed", mp)
-        mute_glyph = _glyph("sound_on", 22, Color("#eaf2ff"))
+        var sheen := Panel.new()
+        sheen.name = "FrameInner"
+        sheen.set_anchors_preset(Control.PRESET_FULL_RECT)
+        sheen.offset_left = 6
+        sheen.offset_top = 6
+        sheen.offset_right = -6
+        sheen.offset_bottom = -6
+        sheen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        sheen.add_theme_stylebox_override("panel", UiKit.icon_frame_inner_style())
+        mute_btn.add_child(sheen)
+        mute_glyph = _glyph("sound_on", 26, Color("#eaf2ff"))
         mute_btn.add_child(UiKit.centered(mute_glyph))
         mute_btn.pressed.connect(_toggle_mute)
         left_group.add_child(mute_btn)
@@ -372,6 +386,20 @@ func _build() -> void:
         pause_tex_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         pause_tex_btn.pressed.connect(func() -> void: pause_pressed.emit())
         left_group.add_child(pause_tex_btn)
+
+        # v0.4.2 §2 — دکمهٔ «شب شود» (ماه) — از پایین-راست (کنار دکمهٔ شلیک) به
+        # نوار بالا منتقل شد تا پایین-راست فقط برای دکمهٔ شلیک خلوت بماند.
+        # عضو چهارم گروه بالا-چپ: ۵۲×۵۲، فاصلهٔ ۸، سیگنال night_pressed که
+        # world از قبل به _on_night_pressed وصل کرده است (v0.4.2: مسیر قدیمی
+        # shop.night_requested حذف شد). نمایانی/مخفی‌اش در _process همگام می‌شود.
+        night_btn = UiKit.icon_tex_button("icon_night.png", 52, "BpNight")
+        night_btn.tooltip_text = "شب شود — شروع موج بعد"
+        night_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        night_btn.visible = false
+        night_btn.pressed.connect(func() -> void:
+                world.audio.click()
+                night_pressed.emit())
+        left_group.add_child(night_btn)
 
         # ---------- دکمهٔ دایره‌ای رادیو — ستون چپ، شیار ۱ (mystBtn مرجع) ----------
         radio_btn = Button.new()
@@ -1684,6 +1712,11 @@ func _process(_delta: float) -> void:
         var radio_avail: bool = gameplay and radio_mode and radio_ok \
                 and not bool(world.economy.radio_done)
         radio_btn.visible = radio_avail and not ui_blocked
+        # v0.4.2 §2 — دکمهٔ «شب شود» در نوار بالا: فقط روز، بدون گذار شب،
+        # بدون هیچ رابط باز (فروشگاه باز/دستفروش/پیام آموزشی شب/توقف/کوله/رادیو)
+        # — همان شرط قبلی دکمهٔ شناور پایین-راست در shop_ui
+        night_btn.visible = gameplay and world.mode == "day" \
+                and not world.going_night and not ui_blocked
 
 func shop_panel_open() -> bool:
         return world != null and world.shop != null and world.shop.panel_open()

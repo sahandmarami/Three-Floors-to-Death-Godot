@@ -16,7 +16,8 @@ signal weapon_selected(id: String)
 signal use_slot_requested(slot: int)
 signal closed
 signal opened
-signal night_requested
+# v0.4.2 §2 — سیگنال night_requested حذف شد: دکمهٔ «شب شود» به نوار بالای hud
+# منتقل شد و از سیگنال hud.night_pressed استفاده می‌کند (یک مسیر واحد)
 
 var world: Node = null
 var font_black: FontFile
@@ -28,7 +29,7 @@ var root: Control
 var panel: PanelContainer
 var head_btn: Button
 var head_chev: UiKit.Glyph
-var night_btn: UiKit.TexBtn
+# v0.4.2 §2 — night_btn حذف شد: «شب شود» حالا در نوار بالای hud است (hud.night_btn)
 var tabs_box: GridContainer
 var grid: GridContainer
 var scroll: ScrollContainer
@@ -235,17 +236,8 @@ func _build_panel() -> void:
         head_btn.pressed.connect(toggle_panel)
         v.add_child(head_btn)
 
-## دکمهٔ آیکونی «ماه» — v0.2.4: آیکون مربعی «شب» از شیت کاربر (بدون بازطراحی)
-        night_btn = UiKit.icon_tex_button("icon_night.png", 56, "BpNight")
-        night_btn.tooltip_text = "شب شود — شروع موج بعد"
-        night_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-        night_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-        night_btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
-        night_btn.offset_right = -14
-        night_btn.offset_bottom = -14
-        night_btn.visible = false
-        night_btn.pressed.connect(func() -> void: night_requested.emit())
-        root.add_child(night_btn)
+## v0.4.2 §2 — دکمهٔ آیکونی «ماه» از این لایه حذف شد و به نوار بالای hud رفت
+## (عضو چهارم گروه بالا-چپ، ۵۲×۵۲) — پایین-راست فقط برای دکمهٔ شلیک خلوت ماند.
 
         # بدنهٔ بازشو: تب‌ها + کاشی‌ها + خط وضعیت
         var body := VBoxContainer.new()
@@ -1261,12 +1253,9 @@ func _process(_delta: float) -> void:
         # v0.3.5 §3 — بستن دیالوگ دستفروش بیرون از گیم‌پلی = آزادسازی درست قفل مودال
         if not gameplay and ped_dialog.visible:
                 close_ped_dialog()
-        # دکمهٔ شب شناور پایین-راست: فقط روز، پنل جمع، بدون دیالوگ/گذار شب/پیام آموزشی
-        var hint_open: bool = world.hud != null and world.hud.night_hint_overlay != null \
-                and world.hud.night_hint_overlay.visible
-        night_btn.visible = m == "day" and not world.going_night and not hint_open \
-                and not (panel.visible and not collapsed) and not ped_dialog.visible
-        # پیل بازگشایی دستفروش — فقط روز، وقتی دیالوگ بسته است
+        # v0.4.2 §2 — دکمهٔ شب حالا در نوار بالای hud است (hud.night_btn)؛
+        # شرط نمایانی‌اش در hud._process همگام می‌شود. اینجا فقط پیل بازگشایی
+        # دستفروش — فقط روز، وقتی دیالوگ بسته است
         var ped: Peddler = world.peddler
         ped_reopen.visible = (m == "day" and bool(world.economy.peddler.here)
                 and ped.phase == "stay" and not ped_dialog.visible)

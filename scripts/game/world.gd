@@ -324,7 +324,8 @@ func _ready() -> void:
         shop.weapon_selected.connect(select_weapon)
         shop.use_slot_requested.connect(use_item)
         shop.bubble_advanced.connect(_on_bubble_advanced)
-        shop.night_requested.connect(_on_night_pressed)
+        # v0.4.2 §2 — مسیر shop.night_requested حذف شد؛ دکمهٔ «شب شود» در نوار
+        # بالای hud است و از hud.night_pressed (وصل در بالای همین تابع) می‌گذرد
         # پنجرهٔ کوله‌پشتی + رادیو
         bp_ui = BackpackUi.new()
         bp_ui.world = self
@@ -1277,7 +1278,10 @@ func start_night() -> void:
         # v0.3.0 — بازگشت امن: اگر آرش روی بام/در حال پله است، قبل از تاریکی پایین می‌آید
         # (بستن مسیر در شب هیچ‌وقت باعث گیر افتادن شخصیت نمی‌شود — بند ۱۰ دستور)
         _safe_return_from_roof()
-        shop.night_btn.visible = false      # بلافاصله مخفی (hideDayPanel مرجع)
+        # v0.4.2 §2 — دکمهٔ شب در نوار بالای hud است؛ «بلافاصله مخفی» در همان فریم
+        # (hideDayPanel مرجع) + شرط نمایانی در hud._process از فریم بعد هم تأیید می‌کند
+        if hud != null and hud.night_btn != null:
+                hud.night_btn.visible = false
         if shop.ped_dialog_open():
                 shop.close_ped_dialog()     # dlg-on مرجع: با شروع شب دیالوگ بسته می‌شود
         # بدرقهٔ فروشنده — از همان سمتی که آمد (خط ۱۲۳۶۰ مرجع)
@@ -2183,7 +2187,7 @@ func use_item(i: int) -> void:
         economy.save_game()
         _update_hud()
 
-## بی‌سیمِ حملهٔ هوایی: بمبارانِ همهٔ زامبی‌های زنده (خط ۱۱۶۰۴)
+## کد قرمز (v0.4.2 §5 نام تازهٔ «بی‌سیمِ حملهٔ هوایی»): بمبارانِ همهٔ زامبی‌های زنده (خط ۱۱۶۰۴)
 func _use_airstrike() -> bool:
         var targets: Array = []
         for z in zombies:
@@ -2196,7 +2200,7 @@ func _use_airstrike() -> bool:
         flash = 0.6
         audio.missile_boom()
         audio.cs_whoosh()
-        _announce("حملهٔ هوایی!", "بمبارانِ کلِ صفحه — بگذار آسمان کارش را بکند!")
+        _announce("کد قرمز!", "بمباران آنی همهٔ زامبی‌های صفحه در یک لحظه!")
         for z in targets:
                 spawn_particles(z.position.x, z.position.y - 10, 14, Color("#ffb26e"), {"speed": 230, "life": 0.5, "size": 3, "grav": 320})
                 spawn_particles(z.position.x, z.position.y - 10, 6, Color(1, 0.941, 0.784, 0.95), {"speed": 170, "life": 0.35, "size": 2.4, "grav": 160})

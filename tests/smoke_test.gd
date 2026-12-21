@@ -397,19 +397,19 @@ func _ready() -> void:
         # پیام آموزشی شب — فقط در پایان روز اول نمایش داده می‌شود
         check("night hint shown once (day 1)", world.hud.night_hint_visible())
         # دکمهٔ شب زیر پیام آموزشی مخفی است (dlg-on مرجع)
-        check("night button hidden under hint", not world.shop.night_btn.visible)
+        check("night button hidden under hint", not world.hud.night_btn.visible)
         world.hud.night_hint_overlay.visible = false
         world._on_night_hint_ack()
         await get_tree().process_frame
-        # بعد از تأیید پیام، دکمهٔ طلایی شب در روز نمایان می‌شود (پایین-راست)
-        check("night button visible in day after ack", world.shop.night_btn.visible)
+        # بعد از تأیید پیام، دکمهٔ «شب شود» در نوار بالا نمایان می‌شود (v0.4.2 §2)
+        check("night button visible in day after ack", world.hud.night_btn.visible)
         check("night hint flag saved", world.economy.night_hint_shown and GameConfig.night_hint_shown)
         check("save carries nightHint", bool(Economy.load_save_data().get("nightHint", false)))
 
         # شب بعد
         world.start_night()
         check("going night", world.going_night)
-        check("night button hidden at night", not world.shop.night_btn.visible)
+        check("night button hidden at night", not world.hud.night_btn.visible)
         world.dayness = 0.07
         await get_tree().process_frame
         await get_tree().process_frame

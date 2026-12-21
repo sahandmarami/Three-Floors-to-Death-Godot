@@ -104,21 +104,40 @@ static func tex_button(file: String, height: float, id := "") -> TexBtn:
         return b
 
 ## دکمهٔ آیکون مربعی — برای کنترل‌های کوچک گیم‌پلی (نوار بالا/بستن پنجره‌ها)
+## v0.4.2 §1 — پرکردن کامل کادر مربع: قبلاً STRETCH_KEEP_ASPECT_CENTERED بود و
+## چون هنرِ شیت ~۱٫۰۹ نسبت‌دار است (۱۲۰۰×۱۰۹۶)، نشانِ آیکون ۵۲×۴۷٫۵ رسم می‌شد و
+## «کوچک‌تر از قابِ برداری هم‌ردیف» دیده می‌شد (گزارش کاربر). با STRETCH_SCALE
+## نشان دقیقاً side×side می‌شود و هر سه دکمهٔ بالا-چپ هم‌قاب و هم‌اندازه‌اند.
 static func icon_tex_button(file: String, side: float, id := "") -> TexBtn:
         var b := tex_button(file, side, id)
-        # مربع‌سازی کادر — تصویر خودش وسط کادر با نسبت درست می‌نشیند
+        # مربع‌سازی کادر — هنر داخل کادر تا لبه پر می‌شود (نسبت نزدیک مربع است)
         b.custom_minimum_size = Vector2(side, side)
+        b.stretch_mode = TextureButton.STRETCH_SCALE
         return b
 
 ## قاب هم‌سبک با آیکون‌های شیت — برای گلیف‌های برداری (مثل صدا) تا نوار بالا یکدست بماند
+## v0.4.2 §1 — بازسازی لایه‌لایهٔ رینگ نشان‌های شیت (نمونه‌برداری پیکسلی از
+## «icon_backpack.png» در زوم ×۵): خط بیرونی تیرهٔ ۲px → رینگ آبیِ #0f86f0 →
+## (خط درخشش و بدنهٔ تیره با «sheen_panel» در محل استفاده اضافه می‌شود)
+## شعاع ۱۲ هم‌ارز شعاع نشان‌های شیت در ۵۲px است.
 static func icon_frame_style() -> StyleBoxFlat:
         var sb := StyleBoxFlat.new()
-        sb.bg_color = Color("#0e1a38")
+        sb.bg_color = Color("#0f86f0")          # رینگ آبی — بیرونی‌ترین بدنه
         sb.set_corner_radius_all(12)
-        sb.border_color = Color("#3f8ce8")
-        sb.set_border_width_all(3)
+        sb.border_color = Color("#02071c")      # خط بیرونی تیرهٔ نشان‌ها
+        sb.set_border_width_all(2)
         sb.shadow_color = Color(0, 0, 0, 0.45)
         sb.shadow_size = 5
+        return sb
+
+## بدنهٔ تیرهٔ داخلی + خط درخشش — تکمیل‌کنندهٔ icon_frame_style برای شبیه‌سازی
+## کامل نشان‌های شیت؛ یک Panel با این استایل، داخل دکمه با حاشیهٔ ۶px می‌نشیند.
+static func icon_frame_inner_style() -> StyleBoxFlat:
+        var sb := StyleBoxFlat.new()
+        sb.bg_color = Color("#0a1636")          # بدنهٔ سرمهٔ تیره (وسط نشان)
+        sb.set_corner_radius_all(8)
+        sb.border_color = Color(0.42, 0.72, 1.0, 0.5)   # خط درخشش داخلی روشن
+        sb.set_border_width_all(1)
         return sb
 
 class TexBtn extends TextureButton:

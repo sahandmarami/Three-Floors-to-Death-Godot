@@ -24,7 +24,7 @@ func _ready() -> void:
         for pair in [["HudRight", hudn.get_node("TopBar/HudRight")],
                         ["HudLeft", hudn.get_node("TopBar/HudLeft")],
                         ["ShopPanel", world.shop.panel],
-                        ["NightBtn", world.shop.night_btn],
+                        ["NightBtn", world.hud.night_btn],
                         ["Backpack", world.shop.bp_box]]:
                 var n: Control = pair[1]
                 if n != null:
