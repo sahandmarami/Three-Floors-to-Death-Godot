@@ -184,26 +184,39 @@ const BUILD_DEFS := [
         {"tab": "sur", "kind": "medkit", "name": "کیت کمک‌های اولیه", "desc": "۷۰ جون برج را فوراً برمی‌گرداند — با کلیک/کلید کوله مصرف می‌شود"},
 ]
 
-# ---- کاشی‌های تصویری واقعی بازی (assets/images) — نگاشت مستند گزارش ShopArt ----
+# ---- کاشی‌های تصویری بازی — v0.4.3: آیکون‌های جدید فروشگاه (دارایی کاربر) ----
+# ۱۷ کاشی تازه در assets/images/shop — نگاشت دقیق به شناسهٔ فارسی هر کالا:
+#   تعمیر برج / سرعت شلیک / جون برج / ارتقای اسلحه / تله پایه / کلت / شاتگان /
+#   مسلسل / باتری / چراغ‌قوه / کنسرو / کیت کمک‌های اولیه / برجک تسلا /
+#   برجک موشک‌انداز / برجک شعله‌افکن / کد قرمز / ارتقای برجک‌ها
+# (پنج کلید battery/canned/tesla/missile/flame قبلاً کاشی نداشتند و برداری
+#  رسم می‌شدند — حالا همه هنر واقعی دارند)
 const TILE_TEX := {
-        "repair": "res://assets/images/asset_006_703516.png",
-        "speed": "res://assets/images/asset_007_708983.png",
-        "health": "res://assets/images/asset_008_714443.png",
-        "weapon": "res://assets/images/asset_009_720079.png",
-        "trap": "res://assets/images/asset_010_725617.png",
-        "pistol": "res://assets/images/asset_017_758581.png",
-        "shotgun": "res://assets/images/asset_011_729442.png",
-        "mg": "res://assets/images/asset_012_732306.png",
+        "repair": "res://assets/images/shop/tile_repair.png",
+        "speed": "res://assets/images/shop/tile_speed.png",
+        "health": "res://assets/images/shop/tile_health.png",
+        "weapon": "res://assets/images/shop/tile_weapon.png",
+        "trap": "res://assets/images/shop/tile_trap.png",
+        "pistol": "res://assets/images/shop/tile_pistol.png",
+        "shotgun": "res://assets/images/shop/tile_shotgun.png",
+        "mg": "res://assets/images/shop/tile_mg.png",
+        "battery": "res://assets/images/shop/tile_battery.png",
+        "flashlight": "res://assets/images/shop/tile_flashlight.png",
+        "canned": "res://assets/images/shop/tile_canned.png",
+        "medkit": "res://assets/images/shop/tile_medkit.png",
+        "tesla": "res://assets/images/shop/tile_tesla.png",
+        "missile": "res://assets/images/shop/tile_missile.png",
+        "flame": "res://assets/images/shop/tile_flame.png",
+        "airstrike": "res://assets/images/shop/tile_airstrike.png",
+        "turretUp": "res://assets/images/shop/tile_turret_up.png",
+        # سه برجک اصلی: بدون کاشی جدید در این بسته — فریم اول اسپرایت خودشان
         "gatling": "res://assets/turrets/turret_mg/sprite_001.png",
         "sniper": "res://assets/turrets/turret_sniper/sprite_001.png",
         "frost": "res://assets/turrets/turret_freeze/sprite_001.png",
-        "turretUp": "res://assets/images/asset_016_753808.png",
-        "medkit": "res://assets/images/asset_023_1409291.png",
-        "flashlight": "res://assets/images/asset_024_1415135.png",
+        # کالاهای کمیابِ بدون کاشی تازه — تصاویر قبلی حفظ شد
         "goldAmmo": "res://assets/images/asset_019_1380479.png",
         "vest": "res://assets/images/asset_033_1476807.png",
         "adrenaline": "res://assets/images/asset_022_1401949.png",
-        "airstrike": "res://assets/images/asset_028_1441189.png",
         "freezeBomb": "res://assets/images/asset_025_1420836.png",
         "helmet": "res://assets/images/asset_031_1461688.png",
         "backpack": "res://assets/images/asset_020_1387733.png",
@@ -396,6 +409,17 @@ const SHOT_SETS := {
 # با فلیپِ scaleای حول مبدأ، پایه سر جایش می‌ماند؛ muzzle = نوک لوله نسبت به همان
 # مبدأ (تأیید دیداری سه نوک لوله: 594,182 / 620,195 / 585,229 در فضای بافت).
 # تسلا/موشک‌انداز/شعله‌افکن مثل قبل برداری رسم می‌شوند.
+# ---- v0.4.3 §6 — سه برجک ویژه هم اسپرایتی شدند (دارایی کاربر: فریم‌های شفاف) ----
+# برداری قبلی حذف نمی‌شود (fallback)، فقط TURRET_SPRITES این سه را هم می‌گیرد:
+#   · شعله‌افکن 15 فریم 405×415 — ارتفاع محتوا 386px → scale 0.1425 (≈۵۵px بازی)؛
+#     پایهٔ سه‌پایه 183.9,400 · دهانهٔ لوله سوراخ‌دار 388,124
+#   · موشک‌انداز 13 فریم 400×446 — محتوا 417px → scale 0.1319؛
+#     پایه 200.0,431 · سلول پرتاب (جای خروج موشک از لوله‌ها) 385,106
+#   · تسلا 8 فریم 496×568 — محتوا 542px → scale 0.1015؛
+#     پایه 226.7,552 · گوی جلویی نورانی (نقطهٔ خروج آذرخش) 445,256
+# روش اندازه‌گیری: آستانهٔ آلفای ≥۱۲۸، سقف محتوا = ارتفاع بصری، مرکز نوار
+# تماس پایه از میانگین مرکزی ۴۰ ردیف آخر (همان روش تأییدشدهٔ سه برجک اصلی)؛
+# off = (w/2 − پایه) · muzzle = نقطهٔ خروج − پایه، در فضای بافت با y به پایین.
 const TURRET_SPRITES := {
         "gatling": {"dir": "res://assets/turrets/turret_mg", "scale": 0.1252,
                 "off": Vector2(68.5, -246.0), "muzzle": Vector2(342.5, -384.0), "frames": 8,
@@ -406,6 +430,15 @@ const TURRET_SPRITES := {
         "frost": {"dir": "res://assets/turrets/turret_freeze", "scale": 0.1093,
                 "off": Vector2(13.5, -253.0), "muzzle": Vector2(278.5, -344.0), "frames": 8,
                 "shadow": Vector2(19.2, 6.1)},
+        "tesla": {"dir": "res://assets/turrets/turret_tesla", "scale": 0.1015,
+                "off": Vector2(21.35, -268.0), "muzzle": Vector2(218.35, -296.0), "frames": 8,
+                "shadow": Vector2(14.2, 5.2)},
+        "missile": {"dir": "res://assets/turrets/turret_missile", "scale": 0.1319,
+                "off": Vector2(0.03, -208.0), "muzzle": Vector2(185.03, -325.0), "frames": 13,
+                "shadow": Vector2(14.8, 5.2)},
+        "flame": {"dir": "res://assets/turrets/turret_flame", "scale": 0.1425,
+                "off": Vector2(18.65, -192.5), "muzzle": Vector2(204.15, -276.0), "frames": 15,
+                "shadow": Vector2(16.1, 5.2)},
 }
 
 # ---- v0.2.8 بند ۵: نمای بیرونی برج از تصویر کاربر (کلید سبز → PNG شفاف) ----

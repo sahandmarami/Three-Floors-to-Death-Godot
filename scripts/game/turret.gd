@@ -57,8 +57,12 @@ func setup_after_add() -> void:
 func _ready() -> void:
         if TFTD.TURRET_SPRITES.has(type):
                 var sd: Dictionary = TFTD.TURRET_SPRITES[type]
+                # v0.4.3 §6 — نام فریم با padding سه‌رقمی (sprite_001..sprite_015):
+                # الگوی قبلی «sprite_00%d» برای فریم ۱۰ به بعد «sprite_0010» می‌ساخت
+                # و ست‌های ۱۳/۱۵ فریمی موشک‌انداز/شعله‌افکن هرگز کامل بار نمی‌شدند؛
+                # برای ست‌های ۸ فریمی همان نام‌های قبلی تولید می‌شود (بی‌اثر بر قدیمی‌ها)
                 for i in range(int(sd.frames)):
-                        var tex: Texture2D = load("%s/sprite_00%d.png" % [str(sd.dir), i + 1])
+                        var tex: Texture2D = load("%s/sprite_%03d.png" % [str(sd.dir), i + 1])
                         if tex == null:
                                 push_warning("[Turret] فریم اسپرایت نیست: " + str(sd.dir) + " #" + str(i + 1))
                                 return
@@ -224,6 +228,12 @@ func _tesla_discharge(zombies: Array) -> void:
         var rate: float = world.economy.turret_rate("tesla")
         var px := position.x
         var py := position.y - float(d.h)
+        # v0.4.3 §6 — آذرخش از «گوی جلویی» اسپرایت جدید تسلا خارج می‌شود
+        # (نه نقطهٔ برداری وسط برجک) — muzzle در defs روی گوی نورانی جلو نشسته است
+        if not sdef.is_empty():
+                var mzl := _muzzle_world()
+                px = mzl.x
+                py = mzl.y
         var hit_set: Array = []
         var n := 0
         for link in range(int(d.chain)):

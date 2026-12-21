@@ -237,15 +237,26 @@ func _build() -> void:
         root.add_child(topbar)
         _topbar_nodes = [topbar]
 
-        # گروه راست (لبهٔ راست فیزیکی): [موج][جون][سکه][فروشگاه] — v0.2.7 بند ۱۳:
-        # دکمهٔ فروشگاه در «گوشهٔ بالا-راست»، کنار سایر دکمه‌های رابط؛ قرص‌های
-        # اطلاعاتی (دکمه نیستند) به‌عنوان یک بلوک کنار هم می‌مانند. با لنگر
-        # TOP_RIGHT + رشد به چپ، در هر رزولوشنی دکمه در گوشه می‌ماند.
-        # توجه: گروه LTR می‌ماند چون RTL در گودو جای خود گروه را هم قرینه می‌کند؛
-        # ترتیب بچه‌ها دستی معادل RTL چیده شده و داخل قرص‌ها RTL است
-        var right_group := HBoxContainer.new()
+        # گروه راست — v0.4.3 §3 — بازطراحی کامل نوار وضعیت: سه قرصِ پراکندهٔ
+        # «مرحله / جون برج / سکه» + دکمهٔ فروشگاهِ جدا → «یک» نوار نئونِ پیوستهٔ
+        # هم‌خانوادهٔ دکمه‌های آبی بازی (بدنهٔ سرمه‌ای #0a1636 + رینگ آبی #0f86f0 +
+        # خط بیرونی تیره — همان لایه‌های icon_frame_style). نام HudRight حفظ شد
+        # (پروب ui به مسیر TopBar/HudRight وابسته است)؛ فقط نوع گره از HBox
+        # به PanelContainer (قاب نئون) تغییر کرد و بچه‌ها داخل StatusRow نشستند.
+        var right_group := PanelContainer.new()
         right_group.name = "HudRight"
-        right_group.add_theme_constant_override("separation", 9)
+        var bar_sb := StyleBoxFlat.new()
+        bar_sb.bg_color = Color("#0a1636")
+        bar_sb.set_corner_radius_all(14)
+        bar_sb.border_color = Color("#0f86f0")          # رینگ آبی نئون — هم‌خانوادهٔ دکمه‌ها
+        bar_sb.set_border_width_all(2)
+        bar_sb.shadow_color = Color(0, 0, 0, 0.5)
+        bar_sb.shadow_size = 6
+        bar_sb.content_margin_left = 10
+        bar_sb.content_margin_right = 7
+        bar_sb.content_margin_top = 4
+        bar_sb.content_margin_bottom = 4
+        right_group.add_theme_stylebox_override("panel", bar_sb)
         right_group.set_anchors_preset(Control.PRESET_TOP_RIGHT)
         right_group.grow_horizontal = Control.GROW_DIRECTION_BEGIN
         right_group.offset_right = -14
@@ -253,33 +264,46 @@ func _build() -> void:
         right_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
         topbar.add_child(right_group)
 
-        # ترتیب بچه‌ها در HBox از چپ: موج → جون → سکه → فروشگاه (گوشهٔ راست — بند ۱۳)
-        # داخل هر قرص RTL است تا آیکون سمت راست بنشیند
+        var bar_box := HBoxContainer.new()
+        bar_box.name = "StatusRow"
+        bar_box.add_theme_constant_override("separation", 9)
+        bar_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        right_group.add_child(bar_box)
 
-        # مرحله (#waveText)
-        var wave_pill := UiKit.hud_pill()
-        wave_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        # نشان قرمز مرحله — جمجمه + «مرحلهٔ n» (RTL: جمجمه راست، متن چپ)
+        var wave_badge := PanelContainer.new()
+        wave_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        wave_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        var wsb := StyleBoxFlat.new()
+        wsb.bg_color = Color("#7e1f14")
+        wsb.border_color = Color("#e0503c")
+        wsb.set_border_width_all(1)
+        wsb.set_corner_radius_all(11)
+        wsb.content_margin_left = 9
+        wsb.content_margin_right = 9
+        wsb.content_margin_top = 5
+        wsb.content_margin_bottom = 5
+        wave_badge.add_theme_stylebox_override("panel", wsb)
         var wave_box := HBoxContainer.new()
         wave_box.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        wave_box.add_theme_constant_override("separation", 7)
+        wave_box.add_theme_constant_override("separation", 6)
         wave_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        wave_box.add_child(_glyph("skull", 17, Color("#ff8d7a")))
-        wave_label = _rtl(_label("مرحله ۱", 14, Color("#eef2ff"), font_bold))
+        wave_box.add_child(_glyph("skull", 16, Color("#ffd9cf")))
+        wave_label = _rtl(_label("مرحله ۱", 14, Color("#ffece6"), font_bold))
         wave_box.add_child(wave_label)
-        wave_pill.add_child(wave_box)
-        right_group.add_child(wave_pill)
+        wave_badge.add_child(wave_box)
+        bar_box.add_child(wave_badge)
 
         # v0.3.5 §2 — قرص سلامتی آرش از نوار بالا حذف شد (دستور: نوار باید بالای سر
  # شخصیت باشد — در PlayerArash._draw رسم می‌شود و با آرش/دوربین حرکت می‌کند)
 
-        # جون برج (#healthBar داخل hud-item) — RTL: قلب راست، نوار وسط، متن چپ
-        var hp_pill := UiKit.hud_pill()
-        hp_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        # جون برج — v0.4.3 §3 — قلب + نوار سبز + متن؛ مستقیم روی بدنهٔ نوار نئون
         var hp_box := HBoxContainer.new()
         hp_box.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        hp_box.add_theme_constant_override("separation", 7)
+        hp_box.add_theme_constant_override("separation", 6)
         hp_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        hp_box.add_child(_glyph("heart", 17, UiKit.HEART_RED))
+        hp_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        hp_box.add_child(_glyph("heart", 16, UiKit.HEART_RED))
         var hp_track := Panel.new()
         var tsb := StyleBoxFlat.new()
         tsb.bg_color = Color("#160c0c")
@@ -301,40 +325,57 @@ func _build() -> void:
         hp_box.add_child(hp_track)
         hp_text = _rtl(_label("۱۰۰/۱۰۰", 12, Color("#eef2ff"), font_bold))
         hp_box.add_child(hp_text)
-        hp_pill.add_child(hp_box)
-        right_group.add_child(hp_pill)
+        bar_box.add_child(hp_box)
 
-        # قرص طلایی سکه (#coinItem) — RTL: آیکون راست، عدد چپ
-        var coin_pill := UiKit.hud_pill()
-        coin_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        # نشان طلایی سکه — v0.4.3 §3 — پس‌زمینهٔ طلایی پرکنتراست + عدد سرمه‌ای (INK)؛
+        # گلیف سکه داخل چیپ تیرهٔ کوچک تا روی طلایی بخواند
+        var coin_badge := PanelContainer.new()
+        coin_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        coin_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        var csb := StyleBoxFlat.new()
+        csb.bg_color = UiKit.GOLD
+        csb.border_color = Color("#8a5a12")
+        csb.set_border_width_all(1)
+        csb.set_corner_radius_all(11)
+        csb.content_margin_left = 8
+        csb.content_margin_right = 8
+        csb.content_margin_top = 4
+        csb.content_margin_bottom = 4
+        coin_badge.add_theme_stylebox_override("panel", csb)
         var coin_box := HBoxContainer.new()
         coin_box.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        coin_box.add_theme_constant_override("separation", 10)
+        coin_box.add_theme_constant_override("separation", 6)
         coin_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        coin_box.add_child(_glyph("coin", 27, Color.WHITE))
-        coins_label = _rtl(_label("۰", 20, UiKit.GOLD, font_black))
+        var coin_chip := PanelContainer.new()
+        coin_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        var ksb := StyleBoxFlat.new()
+        ksb.bg_color = Color("#241503")
+        ksb.set_corner_radius_all(12)
+        ksb.content_margin_left = 3
+        ksb.content_margin_right = 3
+        ksb.content_margin_top = 3
+        ksb.content_margin_bottom = 3
+        coin_chip.add_theme_stylebox_override("panel", ksb)
+        coin_chip.add_child(_glyph("coin", 14, Color.WHITE))
+        coin_box.add_child(coin_chip)
+        coins_label = _rtl(_label("۰", 16, UiKit.INK, font_black))
         coins_label.custom_minimum_size.x = 40
         coins_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         coin_box.add_child(coins_label)
-        coin_pill.add_child(coin_box)
-        right_group.add_child(coin_pill)
+        coin_badge.add_child(coin_box)
+        bar_box.add_child(coin_badge)
 
-        # فاصلهٔ یکنواخت بین بلوک اطلاعاتی و دکمهٔ فروشگاه (بند ۸/۱۳)
-        var info_gap := Control.new()
-        info_gap.custom_minimum_size = Vector2(8, 0)
-        info_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        right_group.add_child(info_gap)
-
-        # دکمهٔ فروشگاه — v0.2.7 بند ۱۳: «گوشهٔ بالا-راست» (آخرین عضو گروه راست،
-        # نزدیک‌ترین به لبهٔ فیزیکی)؛ v0.3.2 بخش ۲: ۵۲×۵۲ — محدودهٔ لمس مناسب انگشت
-        shop_top_btn = UiKit.icon_tex_button("icon_cart.png", 52, "ShopTopBtn")
+        # دکمهٔ فروشگاه/ساخت‌وساز — انتهای راست نوار؛ v0.4.3 §4: آیکون تازهٔ
+        # آبی‌نئون «آچار و چکش» (icon_shop_build.png) جای سبد خرید قدیمی؛
+        # ۵۲×۵۲ محدودهٔ لمس مناسب انگشت (v0.3.2 بخش ۲) حفظ شد
+        shop_top_btn = UiKit.icon_tex_button("icon_shop_build.png", 52, "ShopTopBtn")
         shop_top_btn.tooltip_text = "فروشگاه و ساخت‌وساز (B)"
         shop_top_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         shop_top_btn.pressed.connect(func() -> void:
                 if world != null and world.shop != null:
                         world.audio.click()
                         world.shop.toggle_from_key())
-        right_group.add_child(shop_top_btn)
+        bar_box.add_child(shop_top_btn)
 
         # گروه چپ (لبهٔ چپ فیزیکی، LTR تا لنگر قرینه نشود) — v0.2.6 بند ۸:
         # [کوله‌پشتی] [صدا] [توقف] — همه ۴۶×۴۶، فاصلهٔ ۸ یکسان؛ دکمهٔ فروشگاه به سمت راست منتقل شد

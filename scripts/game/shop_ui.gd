@@ -777,8 +777,9 @@ func is_consumable(id: String) -> bool:
         return id in ["airstrike", "freezeBomb", "adrenaline", "battery", "canned", "medkit"]
 
 # ================= پیل بازگشایی دست‌فروش — دکمهٔ مستقل سبز (بند ۶ v0.2.6) =================
-## دکمهٔ ورود به فروشگاه دست‌فروش: پس‌زمینهٔ سبزِ هم‌سو با دکمه‌های خرید شیت،
-## آیکون کیسهٔ واضح دقیقاً وسط، قاب و سایهٔ هم‌سبک رابط — بدون ساخت تصویر جدید
+## دکمهٔ ورود به فروشگاه دست‌فروش: قاب سبزِ هم‌سو با دکمه‌های خرید شیت،
+## v0.4.3 §4 — آیکون تازهٔ کاربر «icon_peddler.png» (نئون سبز، دوره‌گردِ
+## شنل‌پوش با فانوس) جای گلیف برداری کیسه — اندازهٔ درست‌نسبت داخل قاب ۵۶×۴۴
 func _build_ped_reopen() -> void:
         ped_reopen = Button.new()
         ped_reopen.name = "PedReopenBtn"
@@ -806,7 +807,17 @@ func _build_ped_reopen() -> void:
         var hv := CenterContainer.new()
         hv.set_anchors_preset(Control.PRESET_FULL_RECT)
         hv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        hv.add_child(_glyph("cart", 26, Color("#eafff0"), 1.15))
+        # v0.4.3 §4 — هنر واقعی دوره‌گرد (۴۳۱×۳۸۹) در قاب سبز؛ KEEP_ASPECT_CENTERED
+        # تا نسبت تصویر حفظ شود — هنر پس‌زمینهٔ شفاف دارد و روی سبز می‌نشیند
+        var ped_icon := TextureRect.new()
+        ped_icon.texture = UiKit.btn_tex("icon_peddler.png")
+        # EXPAND_IGNORE_SIZE ضروری است: پیش‌فرض EXPAND_KEEP_SIZE حداقلِ
+        # اندازهٔ بافت (۴۳۱×۳۸۹) را تحمیل می‌کرد و آیکون تمام‌صفحه می‌شد!
+        ped_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+        ped_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+        ped_icon.custom_minimum_size = Vector2(36, 32)
+        ped_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        hv.add_child(ped_icon)
         ped_reopen.add_child(hv)
         ped_reopen.set_anchors_preset(Control.PRESET_TOP_LEFT)
         ped_reopen.offset_left = 12
