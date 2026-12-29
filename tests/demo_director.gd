@@ -217,11 +217,11 @@ func _drive(s: int, st: float) -> void:
                                 world.peddler.reset()
                                 world.events.reset_all()
                                 world.economy.peddler.here = false
-                                # خطوط afterWave شب ۲ برای اجرای تمیزِ دمو علامت‌خورده می‌شوند
-                                # (این دیالوگ‌ها در بازی واقعی پس از رادیو در صف می‌مانند)
-                                for sid in StorySys.AFTER_WAVE.get(2, []):
-                                        world.story._seen[str(sid)] = true
-                                world.story._queued_play = {}
+                                # v0.4.4 — همهٔ خط‌های CSV علامت‌خورده می‌شوند تا دمو بدون
+                                # دیالوگ داستانی اجرا شود (در بازی واقعی در صف می‌مانند)
+                                for n in range(1, 103):
+                                        world.story._seen[n] = true
+                                world.story.reset_queue()
                         if st > 0.8 and _once("open_radio"):
                                 world._open_radio()
                         if st > 1.8 and _once("radio_tune"):

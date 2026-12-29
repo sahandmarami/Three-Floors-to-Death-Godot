@@ -1,0 +1,84 @@
+﻿line,scene_folder,file,character,voice,seconds,text
+1,01_shab1_shoroo,001_arshan.mp3,ارشان,Kasra,3.87,آرش، چراغا رو دیدی؟ بالاخره یه چیزی توی این شهر کار کرد.
+2,01_shab1_shoroo,002_arash.mp3,آرش,Javid,4.00,آره، فقط امیدوارم زامبیا هم از نور خوششون نیاد بیان مهمونی.
+3,01_shab1_shoroo,003_arshan.mp3,ارشان,Kasra,2.56,مهمونی رو ول کن، در رو چیکار کردی؟
+4,01_shab1_shoroo,004_arash.mp3,آرش,Javid,7.44,هرچی پیدا کردم گذاشتم پشتش. اگه باز شد، اول منو می‌خورن، تو وقت داری فرار کنی.
+5,01_shab1_shoroo,005_arshan.mp3,ارشان,Kasra,3.08,چه رفیق خوبی. نه، از بالا حواسم بهته.
+6,01_shab1_shoroo,006_arash.mp3,آرش,Javid,0.89,رادیو چی شد؟
+7,01_shab1_shoroo,007_arshan.mp3,ارشان,Kasra,4.10,هیچی. سه بار امتحان کردم. انگار کل دنیا خاموش شده.
+8,01_shab1_shoroo,008_arash.mp3,آرش,Javid,2.09,خب، پس امشب فقط خودمونیم.
+9,01_shab1_shoroo,009_arshan.mp3,ارشان,Kasra,2.14,...آرش، از سمت خیابون صدا میاد.
+10,01_shab1_shoroo,010_arash.mp3,آرش,Javid,4.41,می‌بینمشون. تو فقط بگو از کدوم طرف میان، بقیه‌ش با من.
+11,01_shab1_shoroo,011_arshan.mp3,ارشان,Kasra,3.32,باشه. شب اول رو رد کنیم، فردا یه فکری می‌کنیم.
+12,02_sobh_baad_shab1,012_arshan.mp3,ارشان,Kasra,0.78,زنده‌ای؟
+13,02_sobh_baad_shab1,013_arash.mp3,آرش,Javid,1.57,فکر کنم. تو چی؟
+14,02_sobh_baad_shab1,014_arshan.mp3,ارشان,Kasra,3.79,منم زنده‌ام، ولی نپرس چقدر خوابیدم. جوابش صفره.
+15,02_sobh_baad_shab1,015_arash.mp3,آرش,Javid,5.02,برج هنوز سرپاست، در هم نشکسته. برای شب اول بد نیست.
+16,02_sobh_baad_shab1,016_arshan.mp3,ارشان,Kasra,4.34,رادیو کار می‌کنه، ولی هیچ پیامی نیست. انگار فقط ما موندیم.
+17,02_sobh_baad_shab1,017_arash.mp3,آرش,Javid,5.72,ولش کن فعلاً. اول ورودی رو محکم‌تر کنیم، بعد می‌گردیم ببینیم دور و بر چی پیدا می‌شه.
+18,02_sobh_baad_shab1,018_arshan.mp3,ارشان,Kasra,4.21,باشه، ولی اگه امشب هم مثل دیشب باشه، من دیگه شوخی ندارم.
+19,02_sobh_baad_shab1,019_arash.mp3,آرش,Javid,1.38,دیشب شوخی داشتی؟
+20,02_sobh_baad_shab1,020_arshan.mp3,ارشان,Kasra,2.14,نه. فقط نمی‌خواستم بترسم.
+21,03_baad_shab2_forooshande1,021_arshan.mp3,ارشان,Kasra,2.48,آرش... دیدی؟ وایسادن.
+22,03_baad_shab2_forooshande1,022_arash.mp3,آرش,Javid,2.01,آره. دارن به برج نگاه می‌کنن.
+23,03_baad_shab2_forooshande1,023_arshan.mp3,ارشان,Kasra,1.52,به برج یا به آنتن؟
+24,03_baad_shab2_forooshande1,024_arash.mp3,آرش,Javid,2.19,نمی‌دونم. ولی خوشم نمیاد.
+26,03_baad_shab2_forooshande1,026_arash.mp3,آرش,Javid,1.49,من اسمم رو بهت نگفتم.
+28,03_baad_shab2_forooshande1,028_arash.mp3,آرش,Javid,1.20,آره. چرا؟
+30,03_baad_shab2_forooshande1,030_arshan.mp3,ارشان,Kasra,1.10,تو از کجا می‌دونی؟
+32,03_baad_shab2_forooshande1,032_arshan.mp3,ارشان,Kasra,1.65,اسم تو رو از کجا می‌دونست؟
+33,03_baad_shab2_forooshande1,033_arash.mp3,آرش,Javid,0.57,نمی‌دونم.
+34,03_baad_shab2_forooshande1,034_arshan.mp3,ارشان,Kasra,1.65,این جوابت رو دوست ندارم.
+35,03_baad_shab2_forooshande1,035_arash.mp3,آرش,Javid,1.02,منم دوست ندارم.
+36,04_baad_shab3_anten_fanoos,036_arshan.mp3,ارشان,Kasra,4.52,آرش، بیا بالا یه چیزی رو ببین. رادیو یه صدای عجیب می‌ده.
+37,04_baad_shab3_anten_fanoos,037_arash.mp3,آرش,Javid,0.78,صدای چی؟
+38,04_baad_shab3_anten_fanoos,038_arshan.mp3,ارشان,Kasra,5.77,نمی‌دونم، مثل یه سوت خیلی آروم. وقتی شلیک می‌کردی، صداش عوض می‌شد.
+39,04_baad_shab3_anten_fanoos,039_arash.mp3,آرش,Javid,2.19,یعنی آنتن داره یه چیزی رو می‌گیره؟
+40,04_baad_shab3_anten_fanoos,040_arshan.mp3,ارشان,Kasra,3.47,یا داره یه چیزی رو می‌فرسته. هر دوش ترسناکه.
+42,04_baad_shab3_anten_fanoos,042_arash.mp3,آرش,Javid,1.25,چرا شب پنجم؟
+44,04_baad_shab3_anten_fanoos,044_arshan.mp3,ارشان,Kasra,2.46,تو از کجا می‌دونی تا اون شب زنده می‌مونیم؟
+46,04_baad_shab3_anten_fanoos,046_arash.mp3,آرش,Javid,3.68,این نشونه روی کیفت... قبلاً دیدمش.
+48,05a_entekhab_barresi,048_arash.mp3,آرش,Javid,7.92,پایهٔ آنتن گرمه. ارشان، این فقط یه تیکه فلز نیست. یه چیزی داره ازش رد می‌شه.
+49,05a_entekhab_barresi,049_arshan.mp3,ارشان,Kasra,1.46,خب خاموشش کنیم؟
+50,05a_entekhab_barresi,050_arash.mp3,آرش,Javid,2.74,نمی‌دونم خاموش کردنش بهتره یا بدتر.
+51,05b_entekhab_esterahat,051_arshan.mp3,ارشان,Kasra,3.34,امشب رو بخوابیم. فردا با سر سالم میایم سراغش.
+52,05b_entekhab_esterahat,052_arash.mp3,آرش,Javid,3.13,باشه. ولی اگه اون صدا قطع نشد، خودم میام بالا.
+54,06_baad_shab4_payam_nesfe,054_arshan.mp3,ارشان,Kasra,2.46,شنیدی؟ بالاخره یه نفر!
+55,06_baad_shab4_payam_nesfe,055_arash.mp3,آرش,Javid,2.04,صبر کن. دوباره پخش نمی‌شه؟
+56,06_baad_shab4_payam_nesfe,056_arshan.mp3,ارشان,Kasra,5.46,نه، قطع شد. «یک‌هزار و چهار» یعنی چی؟ «باد بگیرد» یعنی چی؟
+57,06_baad_shab4_payam_nesfe,057_arash.mp3,آرش,Javid,3.27,شاید عدد کامل نیست. یه تیکه‌ش رو نشنیدیم.
+58,06_baad_shab4_payam_nesfe,058_arshan.mp3,ارشان,Kasra,3.97,خب پیداش کنیم. شاید یه پناهگاهه، شاید آدم زنده‌ست.
+59,06_baad_shab4_payam_nesfe,059_arash.mp3,آرش,Javid,4.96,یا شاید کسیه که نمی‌خواد کامل شنیده بشه. عجله نکن.
+61,06_baad_shab4_payam_nesfe,061_arash.mp3,آرش,Javid,2.64,هر بار با یه چهره میای. تو کی هستی؟
+63,06_baad_shab4_payam_nesfe,063_arash.mp3,آرش,Javid,1.75,دربارهٔ آنتن چی می‌دونی؟
+65,06_baad_shab4_payam_nesfe,065_arash.mp3,آرش,Javid,0.73,کدوم عدد؟
+67,06_baad_shab4_payam_nesfe,067_arshan.mp3,ارشان,Kasra,1.04,اون طرف کیه؟
+69,06_baad_shab4_payam_nesfe,069_arshan.mp3,ارشان,Kasra,2.12,اینا از کجا می‌دونن ما چی شنیدیم؟
+70,06_baad_shab4_payam_nesfe,070_arash.mp3,آرش,Javid,1.36,همین سؤال منم هست.
+71,07_kook_radio,071_arshan.mp3,ارشان,Kasra,4.39,آرش، رادیو رو بیار. شاید اگه بچرخونمش، بقیهٔ پیام رو بشنویم.
+72,07_kook_radio,072_arash.mp3,آرش,Javid,4.31,آروم بچرخون. اون عدد نصفه بود، نزدیک همون بگرد.
+73,07_kook_radio,073_arshan.mp3,ارشان,Kasra,4.94,صدا داره صاف می‌شه... وایسا، وایسا، همین‌جاست!
+75,07_kook_radio,075_arshan.mp3,ارشان,Kasra,5.51,شنیدی؟ ایستگاه شمال! یعنی یه جایی هست، یه نفر هست!
+76,07_kook_radio,076_arash.mp3,آرش,Javid,3.74,شنیدم. ولی پیامش قدیمیه یا جدیده، نمی‌دونم.
+77,07_kook_radio,077_arshan.mp3,ارشان,Kasra,3.71,هرچی هست، از هیچی بهتره. حداقل یه جهت داریم.
+78,07_kook_radio,078_arash.mp3,آرش,Javid,5.69,باشه. ولی اول باید از این برج زنده بیایم بیرون، بعد دنبال ایستگاه شمال می‌گردیم.
+79,08_shab5_khamooshi,079_arshan.mp3,ارشان,Kasra,1.54,آرش! برق رفت!
+80,08_shab5_khamooshi,080_arash.mp3,آرش,Javid,2.17,می‌بینم. فانوس رو روشن کن.
+81,08_shab5_khamooshi,081_arshan.mp3,ارشان,Kasra,4.28,فانوس... همونی که اون پیرمرده گفت شب پنجم لازممون می‌شه؟
+82,08_shab5_khamooshi,082_arash.mp3,آرش,Javid,0.68,آره، همون.
+83,08_shab5_khamooshi,083_arshan.mp3,ارشان,Kasra,1.67,خب، این دیگه اتفاقی نیست.
+84,08_shab5_khamooshi,084_arash.mp3,آرش,Javid,8.41,نه، نیست. ولی الان وقت فکر کردن بهش نیست. صداها از سمت در اصلیه، حواست اون طرف باشه.
+85,08_shab5_khamooshi,085_arshan.mp3,ارشان,Kasra,1.36,از بالا هیچی نمی‌بینم.
+86,08_shab5_khamooshi,086_arash.mp3,آرش,Javid,4.00,پس به صدام گوش بده. هر وقت گفتم، شلیک کن.
+87,08_shab5_khamooshi,087_arshan.mp3,ارشان,Kasra,2.56,باشه. فقط تو هم نرو جلوتر از این.
+89,09_ghabl_shab6_akharin_shab,089_arash.mp3,آرش,Javid,1.85,از کجا می‌دونی چقدر سکه دارم؟
+91,09_ghabl_shab6_akharin_shab,091_arshan.mp3,ارشان,Kasra,1.12,جنس‌هات سالمن؟
+93,09_ghabl_shab6_akharin_shab,093_arash.mp3,آرش,Javid,1.80,چرا همیشه قبل از غروب می‌ری؟
+95,09_ghabl_shab6_akharin_shab,095_arshan.mp3,ارشان,Kasra,4.44,آرش، ستون اصلی ترک برداشته. این برج یه شب دیگه دووم نمیاره.
+96,09_ghabl_shab6_akharin_shab,096_arash.mp3,آرش,Javid,2.30,می‌دونم. ماشین رو آماده کردم.
+97,09_ghabl_shab6_akharin_shab,097_arshan.mp3,ارشان,Kasra,1.62,خب پس بریم. چرا موندیم؟
+98,09_ghabl_shab6_akharin_shab,098_arash.mp3,آرش,Javid,5.90,چون اگه الان بریم، توی تاریکی گیر می‌کنیم. یه شب دیگه می‌مونیم، صبح راه می‌افتیم.
+99,09_ghabl_shab6_akharin_shab,099_arshan.mp3,ارشان,Kasra,0.89,مطمئنی؟
+100,09_ghabl_shab6_akharin_shab,100_arash.mp3,آرش,Javid,2.53,نه. ولی راه بهتری هم نداریم.
+101,09_ghabl_shab6_akharin_shab,101_arshan.mp3,ارشان,Kasra,4.88,باشه. آخرین شب اینجاست. دلم براش تنگ می‌شه، با اینکه نیمه‌کاره بود.
+102,09_ghabl_shab6_akharin_shab,102_arash.mp3,آرش,Javid,0.42,منم.

@@ -51,11 +51,10 @@ func _draw() -> void:
         var bx := TFTD.TOWER_BASE_HALF + 34.0
         draw_rect(Rect2(TFTD.TOWER_X - bx, y0, bx * 2.0, y1 - y0), Color(0.9, 0.3, 0.25, 0.16))
 
-        # ---- غیرمجاز: چاله‌ها ----
-        if world.scenery != null:
-                for pd in world.scenery.puddles:
-                        var pw := float(pd.w) / 2.0 + 8.0
-                        draw_rect(Rect2(float(pd.x) - pw, y0, pw * 2.0, y1 - y0), Color(0.9, 0.3, 0.25, 0.14))
+        # ---- غیرمجاز: چاله‌ها — v0.4.4 از ثابت مرجع (Scenery دیگر داده ندارد) ----
+        for pd in TFTD.SCENERY_PUDDLES:
+                var pw := float(pd.w) / 2.0 + 8.0
+                draw_rect(Rect2(float(pd.x) - pw, y0, pw * 2.0, y1 - y0), Color(0.9, 0.3, 0.25, 0.14))
 
         # ---- غیرمجاز: دایرهٔ برجک‌های موجود (جایگاه پر) ----
         for t in world.turrets:

@@ -31,6 +31,8 @@ func _ready() -> void:
         print("== TFTD v0.2.6 test ==")
         var scene: PackedScene = load("res://scenes/main.tscn")
         world = scene.instantiate()
+        # v0.4.4 — دیالوگ داستانی در این تستِ رابط سرکوب می‌شود (تست دیالوگ = v027/smoke)
+        world.story.suppress = true
         add_child(world)
         await get_tree().process_frame
         await get_tree().process_frame
@@ -170,10 +172,10 @@ func _ready() -> void:
                         ok46 = false
         check("top icon buttons uniform 46x46", ok46)
 
-        # ---------- بند ۷: سربرگ ساخت‌وساز ----------
-        check("build header height >= 48", world.shop.head_btn.custom_minimum_size.y >= 48.0,
-                str(world.shop.head_btn.custom_minimum_size))
-        check("build header has explicit title", world.shop.head_btn.get_child_count() > 0)
+        # ---------- بند ۷ — v0.4.4: سربرگ متنی حذف شد؛ پنل فقط تب‌ها/کاشی‌هاست و
+        # باز/بسته فقط با دکمهٔ آیکونی زیر نوار بالا ----------
+        check("build panel has no text header (icon-only toggle)",
+                not world.shop.panel.has_node("PV/BpHead"))
 
         # ---------- بند ۶: دستفروش ----------
         world.mode = "day"

@@ -20,11 +20,16 @@ func _ready() -> void:
         var scene: PackedScene = load("res://scenes/main.tscn")
         world = scene.instantiate()
         add_child(world)
+        # v0.4.4 — دیالوگ داستانی در تستِ گیم‌پلی قطعیِ smoke سرکوب می‌شود
+        # (پوشش خودِ سیستم دیالوگ: چک‌های DialogueData در بخش ۵ + صحنهٔ صبح در v027_test)
+        world.story.suppress = true
         await get_tree().process_frame
         await get_tree().process_frame
 
         check("autoload GameConfig", GameConfig.ORIGINAL_CANVAS == Vector2i(960, 560))
-        check("scenery stars = 80", world.scenery.stars.size() == 80)
+        # v0.4.4 — Scenery فقط رعدوبرق است؛ پس‌زمینه = ویدیوی شهری + نوار خیابان
+        check("scenery = lightning-only layer (v0.4.4)", world.scenery != null
+                and world.ground_strip.visible == world.backdrop.available)
         check("fa_num", Gfx.fa_num(12) == "۱۲")
         check("arash frames = 6", world.player.frames.size() == 6)
         check("initial gatling turret", world.turrets.size() == 1 and world.turrets[0].type == "gatling"
@@ -291,14 +296,12 @@ func _ready() -> void:
                 str(world.peddler_stock.size()))
         world.peddler.position.x = TFTD.TOWER_X - 84.0
         world.peddler.talk()
-        check("peddler talk line 0 via subtitles", world.subs.visible_line() and world.subs.is_blocking())
-        world._on_bubble_advanced()  # لمس → بخش/خط بعدی
-        world._on_bubble_advanced()
-        world._on_bubble_advanced()
-        check("peddler talk line 1 shown", str(TFTD.PED_LINES[1]) != "")
-        world._on_bubble_advanced()
-        world._on_bubble_advanced()
-        world._on_bubble_advanced()
+        # v0.4.4 — گفت‌وگوی فروشنده از صف داستان CSV پخش می‌شود؛ رسیدن فروشنده
+        # دیگر زیرنویس مستقل نمی‌سازد و فروشگاه با گام «shop» صحنه باز می‌شود
+        check("peddler arrival is story-driven (no old subtitle)",
+                not world.subs.visible_line() and world.peddler.phase == "talk")
+        check("peddler lines live in DialogueData (102)", DialogueData.LINES.size() == 102)
+        world.story_open_peddler_shop()
         # v0.2.4 — تب دستفروش حذف شد؛ فروشگاهِ فروشنده فقط پنجرهٔ خودش است
         check("peddler shop opens (stay + own window)", world.peddler.phase == "stay"
                 and world.shop.ped_dialog_open() and world.shop.ped_rows.size() == world.peddler_stock.size())
@@ -583,19 +586,31 @@ func _ready() -> void:
         cine.finish()
         await get_tree().process_frame
 
-        # ---------- بخش ۵: داستان فصل ۱ ----------
-        check("story system exists (v0.2.3)", world.story != null)
-        check("story registry size = 26 (v0.2.3)", StorySys.DLG.size() == 26, str(StorySys.DLG.size()))
-        check("afterWave ids waves 1..5 (v0.2.3)",
-                StorySys.AFTER_WAVE.size() == 5 and StorySys.AFTER_WAVE.has(5))
-        check("story line voice keys match reference (v0.2.3)",
-                str(StorySys.DLG["CH1_N02_PAUSE_01"].v) == "w44n2a"
-                and str(StorySys.DLG["M1_03"].v) == "w44m1c"
-                and str(StorySys.DLG["CH1_N06_END_03"].v) == "t30n1")
-        check("story text exact N04 (v0.2.3)",
-                str(StorySys.DLG["CH1_N04_RADIO_01"].text).begins_with("توجه... این فرکانس"))
-        var v44 := world.audio.VOICE_CLIPS.has("w44n2a") and world.audio.VOICE_CLIPS.has("w44m1c") \
-                and world.audio.VOICE_CLIPS.has("n30a") and world.audio.VOICE_CLIPS.has("r30r") \
+        # ---------- بخش ۵: داستان فصل ۱ (v0.4.4 — صدای واقعی ۱۰۲ خط) ----------
+        check("story system exists (v0.4.4)", world.story != null)
+        check("dialogue data: 102 lines from two CSVs", DialogueData.LINES.size() == 102,
+                str(DialogueData.LINES.size()))
+        check("dialogue data: 10 scenes", DialogueData.SCENES.size() == 10,
+                str(DialogueData.SCENES.size()))
+        check("dialogue data: 7 speakers", DialogueData.SPEAKERS.size() == 7,
+                str(DialogueData.SPEAKERS.size()))
+        check("morning scenes for waves 1..5 (v0.4.4)",
+                StorySys.MORNING_SCENE.size() == 5 and StorySys.MORNING_SCENE.has(5))
+        var line53: Dictionary = {}
+        var line74: Dictionary = {}
+        for L in DialogueData.LINES:
+                if int(L.n) == 53:
+                        line53 = L
+                if int(L.n) == 74:
+                        line74 = L
+        check("radio 053 = real voice message",
+                str(line53.get("folder", "")) == "radio" and str(line53.get("file", "")) == "053_radio.wav"
+                and str(line53.get("text", "")).begins_with("توجه... این فرکانس"))
+        check("radio 074 = full message after tuning",
+                str(line74.get("folder", "")) == "radio" and str(line74.get("file", "")) == "074_radio.wav")
+        check("legacy CH_END lines kept for cinematic end",
+                str(StorySys.DLG["CH1_N06_END_03"].v) == "t30n1" and StorySys.CH_END.size() == 3)
+        var v44 := world.audio.VOICE_CLIPS.has("w44n2a") and world.audio.VOICE_CLIPS.has("n30a") \
                 and world.audio.VOICE_CLIPS.has("t30a1") and world.audio.VOICE_CLIPS.has("pd1i1")
         check("story voice clips migrated (v0.2.3)", v44)
         check("who p is Arash (v0.2.3)", str(world.subs.WHO["p"].name) == "آرش")
@@ -876,8 +891,9 @@ func _v032_checks() -> void:
                         else:
                                 world.cancel_placement(false)
                 # نوار حین نصب باید جمع‌شده باشد و پس از پایان هم سر جای خودش بماند
+                # v0.4.4 — سربرگ متنی حذف شد؛ فقط خود پنل و پایان موفق نصب
                 check("v032 build bar intact after %s install" % kind, world.shop.panel != null
-                        and world.shop.head_btn != null and done, str(done))
+                        and done, str(done))
         check("v032 all three turrets install with compact bar", installed == 3, str(installed))
         check("v032 compact bar width during gameplay (≤250)", world.shop.panel.custom_minimum_size.x <= 250)
         for t3 in world.turrets:
@@ -1022,18 +1038,19 @@ func _v036_checks() -> void:
         check("v036 aim_max_up_deg untouched", float(TFTD.BALANCE.aim_max_up_deg) == 20.0)
 
         # ---------- §2 — پس‌زمینهٔ ویدیویی: بازیابی‌پذیری محافظ + لایه‌ها ----------
+        # v0.4.4 — محافظ FPS فقط نوار خیابان را باز/بسته می‌کند (fallback وکتوری حذف شد)
         check("v036 video is main layer at start", world.backdrop.video_should_show()
-                and world.scenery.backdrop_on and world.ground_strip.visible)
+                and world.ground_strip.visible)
         world.backdrop._disable_video_temporarily(9.0)
         check("v036 guard disables temporarily", not world.backdrop.video_should_show())
         world._process(0.016)           # هم‌سویی دوطرفهٔ محیط
-        check("v036 scenery takes over when video off",
-                not world.scenery.backdrop_on and not world.ground_strip.visible)
+        check("v036 street strip hides when video off",
+                not world.ground_strip.visible)
         world.backdrop.available = true
         world.backdrop._disabled = false
         world._process(0.016)
         check("v036 video auto-restores (recoverable)", world.backdrop.video_should_show()
-                and world.scenery.backdrop_on and world.ground_strip.visible)
+                and world.ground_strip.visible)
         check("v036 ground strip below buildings (measured 466)",
                 GroundStrip.STRIP_TOP == 466.0 and GroundStrip.STRIP_TOP < TFTD.GROUND_Y)
 
@@ -1485,21 +1502,19 @@ func _v039_checks() -> void:
         check("v039 blade tile stays removed", not blade_in_shop)
         check("v039 exactly one trap tile (trap/up)", trap_tiles == 1)
 
-        # ---------- §4 — سربرگ ساخت‌وساز: عرض جمع‌شدهٔ ۱۹۰ + فاصلهٔ ۸px ----------
+        # ---------- §4 — سربرگ حذف‌شده: جمع‌شده = پنل مخفی، باز = ۲۵۰px ----------
         var shop9 := world.shop
         var was_collapsed: bool = shop9.collapsed
         var was_visible: bool = shop9.panel.visible
-        shop9.panel.visible = false        # بدون اثر جانبی روی قفل فروشگاه
         shop9.collapsed = true
         shop9._apply_collapsed()
-        check("v039 collapsed width 190",
-                absf(shop9.panel.custom_minimum_size.x - 190.0) < 0.01)
-        var hh2n: Control = shop9.head_btn.get_child(0)
-        check("v039 BpHead icon/text/chevron separation = 8px",
-                int(hh2n.get_theme_constant("separation")) == 8)
+        check("v044 collapsed hides panel (no header pill)", not shop9.panel.visible)
+        check("v044 open width stays 250",
+                absf(shop9.panel.custom_minimum_size.x - 250.0) < 0.01)
         shop9.collapsed = false
         shop9._apply_collapsed()
-        check("v039 open width stays 250",
+        check("v044 open shows panel again (toggle via icon button)", shop9.panel.visible)
+        check("v044 open width stays 250 (open)",
                 absf(shop9.panel.custom_minimum_size.x - 250.0) < 0.01)
         shop9.collapsed = was_collapsed
         shop9._apply_collapsed()
@@ -1574,20 +1589,9 @@ func _v039_checks() -> void:
         var rxs := [TFTD.FACADE_WINDOWS[0][1].x, TFTD.FACADE_WINDOWS[1][2].x, TFTD.FACADE_WINDOWS[2][2].x]
         check("v039 window light columns stack vertically across floors",
                 absf(lxs.max() - lxs.min()) < 3.0 and absf(rxs.max() - rxs.min()) < 3.0)
-        # ساختمان‌های پس‌زمینه: هر نقطهٔ نور داخل بدنهٔ همان ساختمان
-        var wins_ok := true
-        for w9 in world.scenery.skyline_wins:
-                var found := false
-                for b9 in world.scenery.skyline:
-                        var bx: float = float(b9.x)
-                        if float(w9.x) >= bx + 2.0 and float(w9.x) + 2.5 <= bx + float(b9.w) - 2.0 \
-                                        and float(w9.y) >= TFTD.GROUND_Y - float(b9.h) + 4.0 \
-                                        and float(w9.y) + 3.5 <= TFTD.GROUND_Y - 2.0:
-                                found = true
-                                break
-                if not found:
-                        wins_ok = false
-        check("v039 skyline window dots inside their building body", wins_ok)
+        # ساختمان‌های پس‌زمینه — v0.4.4: fallback وکتوری شهر حذف شد (ویدیوی شهری جایگزین)
+        check("v044 vector city fallback fully removed", world.scenery != null
+                and not world.scenery.has_method("_draw_tree"))
 
         world._on_exit_to_menu()
 

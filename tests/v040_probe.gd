@@ -33,6 +33,8 @@ func _ready() -> void:
         process_mode = Node.PROCESS_MODE_ALWAYS   # پروب حین توقفِ دنیا هم زنده بماند
         var scene: PackedScene = load("res://scenes/main.tscn")
         world = scene.instantiate()
+        # v0.4.4 — دیالوگ داستانی در این پروب سرکوب می‌شود (خودِ دیالوگ = smoke/v027)
+        world.story.suppress = true
         add_child(world)
         await get_tree().process_frame
         await get_tree().process_frame

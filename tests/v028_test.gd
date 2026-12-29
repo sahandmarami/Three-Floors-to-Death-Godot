@@ -96,9 +96,9 @@ func _run() -> void:
         world.mode = "menu"
         await _wait(0.1)
         check("menu mode pauses streams", world.backdrop.night_player.paused and world.backdrop.day_player.paused)
-        check("scenery skipped under video", world.scenery.backdrop_on)
-        # fallback: پایهٔ برنامه‌ای با خروج گرفتن ویدیو هم باید قابل استفاده باشد
-        check("scenery procedural layers intact (not deleted)", world.scenery.stars.size() == 80 and world.scenery.skyline.size() > 0)
+        # v0.4.4 — fallback وکتوری حذف شد؛ فقط نوار خیابان زیر ویدیو می‌ماند
+        check("street strip visible under video (fallback removed)", world.ground_strip.visible
+                and not world.scenery.has_method("_draw_tree"))
 
         # ---------- F) اندازهٔ شخصیت‌ها (بند ۶) ----------
         # v0.3.0 — سیستم تناسب واحد v0.2.9 (شخصیت = ۶۸٫۸٪ طبقه) + حذف اسلحهٔ برداری آرش

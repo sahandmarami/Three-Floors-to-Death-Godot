@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://cx450cycuof4h"
+
+[deps]
+
+files=["res://assets/audio/story/dialogue_index.scene.translation", "res://assets/audio/story/dialogue_index.file.translation", "res://assets/audio/story/dialogue_index.character.translation", "res://assets/audio/story/dialogue_index.voice.translation", "res://assets/audio/story/dialogue_index.seconds.translation", "res://assets/audio/story/dialogue_index.text.translation"]
+
+source_file="res://assets/audio/story/dialogue_index.csv"
+dest_files=["res://assets/audio/story/dialogue_index.scene.translation", "res://assets/audio/story/dialogue_index.file.translation", "res://assets/audio/story/dialogue_index.character.translation", "res://assets/audio/story/dialogue_index.voice.translation", "res://assets/audio/story/dialogue_index.seconds.translation", "res://assets/audio/story/dialogue_index.text.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

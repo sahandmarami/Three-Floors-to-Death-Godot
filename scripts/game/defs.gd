@@ -209,10 +209,11 @@ const TILE_TEX := {
         "flame": "res://assets/images/shop/tile_flame.png",
         "airstrike": "res://assets/images/shop/tile_airstrike.png",
         "turretUp": "res://assets/images/shop/tile_turret_up.png",
-        # سه برجک اصلی: بدون کاشی جدید در این بسته — فریم اول اسپرایت خودشان
-        "gatling": "res://assets/turrets/turret_mg/sprite_001.png",
-        "sniper": "res://assets/turrets/turret_sniper/sprite_001.png",
-        "frost": "res://assets/turrets/turret_freeze/sprite_001.png",
+        # v0.4.4 §4 — سه برجک اصلی هم آیکون استایلایزشدهٔ کاربر گرفتند (۴۱۴×۴۱۴،
+        # دقیقاً هم‌سبک شعله‌افکن/موشک‌انداز) — جایگزین فریم اول اسپرایت در تب «برجک‌ها»
+        "gatling": "res://assets/images/shop/tile_turret_mg.png",
+        "sniper": "res://assets/images/shop/tile_turret_sniper.png",
+        "frost": "res://assets/images/shop/tile_turret_freeze.png",
         # کالاهای کمیابِ بدون کاشی تازه — تصاویر قبلی حفظ شد
         "goldAmmo": "res://assets/images/asset_019_1380479.png",
         "vest": "res://assets/images/asset_033_1476807.png",
@@ -263,6 +264,19 @@ const BALANCE := {
 
 const PED_CHANCE := 0.55                  # شانس آمدن در روز (بعد از یک روزِ خالی)
 const PED_SCAM := 0.30                    # ۳۰٪ کالای تقلبی (سکه می‌سوزد)
+# v0.4.4 §4 — قیمت پویای دستفروش «با جیب مشتری جور درمیاد» (دیالوگ بارانی‌زرد ۰۸۸/۰۹۰):
+# قیمت = ۶۰٪..۹۲٪ سکه‌های فعلی بازیکن، گرد به مضرب ۵، با کف قیمت منطقی؛
+# قیمت در لحظهٔ ورود فروشنده قفل می‌شود (در peddler_stock هر آیتم ذخیره می‌شود)
+const PED_DYN_LO := 0.60
+const PED_DYN_HI := 0.92
+const PED_DYN_STEP := 5
+const PED_DYN_MIN := 20
+# v0.4.4 — سه برکهٔ مرجع (fallback حذف شد ولی قانون «نصب روی برکه ممنوع» می‌ماند)
+const SCENERY_PUDDLES := [
+        {"x": WORLD_W * 0.156, "w": 52.0},
+        {"x": WORLD_W * 0.408, "w": 66.0},
+        {"x": WORLD_W * 0.663, "w": 46.0},
+]
 const PED_LOOKS := [
         {"name": "شنل‌پوش", "dir": "res://assets/characters/فروشنده ی دوره گرد/فروشنده ی دوره گرد_۱",
                 "card": "res://assets/characters/فروشنده ی دوره گرد/فروشنده ی دوره گرد_۱/کارت فروشنده ی دوره گرد_۱.png", "frames": 8},

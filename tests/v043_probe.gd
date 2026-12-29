@@ -72,18 +72,23 @@ func _ready() -> void:
         var bar: Control = hud.get_node("Root/TopBar/HudRight")
         var row: Control = hud.get_node("Root/TopBar/HudRight/StatusRow")
         check(bar is PanelContainer, "v043 نوار وضعیت = PanelContainer نئون (HudRight)")
-        check(row.get_child_count() == 4, "v043 نوار = ۴ عضو (نشان مرحله/جون/سکه/فروشگاه)",
+        # v0.4.4 — تنها یک دکمهٔ ساخت‌وساز: آیکون از داخل نوار خارج شد و زیرِ لبهٔ نوار
+        # می‌نشیند → نوار حالا ۳ عضو دارد (مرحله/جون/سکه)
+        check(row.get_child_count() == 3, "v044 نوار = ۳ عضو (مرحله/جون/سکه — دکمهٔ فروشگاه بیرون نوار)",
                 str(row.get_child_count()))
         var shop_btn: Control = hud.shop_top_btn
         var sb_r: Rect2 = shop_btn.get_global_rect()
         check(sb_r.size.x == 52.0 and sb_r.size.y == 52.0, "v043 دکمهٔ فروشگاه ۵۲×۵۲",
                 str(sb_r.size))
         var bar_r: Rect2 = bar.get_global_rect()
-        var shop_cx := sb_r.position.x + sb_r.size.x * 0.5
-        check(bar_r.position.x <= sb_r.position.x and shop_cx > bar_r.position.x + bar_r.size.x * 0.5,
-                "v043 دکمهٔ فروشگاه داخل نوار و در نیمهٔ راست",
+        # زیرِ لبهٔ نوار بالا (offset_top=۷۸ پس از لبهٔ ۷۴) و سمت راست
+        check(sb_r.position.y >= bar_r.position.y + bar_r.size.y,
+                "v044 دکمهٔ فروشگاه پایینِ نوار بالا",
                 "bar=%s shop=%s" % [bar_r, sb_r])
-        check(bar_r.size.y >= 56.0 and bar_r.size.y <= 66.0, "v043 ارتفاع نوار منطقی (~۶۰px)",
+        check(sb_r.position.x + sb_r.size.x >= bar_r.position.x + bar_r.size.x - 6.0,
+                "v044 دکمهٔ فروشگاه سمت راست هم‌تراز نوار",
+                "bar=%s shop=%s" % [bar_r, sb_r])
+        check(bar_r.size.y >= 38.0 and bar_r.size.y <= 66.0, "v044 ارتفاع نوار منطقی (بدون دکمهٔ ۵۲px)",
                 str(bar_r.size.y))
         for b in [hud.backpack_btn, hud.mute_btn, hud.pause_tex_btn, hud.night_btn]:
                 var r: Rect2 = b.get_global_rect()

@@ -97,16 +97,15 @@ func _draw() -> void:
                 Color(0.28, 0.24, 0.18, path_a))
         Gfx.ellipse_fill(self, TFTD.TOWER_X + 185, TFTD.GROUND_Y + 7, 172, 8.5,
                 Color(0.28, 0.24, 0.18, path_a))
-        # برکه‌های مخصوص نصب برجک (از دادهٔ Scenery) — روی خیابان می‌درخشند
-        if world.get("scenery") != null:
-                for p3 in world.scenery.puddles:
-                        var sh := 0.5 + 0.5 * sin(world.anim_time * 1.3 + float(p3.x))
-                        if d > 0.5:
-                                Gfx.ellipse_fill(self, float(p3.x), TFTD.GROUND_Y + 8,
-                                        float(p3.w) / 2.0, 5.0, Color(0.549, 0.745, 0.922, 0.16))
-                        else:
-                                Gfx.ellipse_fill(self, float(p3.x), TFTD.GROUND_Y + 8,
-                                        float(p3.w) / 2.0, 5.0, Color(0.471, 0.588, 0.804, 0.10))
-                        var ref_a := (1.0 - d) * (0.05 + sh * 0.05) + d * 0.07
-                        draw_rect(Rect2(float(p3.x) - 1.2, TFTD.GROUND_Y + 3, 2.4, 9),
-                                Color(0.745, 0.882, 1.0, ref_a))
+        # v0.4.4 — برکه‌ها از ثابت مرجع (Scenery دیگر دادهٔ محیط ندارد)
+        for p3 in TFTD.SCENERY_PUDDLES:
+                var sh := 0.5 + 0.5 * sin(world.anim_time * 1.3 + float(p3.x))
+                if d > 0.5:
+                        Gfx.ellipse_fill(self, float(p3.x), TFTD.GROUND_Y + 8,
+                                float(p3.w) / 2.0, 5.0, Color(0.549, 0.745, 0.922, 0.16))
+                else:
+                        Gfx.ellipse_fill(self, float(p3.x), TFTD.GROUND_Y + 8,
+                                float(p3.w) / 2.0, 5.0, Color(0.471, 0.588, 0.804, 0.10))
+                var ref_a := (1.0 - d) * (0.05 + sh * 0.05) + d * 0.07
+                draw_rect(Rect2(float(p3.x) - 1.2, TFTD.GROUND_Y + 3, 2.4, 9),
+                        Color(0.745, 0.882, 1.0, ref_a))

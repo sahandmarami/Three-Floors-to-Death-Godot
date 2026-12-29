@@ -180,7 +180,6 @@ func _ready() -> void:
         add_child(backdrop)
         scenery = Scenery.new()
         scenery.name = "Scenery"
-        scenery.backdrop_on = backdrop.available   # ویدیو نبود → محیط برنامه‌ای قبلی
         shake_root.add_child(scenery)
 
         # v0.3.0 — نوار خیابان جهان: منطقهٔ خیابانِ قاب ویدیو (که با دوربین ثابت می‌ماند)
@@ -234,7 +233,8 @@ func _ready() -> void:
         peddler.world = self
         shake_root.add_child(peddler)
         peddler.talk_line.connect(_on_ped_talk_line)
-        peddler.shop_ready.connect(_on_ped_shop_ready)
+        # v0.4.4 — shop_ready دیگر مستقیم وصل نمی‌شود؛ گام «shop» صحنهٔ داستان
+        # از world.story_open_peddler_shop() باز شدن پنجره را انجام می‌دهد
         peddler.left.connect(_on_ped_left)
 
         # v0.2.9 بند ۶ — پیش‌نمایش نصب برجک: شبح برجک در محل + نوار سبز زمین مجاز +
@@ -314,6 +314,10 @@ func _ready() -> void:
         hud.backpack_pressed.connect(_toggle_backpack)
         hud.radio_pressed.connect(_open_radio)
         hud.exit_requested.connect(_on_exit_game)
+        # v0.4.4 §3 — دکمهٔ «بعدی / رد کردن» نوار دیالوگ → قطع صدا و خط بعدی
+        hud.dialogue_advance.connect(func() -> void:
+                if story != null:
+                        story.advance())
 
         shop = ShopUi.new()
         shop.world = self
@@ -707,7 +711,7 @@ func _radio_open_now() -> void:
         bp_ui.close_panel()
         radio.open_panel()
 
-## حل موفق معمای رادیو — سرنخ + ۴۰ سکه + صدای c1er (مرجع خط ۱۶۳۶۳)
+## حل موفق معمای رادیو — سرنخ + ۴۰ سکه + ادامهٔ صف داستان (خط ۰۷۴ رادیو و بعدش)
 func on_radio_solved(f: float) -> void:
         economy.radio_done = true
         coins += TFTD.RADIO_REWARD
@@ -716,9 +720,20 @@ func on_radio_solved(f: float) -> void:
         audio.place_t()
         audio.victory()
         _announce("بی‌سیم کوک شد!", "سرنخ «مسیر کانال» + " + Gfx.fa_num(TFTD.RADIO_REWARD) + " سکه")
-        subs.say("مسیر کانال هنوز باز است... تکرار می‌کنم...", "r", "c1er", false)
+        # v0.4.4 §1 — پیام کامل ایستگاه شمال (۰۷۴) از خود صف داستان پخش می‌شود (نه زیرنویس)
+        if story != null:
+                story.on_radio_solved()
         economy.save_game()
         _update_hud()
+
+## v0.4.4 — باز شدن معمای کوک از گام داستانی صحنهٔ ۰۷ (بعد از خط ۰۷۳)
+func radio_open_for_story() -> void:
+        # قفل صحنهٔ فروشنده صبح آزاد می‌شود (پنجرهٔ دستفروش بسته شده است) تا رادیو مودال شود
+        if events.is_owner("peddler"):
+                events.release("peddler")
+        if events.is_idle() or events.is_owner("radio"):
+                events.acquire("radio", EventManager.St.RADIO_ACTIVE)
+        _radio_open_now()
 
 ## مصرف آیتم بر اساس شناسه (از پنجرهٔ کوله‌پشتی)
 func use_item_by_id(id: String) -> void:
@@ -745,6 +760,7 @@ func _to_menu_common() -> void:
         player.visible = true
         intro_active = false
         _story_on_done = Callable()
+        story.reset_queue()
         subs.hide_now()
         events.reset_all()
         _pause_gate_direct = false         # v0.3.7 §5 — مالک مستقیمِ مکث هم پاک شود
@@ -832,6 +848,8 @@ func start_game() -> void:
         powerups = []
         zaps = []
         events.reset_all()               # v0.2.4 — شروع تازه = همهٔ قفل‌ها/صف‌ها پاک
+        if story != null:
+                story.reset_queue()      # v0.4.4 — صف داستان هم از صفر
         _ped_pending = {}
         _ped_grace = 0.0
         for c in entities.get_children():
@@ -954,6 +972,10 @@ func _on_intro_finished() -> void:
                 if c is IntroCine:
                         c.queue_free()
         _announce("شب اول شد!", "برای شلیک کلیک/لمس کن — دفاع از برج را شروع کن")
+        # v0.4.4 §1 — صحنهٔ ۰۱ «شروع شب ۱» (خطوط ۰۰۱..۰۱۱ CSV) با صدای واقعی،
+        # درست پس از اینترنو؛ شمارش معکوس موج اول تا خالی شدن صف نگه داشته می‌شود
+        if story != null:
+                story.play_scene("01_shab1_shoroo")
 
 ## پایان دیالوگ‌ها — گفتگوی فروشنده یا دنبالهٔ داستانی (زیرنویس یکپارچه)
 func _on_subs_advanced() -> void:
@@ -1156,13 +1178,9 @@ func wave_complete() -> void:
         var hint_modal := false
         if wave == 1 and not economy.night_hint_shown and not GameConfig.night_hint_shown:
                 hint_modal = events.acquire("info", EventManager.St.INFO_WINDOW)
-        # ملاقات ۱ فروشنده — بعد از موج ۲ (NIGHTS[2].merchant مرجع): ظاهر شنل‌پوش + گفت‌وگوی M1
-        if wave == 2:
-                peddler.meeting = "m1"
-                peddler_roll(true)
-        else:
-                peddler_roll()          # اگر info مودال است → ورود فروشنده به تعویق می‌افتد (صف EventManager)
-        # رویدادهای داستانی صبح — عیناً مرجع (afterWave، تأخیر ۱٫۲ ثانیه) — بخش ۵
+        # v0.4.4 §1 — ورود فروشنده حالا خودِ صحنهٔ داستانی مدیریت می‌کند (گام
+        # «peddler» با ظاهر ثابت CSV) — ورود تصادفی/ملاقات M1 حذف شد
+        # رویدادهای داستانی صبح — صحنهٔ CSV موج (تأخیر ۱٫۲ ثانیه + صبرِ ضدتعارض)
         # (تایمر با process_always=false ساخته می‌شود — حین توقفِ مودال نمی‌سوزد)
         story.after_wave(wave)
         # پیام آموزشی تغییر روز به شب — فقط در پایان روز اول، یک‌بار برای همیشه
@@ -1272,6 +1290,9 @@ func _victory_phase1() -> void:
 func start_night() -> void:
         if mode != "day" or going_night:
                 return
+        # v0.4.4 §2 — تا تمام شدن کامل صف دیالوگ، شب شروع نمی‌شود (دکمه هم مخفی است)
+        if story != null and story.busy():
+                return
         going_night = true
         audio.dusk()
         audio.click()
@@ -1295,9 +1316,8 @@ func start_night() -> void:
         economy.save_game()
         day_target = 0.0
         _announce("شب می‌شود...", "موج " + Gfx.fa_num(wave + 1) + " در راه است — آماده باش!")
-        # پیش از موج آخر فصل — خطوط مرجع preFinalWave[6] (بخش ۵)
-        if wave + 1 == WAVES_IN_CH1:
-                story.play(["CH1_N06_PRE_01", "CH1_N06_PRE_02"])
+        # v0.4.4 §1 — پیش از موج آخر، صحنهٔ ۰۹ (آخرین شب) در صبحِ همان روز پخش شده است؛
+        # خط‌های preFinalWave قدیمی حذف شدند (۰۹۵..۰۹۸ همان محتوا را با صدای واقعی می‌گویند)
 
 func spawn_zombie(ztype: String) -> Zombie:
         var z := Zombie.make(ztype, wave, TFTD.CHAPTER_1, self)
@@ -1380,7 +1400,13 @@ func _restore_ped_stock(arr) -> Array:
                 if id == "" or (not bool(e.get("bp", false)) and not TFTD.RARE.has(id)) \
                                 or (bool(e.get("bp", false)) and not TFTD.BLUEPRINTS.has(id)):
                         continue
-                out.append({"id": id, "bp": bool(e.get("bp", false)), "bought": bool(e.get("bought", false))})
+                # v0.4.4 §4 — قیمت پویای قفل‌شدهٔ بازدید هم در سیو می‌ماند (سیوهای قدیمی
+                # بدون قیمت → کلید «price» گذاشته نمی‌شود تا قیمت جدول استفاده شود)
+                var out_item := {"id": id, "bp": bool(e.get("bp", false)), "bought": bool(e.get("bought", false))}
+                var pr := int(e.get("price", 0))
+                if pr > 0:
+                        out_item["price"] = pr
+                out.append(out_item)
         return out
 
 ## انتخاب کالای این بازدید (خط ۱۲۶۵۶) — نقشه + کالای کمیاب
@@ -1413,35 +1439,53 @@ func _pick_rare_stock() -> Array:
 ## گفتگوی فروشنده — عادی یا ملاقات ۱ داستانی (بخش ۵ v0.2.3)
 ## v0.2.4 اصلاح: هر سه خط M1 با صفِ زیرنویس پشت‌سرهم پخش می‌شود (در v0.2.3 فقط خط اول پخش می‌شد)
 func _on_ped_talk_line(idx: int) -> void:
+        # v0.4.4 — گفت‌وگوی فروشنده کاملاً از صف داستان (CSV) پخش می‌شود؛
+        # سیگنال رسیدن فروشنده دیگر زیرنویس مستقل نمی‌سازد
         ped_line_idx = idx
-        if peddler.meeting == "m1":
-                var m1 := ["M1_01", "M1_02", "M1_03"]
-                var first := true
-                for mid in m1:
-                        var L: Dictionary = StorySys.DLG[str(mid)]
-                        if first:
-                                subs.say(str(L.text), str(L.who), str(L.v), true)
-                                first = false
-                        else:
-                                subs.enqueue(str(L.text), str(L.who), str(L.v), true)
-                return
-        var voice := "pd1a1" if idx == 0 else ""
-        subs.say(str(TFTD.PED_LINES[idx]), "d", voice, true)
 
-func _on_ped_shop_ready() -> void:
-        # دیالوگ مرکزی دستفروش — مثل peddlerPanel مرجع؛ پنل ساخت‌وساز بسته می‌ماند (بخش ۶)
+## v0.4.4 — گام «shop» صحنه: فاز فروشنده به stay + تضمین نقشهٔ تسلا در بازدید اول
+## + باز شدن پنجرهٔ دستفروش (تا بسته‌شدنش صف صبر می‌کند — بند ۲ دستور)
+func story_open_peddler_shop() -> void:
         shop.panel.visible = false
         shop.collapsed = true
         shop._apply_collapsed()
-        # خداحافظی ملاقات ۱ — عیناً MEET[1].farewell مرجع
-        if peddler.meeting == "m1":
-                var F: Dictionary = StorySys.DLG["M1_FAREWELL"]
-                subs.say(str(F.text), str(F.who), str(F.v), false)
-                peddler.meeting = ""
-                # کالای ویژهٔ ملاقات ۱: نقشهٔ ساخت تسلا تضمین می‌شود (STORY_BIBLE ملاقات ۱)
-                if not bool(economy.bps.tesla):
-                        peddler_stock = [{"id": "tesla", "bp": true, "bought": false}]
+        if story != null and story.scene_running == "03_baad_shab2_forooshande1" \
+                        and not bool(economy.bps.tesla):
+                # کالای ویژهٔ بازدید ۱ (شنل‌پوش): نقشهٔ ساخت تسلا تضمین می‌شود — با قیمت پویا
+                peddler_stock = [{"id": "tesla", "bp": true, "bought": false}]
+                _apply_dynamic_prices()
+        peddler.open_shop()
         shop.open_ped_dialog()
+
+## بسته شدن پنجرهٔ دستفروش توسط بازیکن — صف داستان ادامه پیدا می‌کند (زنجیرهٔ ۰۶→۰۷)
+func on_ped_dialog_closed() -> void:
+        if story != null:
+                story.on_shop_closed()
+
+## v0.4.4 — ورود داستانی فروشنده با ظاهر ثابت صحنه + قفل قیمت پویا در لحظهٔ ورود
+func peddler_enter_for_scene(look: int) -> void:
+        economy.peddler.here = false
+        peddler.reset()
+        peddler.meeting = ""
+        _ped_pending = {}
+        _ped_grace = 0.0
+        economy.peddler.cd = 1
+        economy.peddler.visits += 1
+        peddler_stock = _pick_rare_stock()
+        _apply_dynamic_prices()
+        var dir_from := 1 if look % 2 == 0 else -1
+        _ped_enter(look, dir_from)
+
+## v0.4.4 §4 — قیمت پویا: ۶۰..۹۲٪ سکه‌های فعلی، مضرب ۵، کف منطقی؛
+## قفل شدن در لحظهٔ ورود (در هر آیتم ذخیره و در سیو حفظ می‌شود)
+func _apply_dynamic_prices() -> void:
+        for it in peddler_stock:
+                if typeof(it) != TYPE_DICTIONARY or bool(it.get("bought", false)):
+                        continue
+                var base := float(maxi(1, coins))
+                var step := float(TFTD.PED_DYN_STEP)
+                var p := int(round(base * randf_range(TFTD.PED_DYN_LO, TFTD.PED_DYN_HI) / step)) * TFTD.PED_DYN_STEP
+                it["price"] = maxi(TFTD.PED_DYN_MIN, p)
 
 func _on_ped_left() -> void:
         shop.hide_bubble()
@@ -1460,7 +1504,8 @@ func buy_rare(idx: int) -> void:
         var is_bp: bool = it.get("bp", false)
         var id := str(it.id)
         var r: Dictionary = TFTD.BLUEPRINTS[id] if is_bp else TFTD.RARE[id]
-        var price := int(r.price)
+        # v0.4.4 §4 — قیمت پویای قفل‌شدهٔ این بازدید (نبود → قیمت جدول)
+        var price := int(it.get("price", r.price))
         if coins < price:
                 audio.deny()
                 shop.deny_stock(idx)
@@ -1657,7 +1702,9 @@ func placement_check(x: float, y: float, kind: String) -> Dictionary:
         for t in turrets:
                 if Vector2(t.position.x - x, t.position.y - y).length() < 44.0:
                         return {"valid": false, "reason": PLACE_ERR_OCCUPIED}
-        for p in scenery.puddles:
+        # v0.4.4 — برکه‌های ثابت قدیمی محیط (fallback حذف‌شده) همین‌جا نگه داشته می‌شوند؛
+        # نصب برجک روی آن‌ها همچنان ممنوع است (همان سه برکهٔ مرجع)
+        for p in TFTD.SCENERY_PUDDLES:
                 if absf(x - float(p.x)) < float(p.w) / 2.0 + 8.0:
                         return {"valid": false, "reason": PLACE_ERR_GROUND}
         return {"valid": true, "reason": ""}
@@ -2656,7 +2703,8 @@ func _process(delta: float) -> void:
 
         # شمارش معکوس موج اول — تا پایان دیالوگ افتتاحیه نگه داشته می‌شود
         if mode == "intermission":
-                if not intro_active:
+                # v0.4.4 §2 — صحنهٔ ۰۱ (شروع شب ۱) تا خالی شدن صف کامل، موج را نگه می‌دارد
+                if not intro_active and (story == null or not story.busy()):
                         intermission -= dt
                         if intermission <= 0:
                                 # v0.3.9 §5 — سقف سخت شب (هم‌سو با گذار شب)
@@ -2728,16 +2776,13 @@ func _process(delta: float) -> void:
         # v0.2.8 بند ۴ — پس‌زمینهٔ ویدیویی: کراس‌فید با dayness؛ فقط داخل بازی فعال؛
         # منو/بین‌بازی، استریم‌ها pause می‌شوند (صرفه منابع)
         backdrop.set_dayness(dayness, mode != "menu")
-        # v0.3.6 §2 — هم‌سویی دوطرفهٔ محیط: تعطیلی موقت محافظ FPS → Scenery؛
-        # و بازگشت سلامت FPS → ویدیو دوباره «لایهٔ اصلی» می‌شود (بازیابی‌پذیر —
-        # دیگر هیچ افت موقت فریمی پس‌زمینهٔ ویدیویی کاربر را برای همیشه نمی‌بندد)
+        # v0.4.4 — محافظ FPS فقط نوار خیابان را باز/بسته می‌کند (fallback وکتوری حذف شد؛
+        # Scenery فقط رعدوبرق است و همیشه مجاز به رسم)
         if not backdrop.video_should_show():
-                if scenery.backdrop_on or ground_strip.visible:
-                        scenery.backdrop_on = false
+                if ground_strip.visible:
                         ground_strip.visible = false
         else:
-                if not scenery.backdrop_on or not ground_strip.visible:
-                        scenery.backdrop_on = true
+                if not ground_strip.visible:
                         ground_strip.visible = true
         tower_view.dayness = dayness
         tower_view.hp = tower_hp

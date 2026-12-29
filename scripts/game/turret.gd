@@ -25,6 +25,10 @@ var sdir := 1                            # جهت اسپرایت (۱ = راست�
 var anim_f := 0.0
 var base_off := Vector2.ZERO
 var pins: PinLayer = null
+# v0.4.4 §4 — سه برجک ویژه با AnimatedSprite2D/SpriteFrames (دستور: جایگزین حالت
+# قبلی) — حلقهٔ مدارِ لنگر کف پایه همان off جدول است و muzzle نقطهٔ خروج شلیک/آذرخش/شعله
+var asp: AnimatedSprite2D = null
+const ANIM_TYPES := ["tesla", "missile", "flame"]
 
 class PinLayer extends Node2D:
         var owner_t: Turret = null
@@ -70,11 +74,27 @@ func _ready() -> void:
                 if sframes.size() == int(sd.frames):
                         sdef = sd
                         base_off = sd.off
-                        spr = Sprite2D.new()
-                        spr.texture = sframes[0]
-                        spr.offset = base_off
-                        spr.scale = Vector2(float(sd.scale), float(sd.scale))
-                        add_child(spr)
+                        # v0.4.4 §4 — برجک‌های ویژه: AnimatedSprite2D + SpriteFrames (حلقه‌ای)
+                        if type in ANIM_TYPES:
+                                var sf := SpriteFrames.new()
+                                sf.add_animation("loop")
+                                sf.set_animation_speed("loop", 10.0)
+                                sf.set_animation_loop("loop", true)
+                                for tex in sframes:
+                                        sf.add_frame("loop", tex)
+                                asp = AnimatedSprite2D.new()
+                                asp.sprite_frames = sf
+                                asp.animation = "loop"
+                                asp.offset = base_off               # لنگر = کف هنر؛ پایه دقیقاً روی زمین می‌نشیند
+                                asp.scale = Vector2(float(sd.scale), float(sd.scale))
+                                add_child(asp)
+                                asp.play("loop")
+                        else:
+                                spr = Sprite2D.new()
+                                spr.texture = sframes[0]
+                                spr.offset = base_off
+                                spr.scale = Vector2(float(sd.scale), float(sd.scale))
+                                add_child(spr)
                         pins = PinLayer.new()
                         pins.owner_t = self
                         add_child(pins)
@@ -132,7 +152,17 @@ func tick(dt: float, zombies: Array) -> void:
         if type == "gatling":
                 spin += dt * (16.0 if best != null else 3.0)
         # انیمیشن اسپرایتی: بی‌کار آرام، هنگام درگیری سریع — هم‌گام با وضعیت واقعی هدف‌گیری
-        if spr != null:
+        if asp != null:
+                # v0.4.4 §4 — AnimatedSprite2D: حلقهٔ پایه ۱۰fps؛ درگیری ×۱٫۴ / بی‌کاری ×۰٫۳
+                asp.speed_scale = 1.4 if best != null else 0.3
+                # فلیپ با scale.x منفی حول مبدأ (= کف پایه) — پایه نمی‌پرد (درس v0.2.9)
+                asp.scale = Vector2(float(sdef.scale) * float(sdir), float(sdef.scale))
+                # لگد شلیک در فضای بافت به عقب (هنر رو به راست است؛ فلیپ آن را درست می‌کند)
+                asp.offset = Vector2(base_off.x - recoil * 16.0, base_off.y)
+                # تینت مهتابی خیلی ملایم در شب (بدون تغییر فایل‌ها)
+                var night_a := 1.0 - clampf(world.dayness if world != null else 0.0, 0.0, 1.0)
+                asp.modulate = Color(1.0, 1.0, 1.0).lerp(Color(1.12, 1.16, 1.3), night_a * 0.6)
+        elif spr != null:
                 anim_f += dt * (14.0 if best != null else 3.0)
                 spr.texture = sframes[int(anim_f) % sframes.size()]
                 # v0.2.9 — فلیپ با scale.x منفی: آینه حول مبدأ (= مرکز نوار تماس پایه)

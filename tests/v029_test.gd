@@ -266,7 +266,9 @@ func _run() -> void:
                 and (world.backdrop.night_player == null or world.backdrop.night_player.paused))
         world.dayness = 0.0      # ادامهٔ تست در شب (موج ۱)
         world.backdrop.set_dayness(0.0, true)
-        check("scenery skipped under video", world.scenery.backdrop_on)
+        # v0.4.4 — fallback وکتوری حذف شد؛ بررسی فقط روی نوار خیابان/ویدیو
+        check("street strip visible under video (fallback removed)", world.ground_strip.visible
+                and not world.scenery.has_method("_draw_tree"))
         check("video covers full frame (no stretch)", is_equal_approx(world.backdrop.day_player.size.y, 560.0)
                 and world.backdrop.day_player.size.x > 960.0)
 

@@ -115,15 +115,13 @@ func _ready() -> void:
         check("window closed + world resumed", not get_tree().paused
                 and not world.hud.night_hint_visible())
         check("events idle after ack (grace aside)", world.events.state == EventManager.St.IDLE)
-        # دیالوگ afterWave فقط پس از بستن پنجره پخش می‌شود (تایمر ۱٫۲s متوقف‌مانده)
-        await get_tree().create_timer(1.6).timeout
-        check("afterWave dialog starts only after window", world.subs.box.visible
-                and str(world.subs.rtl_text.get_parsed_text()).contains("ارشان"))
+        # دیالوگ afterWave فقط پس از بستن پنجره پخش می‌شود — v0.4.4: صحنهٔ CSV روی نوار دیالوگ
+        await get_tree().create_timer(3.5).timeout
+        check("morning scene starts only after window (dialogue bar)",
+                world.story.busy() and world.hud.dialogue_bar_visible())
         # پاکسازی مسیر دیالوگ برای تست‌های بعدی
-        world.subs.hide_now()
-        if world.events.is_owner("story"):
-                world.events.release("story")
-        world._story_on_done = Callable()
+        world.story.reset_queue()
+        world.events.reset_all()
         world.economy.night_hint_shown = true
         GameConfig.night_hint_shown = true
         await get_tree().process_frame
@@ -144,17 +142,14 @@ func _ready() -> void:
         world.radio.slider._set_from_x(200.0)
         await get_tree().process_frame
         check("slider responsive while paused", world.radio.read_label.text != "96.0")
-        # نتیجهٔ کوک — در صف؛ تا پایان تعامل نمایش داده نمی‌شود
+        # نتیجهٔ کوک — پاداش فوری؛ پیام کامل ایستگاه شمال (۰۷۴) از صف داستان می‌آید
         world.on_radio_solved(TFTD.RADIO_TARGET)
-        check("radio result queued, not shown while open", world.subs._queue.size() >= 1
-                and not world.subs.box.visible)
+        check("radio reward granted instantly", world.economy.radio_done
+                and world.economy.coins >= TFTD.RADIO_REWARD)
         world.radio.close_panel()
         await get_tree().process_frame
         await get_tree().process_frame
         check("radio closed → world resumed", not get_tree().paused)
-        check("radio result shown after interaction", world.subs.box.visible
-                and str(world.subs.rtl_text.get_parsed_text()).contains("مسیر کانال"))
-        check("radio reward granted", world.economy.radio_done and world.economy.coins >= TFTD.RADIO_REWARD)
         world.subs.hide_now()
         world.economy.radio_done = false
         world.economy.coins = maxi(0, world.economy.coins - TFTD.RADIO_REWARD)
@@ -223,10 +218,10 @@ func _ready() -> void:
         check("character taller than one floor (readable)",
                 TFTD.ARASH_SCALE * 592.0 >= TFTD.TOWER_FLOOR_H * 0.95)
 
-        # ---------- I) بند ۱۳ — دکمهٔ فروشگاه در گوشهٔ بالا-راست ----------
+        # ---------- I — v0.4.4: تک‌دکمهٔ ساخت‌وساز زیرِ لبهٔ نوار بالا (سمت راست) ----------
         var right: Node = world.hud._topbar_nodes[0].get_node_or_null("HudRight")
-        check("shop btn is LAST member of right group (corner-most)",
-                right != null and right.get_child(right.get_child_count() - 1) == world.hud.shop_top_btn)
+        check("v044 shop btn NOT inside status row (single build button outside bar)",
+                right != null and right.get_node_or_null("StatusRow/ShopTopBtn") == null)
         var rr: Control = right as Control
         check("right group anchored to right edge", rr != null and rr.anchor_right == 1.0
                 and rr.grow_horizontal == Control.GROW_DIRECTION_BEGIN)
@@ -234,11 +229,12 @@ func _ready() -> void:
         await get_tree().process_frame
         var shop_rect := world.hud.shop_top_btn.get_global_rect()
         var vp_w := get_viewport().get_visible_rect().size.x
-        check("shop btn physically near top-right corner",
-                shop_rect.position.y < 70.0 and shop_rect.end.x > vp_w - 40.0,
+        check("v044 shop btn sits below bar edge, right-aligned",
+                shop_rect.position.y >= 78.0 and shop_rect.position.y < 140.0
+                and shop_rect.end.x > vp_w - 40.0,
                 str(shop_rect))
         var wave_pill := right.get_child(0) as Control
-        check("info pills stay grouped before shop button", wave_pill != null
+        check("v044 info pills stay left of build button column", wave_pill != null
                 and wave_pill.get_global_rect().position.x < shop_rect.position.x)
 
         # ---------- J) سیو + پایان ----------

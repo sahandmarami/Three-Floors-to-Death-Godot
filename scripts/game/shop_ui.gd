@@ -27,8 +27,6 @@ var font_bold: FontFile
 
 var root: Control
 var panel: PanelContainer
-var head_btn: Button
-var head_chev: UiKit.Glyph
 # v0.4.2 §2 — night_btn حذف شد: «شب شود» حالا در نوار بالای hud است (hud.night_btn)
 var tabs_box: GridContainer
 var grid: GridContainer
@@ -188,58 +186,9 @@ func _build_panel() -> void:
         v.add_theme_constant_override("separation", 0)
         panel.add_child(v)
 
-        # سربرگ جمع‌شونده (bp-head) — v0.2.6 بند ۷: عنوان فضای مستقل دارد؛
-        # ارتفاع سربرگ صریح است تا متن/آیکون هرگز از قاب بیرون نزنند یا کوتاه نشوند
-        head_btn = Button.new()
-        head_btn.name = "BpHead"
-        head_btn.text = ""
-        head_btn.focus_mode = Control.FOCUS_NONE
-        head_btn.text_direction = Control.TEXT_DIRECTION_RTL
-        head_btn.custom_minimum_size = Vector2(0, 52)   # ارتفاع مستقل سربرگ — تیتر کاملاً وسط
-        var hsb := StyleBoxFlat.new()
-        hsb.bg_color = Color(0.102, 0.149, 0.29, 0.95)
-        hsb.set_corner_radius_all(16)
-        hsb.border_color = Color("#e8b54a", 0.55)
-        hsb.set_border_width_all(1)
-        hsb.content_margin_left = 18
-        hsb.content_margin_right = 18
-        hsb.content_margin_top = 8
-        hsb.content_margin_bottom = 8
-        head_btn.add_theme_stylebox_override("normal", hsb)
-        var hh := hsb.duplicate()
-        hh.bg_color = Color(0.14, 0.2, 0.37, 0.95)
-        head_btn.add_theme_stylebox_override("hover", hh)
-        head_btn.add_theme_stylebox_override("pressed", hh)
-        head_btn.add_theme_stylebox_override("disabled", hsb)
-        var hh2 := HBoxContainer.new()
-        hh2.set_anchors_preset(Control.PRESET_FULL_RECT)
-        hh2.offset_left = 14
-        hh2.offset_right = -14
-        hh2.offset_top = 4
-        hh2.offset_bottom = -4
-        hh2.add_theme_constant_override("separation", 8)   # v0.3.9 §4 — فاصلهٔ ۸px آیکون/متن/فلش تا فلش نچسبد و بریده نشود
-        hh2.alignment = BoxContainer.ALIGNMENT_CENTER
-        hh2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        # RTL سربرگ مثل مرجع — کل گروه (آیکون + عنوان + فلش) یک واحد وسط سربرگ
-        hh2.layout_direction = Control.LAYOUT_DIRECTION_RTL
-        var head_glyph := _glyph("tools", 20, UiKit.GOLD)
-        head_glyph.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-        hh2.add_child(head_glyph)
-        var head_lbl := _rtl(_label("ساخت‌وساز", 18, UiKit.GOLD, font_bold))
-        head_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-        head_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-        hh2.add_child(head_lbl)
-        head_chev = _glyph("chev_down", 14, UiKit.TXT_DIM, 1.2)
-        head_chev.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-        hh2.add_child(head_chev)
-        head_btn.add_child(hh2)
-        head_btn.pressed.connect(toggle_panel)
-        v.add_child(head_btn)
-
-## v0.4.2 §2 — دکمهٔ آیکونی «ماه» از این لایه حذف شد و به نوار بالای hud رفت
-## (عضو چهارم گروه بالا-چپ، ۵۲×۵۲) — پایین-راست فقط برای دکمهٔ شلیک خلوت ماند.
-
-        # بدنهٔ بازشو: تب‌ها + کاشی‌ها + خط وضعیت
+        # v0.4.4 §4 — سربرگ متنی «ساخت‌وساز» + گلیف آچاروچکش حذف شد (دستور: تنها یک
+        # دکمهٔ ساخت‌وساز = icon_shop_build.png زیر نوار بالا). بدنهٔ پنل = تب‌ها + کاشی‌ها؛
+        # باز/بسته با همان دکمهٔ آیکونی (toggle_panel) انجام می‌شود.
         var body := VBoxContainer.new()
         body.name = "Body"
         body.add_theme_constant_override("separation", 0)
@@ -323,20 +272,16 @@ func _tab_button(txt: String) -> Button:
         b.add_theme_color_override("font_color", UiKit.TXT_DIM)
         return b
 
-## حالت جمع‌شده: فقط سربرگ به‌صورت قرص (CSS: #buildPanel.collapsed)
-## v0.2.4 بخش ۵ — عرض باز ۳۴۰px؛ سقف ارتفاع کاشی‌ها = دو ردیف، بقیه با اسکرول
+## v0.4.4 §4 — حالت جمع‌شده = پنل کاملاً مخفی (سربرگی برای جمع‌شدن وجود ندارد؛
+## باز/بسته فقط با icon_shop_build.png). باز = تب‌ها + کاشی‌ها.
 func _apply_collapsed() -> void:
         var body: VBoxContainer = null
         if panel.has_node("PV/Body"):
                 body = panel.get_node("PV/Body")
         if body != null:
                 body.visible = not collapsed
-        head_chev.kind = "chev_up" if collapsed else "chev_down"
-        head_chev.queue_redraw()
-        # v0.3.2 بخش ۵/۹ — عرض جمع‌وجور
-        # v0.3.9 §4 — ۱۵۰ → ۱۹۰: در ۱۵۰px محتوای سربرگ (آیکون آچار + «ساخت‌وساز»
-        # + فلش باز/بسته) جا نمی‌شد و فلش head_chev به نوشته می‌چسبید/بریده می‌شد.
-        panel.custom_minimum_size.x = 190 if collapsed else 250
+        panel.visible = not collapsed
+        panel.custom_minimum_size.x = 250
         _sync_open_state()
 
 ## v0.3.5 §3 — همگام‌سازی سیگنال باز/بسته با وضعیت واقعی پنل (ضدتکرار):
@@ -718,6 +663,9 @@ func close_ped_dialog() -> void:
         # توقف حفظ می‌شود، وگرنه دنیا از همان وضعیت ادامه پیدا می‌کند
         if was_open and world != null and world.gate != null:
                 world.gate.exit("ped")
+        # v0.4.4 — صف داستان ادامه پیدا می‌کند (زنجیرهٔ ۰۶→۰۷ پس از بازدید ماسک‌دار)
+        if was_open and world != null and world.has_method("on_ped_dialog_closed"):
+                world.on_ped_dialog_closed()
 
 func ped_dialog_open() -> bool:
         return ped_dialog != null and ped_dialog.visible
@@ -746,7 +694,8 @@ func _refresh_ped_rows() -> void:
                 var buy: UiKit.TexBtn = card.get_meta("buy_btn")
                 var st_lbl: Label = card.get_meta("status")
                 var bought: bool = it.get("bought", false)
-                var price := int(def.price)
+                # v0.4.4 §4 — قیمت پویای قفل‌شدهٔ لحظهٔ ورود دستفروش (اولویت با قیمت آیتم)
+                var price := int(it.get("price", def.price))
                 pl.text = Gfx.fa_num(price)
                 st_lbl.text = ""
                 var can := true
@@ -785,7 +734,9 @@ func _build_ped_reopen() -> void:
         ped_reopen.name = "PedReopenBtn"
         ped_reopen.text = ""
         ped_reopen.focus_mode = Control.FOCUS_NONE
-        ped_reopen.custom_minimum_size = Vector2(56, 44)
+        # v0.4.4 §4 — تصویر دوره‌گرد کل مربع را پر می‌کند: مربع بیرونی ثابت ۵۲×۵۲،
+        # پدینگ داخلی صفر و STRETCH_SCALE (پر کردن کادر؛ هنر کاربر مستطیلِ قاب را کامل می‌گیرد)
+        ped_reopen.custom_minimum_size = Vector2(52, 52)
         ped_reopen.tooltip_text = "فروشگاه دست‌فروش مرموز"
         var sb := StyleBoxFlat.new()
         sb.bg_color = Color("#1f9e46").lerp(Color("#0f6b2c"), 0.35)   # سبزِ دکمهٔ خرید شیت
@@ -794,8 +745,6 @@ func _build_ped_reopen() -> void:
         sb.set_border_width_all(2)
         sb.shadow_color = Color(0, 0, 0, 0.55)
         sb.shadow_size = 7
-        sb.content_margin_left = 8
-        sb.content_margin_right = 8
         ped_reopen.add_theme_stylebox_override("normal", sb)
         var h := sb.duplicate()
         h.bg_color = Color("#27b854").lerp(Color("#12803a"), 0.35)
@@ -814,8 +763,9 @@ func _build_ped_reopen() -> void:
         # EXPAND_IGNORE_SIZE ضروری است: پیش‌فرض EXPAND_KEEP_SIZE حداقلِ
         # اندازهٔ بافت (۴۳۱×۳۸۹) را تحمیل می‌کرد و آیکون تمام‌صفحه می‌شد!
         ped_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-        ped_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-        ped_icon.custom_minimum_size = Vector2(36, 32)
+        # v0.4.4 §4 — STRETCH_SCALE: هنر «کل مربع» را پر می‌کند (بدون حاشیهٔ داخلی)
+        ped_icon.stretch_mode = TextureRect.STRETCH_SCALE
+        ped_icon.custom_minimum_size = Vector2(52, 52)
         ped_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
         hv.add_child(ped_icon)
         ped_reopen.add_child(hv)

@@ -93,8 +93,12 @@ const WHO_PROFILE := {
 }
 
 var _pool: Array = []                # استخر AudioStreamPlayer برای SFX
-var _voice_p: AudioStreamPlayer      # پخش کلیپ گفتار
+var _voice_p: AudioStreamPlayer      # پخش کلیپ گفتار (اینترنو/بلیپ‌های قدیمی)
+# v0.4.4 §2 — تنها پلیر گفتارِ دیالوگ داستانی (۱۰۲ خط)؛ تمام خط‌های داستانی از همین
+# یک پلیر پخش می‌شوند تا هیچ‌وقت دو صدای دیالوگ هم‌زمان نشود؛ صف ترتیبی در StorySys
+var dialogue_voice_player: AudioStreamPlayer
 var _voice_key := ""
+var _dlg_cache := {}                 # مسیر کلیپ دیالوگ → AudioStream (کش)
 var _music_a: AudioStreamPlayer      # قطعهٔ فعلی
 var _music_b: AudioStreamPlayer      # قطعهٔ در حال کراس‌فید
 var _music_track := ""
@@ -118,6 +122,12 @@ func _ready() -> void:
         _voice_p.bus = voc_bus
         add_child(_voice_p)
         _voice_p.finished.connect(_on_voice_finished)
+        # v0.4.4 §2 — پلیر اختصاصی دیالوگ داستانی (جدا از _voice_p اینترنو)
+        dialogue_voice_player = AudioStreamPlayer.new()
+        dialogue_voice_player.name = "DialogueVoicePlayer"
+        dialogue_voice_player.bus = voc_bus
+        add_child(dialogue_voice_player)
+        dialogue_voice_player.finished.connect(_on_dlg_finished)
         _music_a = AudioStreamPlayer.new()
         _music_a.bus = mus_bus
         add_child(_music_a)
@@ -728,6 +738,42 @@ func music_unduck() -> void:
 
 func music_current() -> String:
         return _music_track
+
+# ============================================================ گفتار دیالوگ داستانی (v0.4.4)
+## پخش یک خط دیالوگ روی تنها پلیر اختصاصی — قبلی کامل قطع و تازه پخش می‌شود.
+## بازگشت: مدت واقعی کلیپ (ثانیه)؛ فایل نبود → ۰٫۰ (صف از تخمین متن استفاده می‌کند)
+func dialogue_play(path: String, gain := 1.0) -> float:
+        dialogue_stop()
+        if path == "":
+                return 0.0
+        var st: AudioStream = null
+        if _dlg_cache.has(path):
+                st = _dlg_cache[path]
+        elif ResourceLoader.exists(path) or FileAccess.file_exists(path):
+                st = load(path)
+                if st != null:
+                        _dlg_cache[path] = st
+        if st == null:
+                push_warning("[AudioSys] کلیپ دیالوگ نبود: " + path)
+                return 0.0
+        dialogue_voice_player.stream = st
+        dialogue_voice_player.volume_db = linear_to_db(maxf(0.05, 0.6 * gain))
+        dialogue_voice_player.play()
+        music_duck(0.35)
+        return st.get_length()
+
+## قطع کامل صدای دیالوگ جاری (دکمهٔ بعدی/رد کردن — هیچ پس‌صدی باقی نمی‌ماند)
+func dialogue_stop() -> void:
+        if dialogue_voice_player != null and dialogue_voice_player.playing:
+                dialogue_voice_player.stop()
+        dialogue_voice_player.stream = null
+        music_unduck()
+
+func dialogue_playing() -> bool:
+        return dialogue_voice_player != null and dialogue_voice_player.playing
+
+func _on_dlg_finished() -> void:
+        music_unduck()
 
 # ============================================================ گفتار (VOICE مرجع)
 ## پخش یک خط: کلیپ اصلی اگر موجود، وگرنه بلیپ. خروجی: مدت (ثانیه)

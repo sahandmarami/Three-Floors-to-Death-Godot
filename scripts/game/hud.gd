@@ -29,6 +29,8 @@ signal night_hint_ack
 signal backpack_pressed
 signal radio_pressed
 signal exit_requested
+# v0.4.4 §3 — دکمهٔ «بعدی / رد کردن» نوار دیالوگ
+signal dialogue_advance
 # v0.3.5 §1 — سیگنال/دکمهٔ پناهگاه امن حذف شد (دستور حذف کامل خانهٔ امن)
 
 var font_black: FontFile = null
@@ -91,6 +93,14 @@ var _fire_aim_vec := Vector2.ZERO       # آخرین بردار emit‌شده (�
 const FIRE_AIM_R := 50.0                # شعاع کامل نشانه‌گیری با کشیدن انگشت
 const FIRE_AIM_DEAD := 8.0              # کف مردهٔ کوچک (px) — لمسِ ساکن = جهت خنثی
 var radio_btn: Button
+
+# ---------- v0.4.4 §3 — نوار دیالوگ پایین صفحه (کارت گوینده + نام + متن RTL) ----------
+var dlg_bar: PanelContainer
+var dlg_card_frame: PanelContainer
+var dlg_card: TextureRect
+var dlg_neutral: Control
+var dlg_name: Label
+var dlg_text: RichTextLabel
 
 var _ann_card: PanelContainer
 var over_layer: CanvasLayer            # اورلی‌های تمام‌صفحه — بالای فروشگاه (z-10..30 مرجع)
@@ -346,19 +356,13 @@ func _build() -> void:
         coin_box.layout_direction = Control.LAYOUT_DIRECTION_RTL
         coin_box.add_theme_constant_override("separation", 6)
         coin_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        var coin_chip := PanelContainer.new()
-        coin_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        var ksb := StyleBoxFlat.new()
-        ksb.bg_color = Color("#241503")
-        ksb.set_corner_radius_all(12)
-        ksb.content_margin_left = 3
-        ksb.content_margin_right = 3
-        ksb.content_margin_top = 3
-        ksb.content_margin_bottom = 3
-        coin_chip.add_theme_stylebox_override("panel", ksb)
-        coin_chip.add_child(_glyph("coin", 14, Color.WHITE))
-        coin_box.add_child(coin_chip)
-        coins_label = _rtl(_label("۰", 16, UiKit.INK, font_black))
+        # v0.4.4 §4 — بیضی تیرهٔ پشت آیکون سکه حذف شد؛ گلیف سکه مستقیم روی نشان طلایی
+        # (رنگ تیره تا روی بدنهٔ طلایی بخواند)
+        coin_box.add_child(_glyph("coin", 15, Color("#3a2504")))
+        # عدد سکه — v0.4.4 §4: طلایی روشن با outline تیرهٔ نازک (بدون قرص تیره)
+        coins_label = _rtl(_label("۰", 16, Color("#ffe9a8"), font_black))
+        coins_label.add_theme_constant_override("outline_size", 4)
+        coins_label.add_theme_color_override("font_outline_color", Color(0.10, 0.06, 0.02, 0.92))
         coins_label.custom_minimum_size.x = 40
         coins_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         coin_box.add_child(coins_label)
@@ -368,14 +372,19 @@ func _build() -> void:
         # دکمهٔ فروشگاه/ساخت‌وساز — انتهای راست نوار؛ v0.4.3 §4: آیکون تازهٔ
         # آبی‌نئون «آچار و چکش» (icon_shop_build.png) جای سبد خرید قدیمی؛
         # ۵۲×۵۲ محدودهٔ لمس مناسب انگشت (v0.3.2 بخش ۲) حفظ شد
+        # v0.4.4 §4 — تک‌دکمهٔ ساخت‌وساز: آیکون آچاروچکشِ درون نوار و دکمهٔ متنی
+        # «ساخت‌وساز» هر دو حذف شدند؛ تنها icon_shop_build.png زیرِ لبهٔ نوار بالا
         shop_top_btn = UiKit.icon_tex_button("icon_shop_build.png", 52, "ShopTopBtn")
         shop_top_btn.tooltip_text = "فروشگاه و ساخت‌وساز (B)"
-        shop_top_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        shop_top_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+        shop_top_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+        shop_top_btn.offset_right = -14
+        shop_top_btn.offset_top = 78
         shop_top_btn.pressed.connect(func() -> void:
                 if world != null and world.shop != null:
                         world.audio.click()
                         world.shop.toggle_from_key())
-        bar_box.add_child(shop_top_btn)
+        topbar.add_child(shop_top_btn)
 
         # گروه چپ (لبهٔ چپ فیزیکی، LTR تا لنگر قرینه نشود) — v0.2.6 بند ۸:
         # [کوله‌پشتی] [صدا] [توقف] — همه ۴۶×۴۶، فاصلهٔ ۸ یکسان؛ دکمهٔ فروشگاه به سمت راست منتقل شد
@@ -654,6 +663,7 @@ func _build() -> void:
         _build_night_hint(_over_root)
         _build_gameover(_over_root)
         _build_victory(_over_root)
+        _build_dialogue_bar()
         _apply_input_mode()
 
 # ================= منوی اصلی (m23 — ستون راست، صحنهٔ زنده پشت) =================
@@ -1723,6 +1733,9 @@ func _process(_delta: float) -> void:
                 or pause_overlay.visible or confirm_overlay.visible \
                 or night_hint_overlay.visible or settings_overlay.visible \
                 or about_overlay.visible
+        # v0.4.4 §2/§3 — حین دیالوگ داستانی، کنترل‌های جوی‌استیک/شلیک موقتاً غیرفعال
+        if world != null and world.story != null and world.story.busy():
+                ui_blocked = true
         if world != null and world.bp_ui != null and world.bp_ui.panel_open():
                 ui_blocked = true
         if world != null and world.radio != null and world.radio.panel_open():
@@ -1746,13 +1759,17 @@ func _process(_delta: float) -> void:
         joystick.visible = touch_ui
         btn_fire.visible = touch_ui
         btn_stair.visible = _stair_avail and gameplay and not ui_blocked
-        # رادیو: روز، موج ≥۴، حل‌نشده + حالت «بررسی همان امشب» شب‌هنگام (avail مرجع)
-        var radio_ok: bool = world.wave >= 4 or int(world.economy.saved_wave) >= 4
+        # v0.4.4 §1/§2 — رادیو فقط در بازهٔ داستانیِ معما دیده می‌شود (بعد از خط ۰۷۳
+        # تا حل ۱۰۴٫۵) — نه قبل از رسیدن داستان به آن و نه بعد از حل شدن
         var radio_mode: bool = world.mode == "day" or \
                 (world.mode == "playing" and str(world.economy.d1_choice) == "probe")
-        var radio_avail: bool = gameplay and radio_mode and radio_ok \
-                and not bool(world.economy.radio_done)
+        var radio_avail: bool = gameplay and radio_mode \
+                and world.story != null and world.story.radio_puzzle_active()
         radio_btn.visible = radio_avail and not ui_blocked
+        # v0.4.4 §4 — دکمهٔ ساخت‌وساز تنها وقتی مخفی که پنل خودش باز است (جای هم نمی‌گیرند)
+        if shop_top_btn != null:
+                shop_top_btn.visible = gameplay and not ui_blocked \
+                        and not (world != null and world.shop != null and world.shop.is_panel_visible())
         # v0.4.2 §2 — دکمهٔ «شب شود» در نوار بالا: فقط روز، بدون گذار شب،
         # بدون هیچ رابط باز (فروشگاه باز/دستفروش/پیام آموزشی شب/توقف/کوله/رادیو)
         # — همان شرط قبلی دکمهٔ شناور پایین-راست در shop_ui
@@ -1764,3 +1781,138 @@ func shop_panel_open() -> bool:
 
 func ped_dialog_open() -> bool:
         return world != null and world.shop != null and world.shop.ped_dialog_open()
+
+# ================= v0.4.4 §3 — نوار دیالوگ پایین صفحه =================
+## چیدمان (دستور کاربر): HBoxContainer با separation=۱۲ و حاشیهٔ داخلی ۱۲ بالا/پایین
+## و ۱۶ چپ/راست تا هیچ عکس و متنی روی هم نیفتد:
+##   · سمت راست (RTL): قاب مربعی ثابت ۸۴×۸۴ (custom_minimum_size + clip_contents)
+##     برای کارت عکس گوینده — TextureRect با STRETCH_KEEP_ASPECT_CENTERED
+##   · وسط/چپ: VBox (SIZE_EXPAND_FILL) = نام گوینده با رنگ متمایز + متن راست‌چین
+##     (RTL + AUTOWRAP_WORD_SMART)
+##   · دکمهٔ کوچک «بعدی / رد کردن» در گوشهٔ بیرونی نوار (انتهای چپ)
+## حین دیالوگ داستانی جوی‌استیک/شلیک مخفی می‌شوند (hud._process — ui_blocked)
+func _build_dialogue_bar() -> void:
+        dlg_bar = PanelContainer.new()
+        dlg_bar.name = "DialogueBar"
+        var sb := StyleBoxFlat.new()
+        sb.bg_color = Color("#0a1636")                     # هم‌خانوادهٔ نوار نئون بالا
+        sb.set_corner_radius_all(16)
+        sb.border_color = Color("#0f86f0")
+        sb.set_border_width_all(2)
+        sb.shadow_color = Color(0, 0, 0, 0.55)
+        sb.shadow_size = 10
+        sb.content_margin_left = 16
+        sb.content_margin_right = 16
+        sb.content_margin_top = 12
+        sb.content_margin_bottom = 12
+        dlg_bar.add_theme_stylebox_override("panel", sb)
+        dlg_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+        dlg_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+        dlg_bar.offset_left = 12
+        dlg_bar.offset_right = -12
+        dlg_bar.offset_bottom = -10
+        dlg_bar.visible = false
+        add_child(dlg_bar)
+
+        var row := HBoxContainer.new()
+        row.name = "DlgRow"
+        row.layout_direction = Control.LAYOUT_DIRECTION_RTL   # اولین فرزند = سمت راست
+        row.add_theme_constant_override("separation", 12)
+        dlg_bar.add_child(row)
+
+        # کارت عکس گوینده — مربع ثابت ۸۴×۸۴ با بریدن لبه‌ها
+        dlg_card_frame = PanelContainer.new()
+        dlg_card_frame.name = "DlgCardFrame"
+        dlg_card_frame.clip_contents = true
+        var fsb := StyleBoxFlat.new()
+        fsb.bg_color = Color("#08122a")
+        fsb.set_corner_radius_all(12)
+        fsb.border_color = Color("#3d5aa8")
+        fsb.set_border_width_all(1)
+        fsb.set_content_margin_all(2)
+        dlg_card_frame.add_theme_stylebox_override("panel", fsb)
+        dlg_card_frame.custom_minimum_size = Vector2(84, 84)
+        dlg_card_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        row.add_child(dlg_card_frame)
+        dlg_card = TextureRect.new()
+        dlg_card.name = "DlgCardTex"
+        dlg_card.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+        dlg_card.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+        dlg_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        dlg_card.visible = false
+        dlg_card_frame.add_child(dlg_card)
+        # قاب خنثی تا وقتی پرترهٔ اختصاصی گوینده موجود نیست (دستور: قاب/آیکون خنثی تمیز)
+        dlg_neutral = DlgNeutral.new()
+        dlg_neutral.set_anchors_preset(Control.PRESET_FULL_RECT)
+        dlg_neutral.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        dlg_card_frame.add_child(dlg_neutral)
+
+        # نام گوینده + متن دیالوگ — راست‌چین با شکست واژه‌ای
+        var v := VBoxContainer.new()
+        v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        v.add_theme_constant_override("separation", 3)
+        row.add_child(v)
+        dlg_name = _rtl(_label("", 14, Color("#eaf2ff"), font_black))
+        v.add_child(dlg_name)
+        dlg_text = RichTextLabel.new()
+        dlg_text.name = "DlgText"
+        dlg_text.bbcode_enabled = true
+        dlg_text.scroll_active = false
+        dlg_text.fit_content = true
+        dlg_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        dlg_text.text_direction = Control.TEXT_DIRECTION_RTL
+        dlg_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        dlg_text.custom_minimum_size = Vector2(0, 40)
+        dlg_text.add_theme_font_override("normal_font", font_bold)
+        dlg_text.add_theme_font_override("bold_font", font_bold)
+        dlg_text.add_theme_font_size_override("normal_font_size", 15)
+        dlg_text.add_theme_font_size_override("bold_font_size", 15)
+        dlg_text.add_theme_color_override("default_color", Color("#fdf7e3"))
+        v.add_child(dlg_text)
+
+        # دکمهٔ «بعدی / رد کردن» — گوشهٔ بیرونی (انتهای چپ در RTL) و کوچک
+        var next_b := UiKit.sec_button("بعدی ›", 13, 10, 40)
+        next_b.name = "DlgNext"
+        next_b.custom_minimum_size = Vector2(84, 40)
+        next_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        next_b.pressed.connect(func() -> void: dialogue_advance.emit())
+        row.add_child(next_b)
+
+## نمایش یک خط — who/name/color/card از DialogueData؛ کارت نبود → قاب خنثی
+func dialogue_show(who: String, text: String, col: Color, card_path: String) -> void:
+        if dlg_bar == null:
+                return
+        dlg_name.text = who
+        dlg_name.add_theme_color_override("font_color", col.lightened(0.25))
+        dlg_text.text = "[color=#fdf7e3]" + text.replace("[", "［").replace("]", "］") + "[/color]"
+        if card_path != "" and ResourceLoader.exists(card_path):
+                dlg_card.texture = load(card_path)
+                dlg_card.visible = true
+                dlg_neutral.visible = false
+        else:
+                dlg_card.texture = null
+                dlg_card.visible = false
+                dlg_neutral.visible = true
+        dlg_bar.visible = true
+
+func dialogue_hide() -> void:
+        if dlg_bar != null:
+                dlg_bar.visible = false
+
+func dialogue_bar_visible() -> bool:
+        return dlg_bar != null and dlg_bar.visible
+
+## قاب خنثی تمیز — نیم‌تنهٔ سادهٔ هم‌رنگ رابط (بدون ادعای پرترهٔ شخصیت)
+class DlgNeutral extends Control:
+        func _draw() -> void:
+                var cx := size.x / 2.0
+                var cy := size.y / 2.0
+                var c1 := Color(0.55, 0.62, 0.78, 0.55)
+                var c2 := Color(0.55, 0.62, 0.78, 0.40)
+                draw_circle(Vector2(cx, cy - size.y * 0.16), size.x * 0.18, c1)
+                draw_colored_polygon(PackedVector2Array([
+                        Vector2(cx - size.x * 0.33, cy + size.y * 0.40),
+                        Vector2(cx - size.x * 0.24, cy + size.y * 0.06),
+                        Vector2(cx + size.x * 0.24, cy + size.y * 0.06),
+                        Vector2(cx + size.x * 0.33, cy + size.y * 0.40)]), c2)
