@@ -2,7 +2,8 @@ class_name Arshan
 extends Node2D
 ## ارشان — همراهِ رادیویی و مدافعِ برج (بند ۵ v0.2.5).
 ## جایگاه: روی بام کنار پرچم — عیناً مرجع drawTowerArshan (پای روی خط بام).
-## وظیفهٔ رادیویی حفظ شده (بخش ۸ v0.2.2): بارک‌های aw1..aw6 همان کلیپ‌های مرجع.
+## v0.4.5 — بارک‌های قدیمی aw1..aw6 و گفتگوی راهنمای رادیو حذف شدند؛
+##   تنها گفتار بازی ۱۰۲ خط CSV نوار دیالوگ است.
 ## ---------------------------------------------------------------------------
 ## v0.3.1 — بازسازی انیمیشن و شلیک ارشان (بخش ۷ دستور کاربر):
 ##   · ماشین وضعیت سه‌حالتهٔ تمیز: IDLE (۸ فریم ایستادن مسلح جدید کاربر، Loop)
@@ -16,7 +17,6 @@ extends Node2D
 ##     IDLE اجرا می‌شود — انیمیشن شلیک بی‌دلیل اجرا نمی‌شود.
 ##   · قدرت: ۵۰٪ دمیج و ۴۰٪ نرخ آرش (نسبت مرجع کاربر) × ضریب بالانس متمرکز.
 
-signal bark_requested(key: String, text: String, voice: String)
 
 const DEF_RANGE := 300.0          # برد شلیک دفاعی از بام
 const RATE_RATIO := 0.4           # نسبت مرجع کاربر: سرعت شلیک ارشان ≈ ۴۰٪ آرش
@@ -31,11 +31,6 @@ var sprite: Sprite2D
 var anim_time := 0.0
 var dayness := 1.0
 var vis := 0.0                     # fade حضور (مرجع ARSHAN.vis)
-var last_bark := -99.0
-var play_t := 0.0                  # زمان از شروع موج فعلی
-var day_t := 0.0                   # زمان از شروع روز فعلی
-var day_done := false
-var flags := {"tower": false, "batt": false, "group": false, "start": false}
 var look := 1                      # جهت نگاه — از نزدیک‌ترین تهدید
 var fire_cd := 0.0                 # شمارش معکوس شلیک دفاعی
 var aim_angle := 0.0               # زاویهٔ خط لوله به سمت هدف
@@ -171,7 +166,7 @@ func _def_dmg() -> int:
                 return 2
         return maxi(1, roundi(float(world.economy.weapon_dmg(world.economy.current_weapon, false)) * DMG_RATIO))
 
-## حلقهٔ انیمیشن + رفتار — رصد + بارک + دفاع
+## حلقهٔ انیمیشن + رفتار — رصد + دفاع
 func tick(dt: float, night: bool, playing: bool, day_mode: bool) -> void:
         anim_time += dt
         vis = move_toward(vis, 1.0 if (playing or day_mode) else 0.0, dt * 2.0)
@@ -223,50 +218,6 @@ func tick(dt: float, night: bool, playing: bool, day_mode: bool) -> void:
                 if idle_frames.size() > 0:
                         sprite.texture = idle_frames[int(anim_time * float(TFTD.ARSHAN_IDLE_SET.fps)) % idle_frames.size()]
                         sprite.offset = TFTD.ARSHAN_IDLE_SET.off
-        # ---------- بارک‌های مرجع — فقط در گیم‌پلی، فاصلهٔ حداقلی ----------
-        var subs: SubtitleLayer = w.subs
-        if subs == null or subs.visible_line():
-                return
-        if playing:
-                play_t += dt
-                var can_bark: bool = play_t > 3.0 and (w.anim_time - last_bark) > TFTD.ARSHAN_BARK_GAP
-                if can_bark:
-                        var alive := []
-                        for z in w.zombies:
-                                if not z.dead:
-                                        alive.append(z)
-                        var ratio: float = float(w.tower_hp) / maxf(1.0, float(w.tower_max))
-                        var key := ""
-                        if ratio < 0.32 and not flags.tower:
-                                key = "aw5"
-                        elif bool(w.economy.torch.get("owned", false)) and not flags.batt \
-                                        and float(w.economy.torch.get("battery", 100.0)) <= 22.0:
-                                key = "aw4"
-                        elif not flags.group:
-                                var l2 := 0
-                                for z in alive:
-                                        if z.position.x < TFTD.TOWER_X:
-                                                l2 += 1
-                                var r2 := alive.size() - l2
-                                if (maxi(l2, r2) >= 8 and alive.size() >= 12):
-                                        key = "aw2"
-                        if key == "" and not flags.start and alive.size() > 0:
-                                key = "aw1"
-                        if key != "":
-                                match key:
-                                        "aw5": flags.tower = true
-                                        "aw4": flags.batt = true
-                                        "aw2": flags.group = true
-                                        _: flags.start = true
-                                last_bark = w.anim_time
-                                _emit_bark(key)
-        elif day_mode:
-                day_t += dt
-                if not day_done and day_t > TFTD.ARSHAN_MORNING_T \
-                                and (w.anim_time - last_bark) > 10.0:
-                        day_done = true
-                        last_bark = w.anim_time
-                        _emit_bark("aw6")
 
 ## سمت بیشترِ زامبی‌ها (رصد — وقتی هدف مستقیم در برد نیست)
 func _watch_side() -> int:
@@ -282,28 +233,8 @@ func _watch_side() -> int:
                                 r += 1
         return 1 if r >= l else -1
 
-func _emit_bark(key: String) -> void:
-        var b: Dictionary = TFTD.ARSHAN_BARKS[key]
-        bark_requested.emit(key, str(b.text), str(b.voice))
-        if subs_ref() != null:
-                subs_ref().say(str(b.text), "a", str(b.voice), false)
-
-func subs_ref() -> SubtitleLayer:
-        if world != null and "subs" in world and world.subs != null:
-                return world.subs
-        return null
-
-## گفتگوی راهنمای رادیو — همان متن مرجع (openRadio hint)
-func radio_hint_voice() -> void:
-        if subs_ref() != null:
-                subs_ref().say("پیام ایستگاه شمال قطع شد. آرشان می‌گفت فرکانس نزدیکِ «صد و چهار» بود...", "a")
 
 func reset_run() -> void:
-        play_t = 0.0
-        day_t = 0.0
-        day_done = false
-        flags = {"tower": false, "batt": false, "group": false, "start": false}
-        last_bark = -99.0
         fire_cd = 0.6
         has_target = false
         shot_active = false

@@ -59,9 +59,7 @@ func _run() -> void:
         await _snap("v027_night_chars")
         world.dayness = 1.0
         world.day_target = 1.0
-        # ---------- ۳) پنجرهٔ توضیحات — دیالوگ پشت پنجره ممنوع ----------
-        # اول یک دیالوغ مسدودکننده شروع می‌شود، بعد پنجره باز می‌شود
-        world.subs.say("این خط نباید پشت پنجره دیده شود", "a", "", true)
+        # ---------- ۳) پنجرهٔ توضیحات — دنیای پشت پنجره متوقف (v0.4.5: بدون زیرنویس قدیمی) ----------
         await _wait(0.3)
         if not world.events.is_owner("info"):
                 world.events.acquire("info", EventManager.St.INFO_WINDOW)
@@ -73,11 +71,9 @@ func _run() -> void:
         world.hud.night_hint_ack.emit()
         await _wait(0.25)
         await _snap("v027_info_window_resumed_dialog")
-        world.subs.hide_now()
         world.events.reset_all()
         await _wait(0.1)
         # ---------- ۴) کوک بی‌سیم — بدون هیچ دیالوگ اضافه ----------
-        world.subs.say("زیرنویسی که حین کوک باید مخفی شود", "a", "", true)
         await _wait(0.2)
         world.economy.saved_wave = 5
         world.events.reset_all()
@@ -88,7 +84,6 @@ func _run() -> void:
         world.radio._on_freq(TFTD.RADIO_TARGET)
         await _snap("v027_radio_signal")
         world.radio.close_panel()
-        world.subs.hide_now()
         world.events.reset_all()
         await _wait(0.15)
         # ---------- ۵) تنظیمات — کلیدهای بازطراحی‌شده ----------

@@ -201,8 +201,7 @@ func _process(dt: float) -> void:
                                 step = 22; t = 0.0
                 22:
                         if t > 2.2:
-                                world.subs.hide_now()
-                                world._on_subs_advanced()
+                                # v0.4.5 — بیتِ فرار بدون دیالوگ قدیمی، مستقیم اجرا می‌شود
                                 _mark("escape_beat_start")
                                 step = 23; t = 0.0
                 23:

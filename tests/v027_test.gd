@@ -55,36 +55,10 @@ func _ready() -> void:
         check("gate clear after video", not world.gate.is_modal_open())
 
         # ---------- A) دروازهٔ مودال — پایه ----------
-        world.gate.enter("tA", true)
+        world.gate.enter("tA")
         check("gate enter pauses SceneTree", get_tree().paused)
-        check("subs frozen by gate", world.subs.is_frozen())
-        check("subs box hidden while modal", not world.subs.visible_line())
         world.gate.exit("tA")
         check("gate exit unpauses tree", not get_tree().paused)
-        check("subs thawed after exit", not world.subs.is_frozen())
-
-        # ---------- B) زیرنویس — انجماد وسط دیالوگ → ادامه از همان نقطه ----------
-        world.subs.say("خط اول برای آزمایش انجماد", "a", "", true)
-        check("blocking line visible", world.subs.visible_line() and world.subs.is_blocking())
-        world.gate.enter("tB", true)
-        check("dialog hidden behind modal", not world.subs.box.visible)
-        world.subs.say("خط دوم پشت پنجره", "a", "", true)
-        check("new line queued while frozen (not shown)", world.subs._queue.size() == 1
-                and not world.subs.box.visible)
-        world.gate.exit("tB")
-        check("current line restored after thaw (not restarted)", world.subs.box.visible)
-        print("   [debug B] queue=", world.subs._queue.size(), " chunks=", world.subs._chunks.size(),
-                " idx=", world.subs._chunk_idx)
-        world.subs.advance()
-        print("   [debug B2] after advance: queue=", world.subs._queue.size(),
-                " vis=", world.subs.box.visible, " meta=", world.subs._cur_meta,
-                " text='", world.subs.rtl_text.text, "'")
-        await get_tree().process_frame
-        print("   [debug B] text=", world.subs.rtl_text.text)
-        check("queued line shows after modal closes", world.subs.visible_line()
-                and str(world.subs.rtl_text.get_parsed_text()).contains("خط دوم"))
-        world.subs.hide_now()
-        world.events.reset_all()
 
         # ---------- C) پنجرهٔ توضیحات شب ۱ — بند ۱۰-الف ----------
         world.economy.night_hint_shown = false
@@ -101,11 +75,11 @@ func _ready() -> void:
         check("world really paused (SceneTree)", get_tree().paused)
         check("INFO_WINDOW lock held", world.events.is_owner("info")
                 and world.events.state == EventManager.St.INFO_WINDOW)
-        check("subs hidden behind window", not world.subs.box.visible)
-        # هیچ دیالوگی پشت پنجره شروع نمی‌شود — تایمر afterWave در توقف منتظر می‌ماند
+        check("old subtitle layer removed (v0.4.5)", not ("subs" in world))
+        # هیچ رویدادی پشت پنجره شروع نمی‌شود — تایمر afterWave در توقف منتظر می‌ماند
         await get_tree().create_timer(1.7).timeout
-        check("no dialog behind info window (1.7s)", not world.subs.box.visible
-                and world.events.is_owner("info"))
+        check("world stays paused behind info window (1.7s)",
+                get_tree().paused and world.events.is_owner("info"))
         check("peddler not entering behind window", not world.peddler.active)
         # «فهمیدم» (شبیه‌سازی لمس دکمه: بستن اورلی + سیگنال) → آزادسازی از همان وضعیت
         world.hud.night_hint_overlay.visible = false
@@ -137,7 +111,7 @@ func _ready() -> void:
         check("radio panel open", world.radio.panel_open())
         check("radio pauses world (SceneTree)", get_tree().paused)
         check("RADIO_ACTIVE lock held", world.events.is_owner("radio"))
-        check("subs hidden during tuning", not world.subs.box.visible and world.subs.is_frozen())
+        check("world paused during tuning (no old subs)", get_tree().paused)
         # اسلایدر در حین توقف کار می‌کند (رابط پنجره ALWAYS است)
         world.radio.slider._set_from_x(200.0)
         await get_tree().process_frame
@@ -150,7 +124,6 @@ func _ready() -> void:
         await get_tree().process_frame
         await get_tree().process_frame
         check("radio closed → world resumed", not get_tree().paused)
-        world.subs.hide_now()
         world.economy.radio_done = false
         world.economy.coins = maxi(0, world.economy.coins - TFTD.RADIO_REWARD)
         world.events.reset_all()
@@ -169,10 +142,8 @@ func _ready() -> void:
         check("decision closed → world resumed", not get_tree().paused
                 and not world.story._decision_open)
         check("d1 choice saved", str(world.economy.d1_choice) == "probe")
-        world.subs.hide_now()
         if world.events.is_owner("story"):
                 world.events.release("story")
-        world._story_on_done = Callable()
         world.events.reset_all()
         await get_tree().process_frame
 
@@ -182,10 +153,6 @@ func _ready() -> void:
         await get_tree().process_frame
         check("ped dialog open", world.shop.ped_dialog_open())
         check("ped dialog pauses world", get_tree().paused)
-        check("ped dialog keeps subs alive (keep_subs)", not world.subs.is_frozen())
-        world.subs.say("خداحافظی فروشنده پشت پنجرهٔ خودش", "d1", "", true)
-        check("dialog of the interaction itself visible", world.subs.box.visible)
-        world.subs.hide_now()
         world.shop.close_ped_dialog()
         await get_tree().process_frame
         check("ped dialog closed → world resumed", not get_tree().paused)
@@ -197,7 +164,7 @@ func _ready() -> void:
         check("pause menu pauses world (SceneTree)", get_tree().paused)
         check("PAUSED lock held", world.events.is_owner("pause"))
         check("pause overlay visible", world.hud.pause_overlay.visible)
-        check("subs hidden during pause", not world.subs.box.visible)
+        check("world paused (no old subs)", get_tree().paused)
         world._on_pause_pressed()
         await get_tree().process_frame
         check("resume → world unpaused", not get_tree().paused)

@@ -11,7 +11,6 @@ extends CanvasLayer
 signal buy_requested(kind: String)
 signal placement_requested(kind: String)
 signal peddler_buy_requested(idx: int)
-signal bubble_advanced
 signal weapon_selected(id: String)
 signal use_slot_requested(slot: int)
 signal closed
@@ -42,9 +41,6 @@ var _ped_coins_sync := -1       # آخرین سکه‌های دیده‌شده �
 # وضعیت واقعیِ panel.visible+collapsed مشتق می‌شوند (تک‌مرجع؛ ضد سیگنالِ فراموش‌شده)
 var _ui_open := false
 
-# حباب گفتگوی فروشنده
-var bubble: PanelContainer
-var bubble_label: Label
 
 # کوله‌پشتی
 var bp_box: Control
@@ -86,7 +82,6 @@ func _ready() -> void:
         font_bold = load("res://assets/fonts/ttf/Vazirmatn-Bold.ttf")
         _build_root()
         _build_panel()
-        _build_bubble()
         _build_ped_dialog()
         _build_ped_reopen()
         _build_placement_bar()
@@ -342,40 +337,6 @@ func _on_tab(id: String) -> void:
         tab = id
         refresh()
 
-# ================= حباب فروشنده =================
-func _build_bubble() -> void:
-        bubble = PanelContainer.new()
-        var sb := StyleBoxFlat.new()
-        sb.bg_color = Color(0.086, 0.125, 0.239, 0.97)
-        sb.set_corner_radius_all(16)
-        sb.corner_detail = 8
-        sb.border_color = Color("#6f8fd4")
-        sb.set_border_width_all(1)
-        sb.content_margin_left = 18
-        sb.content_margin_right = 18
-        sb.content_margin_top = 10
-        sb.content_margin_bottom = 12
-        sb.shadow_color = Color(0, 0, 0, 0.6)
-        sb.shadow_size = 10
-        bubble.add_theme_stylebox_override("panel", sb)
-        bubble.visible = false
-        bubble.mouse_filter = Control.MOUSE_FILTER_STOP
-        root.add_child(bubble)
-        var v := VBoxContainer.new()
-        v.add_theme_constant_override("separation", 4)
-        bubble.add_child(v)
-        var hint := _rtl(_label("فروشندهٔ دوره‌گرد — برای ادامه لمس کن", 10, UiKit.TXT_DIM, font_med))
-        v.add_child(hint)
-        bubble_label = _rtl(_label("", 15, Color("#fdf7e3"), font_bold))
-        bubble_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-        bubble_label.custom_minimum_size = Vector2(330, 0)
-        v.add_child(bubble_label)
-        bubble.gui_input.connect(func(ev: InputEvent) -> void:
-                if (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT) \
-                        or (ev is InputEventScreenTouch and ev.pressed):
-                        bubble_advanced.emit()
-                        bubble.accept_event())
-
 # ================= کوله‌پشتی — v0.2.2 =================
 ## نوار پایین حذف شد: قرص «کوله خالی» و اسلات‌های Q..U دیگر همیشه‌نمایش نیستند.
 ## موجودی از دکمهٔ آیکونی نوار بالا → پنجرهٔ BackpackUi (بخش ۴) دیده می‌شود.
@@ -628,7 +589,7 @@ func open_ped_dialog() -> void:
         # v0.2.7 بخش ۱۰ — پنجرهٔ دستفروش هم مودال است: دنیا متوقف می‌شود اما
         # دیالوگِ خودِ تعامل (خداحافظی ملاقات ۱) اجازهٔ فعالیت دارد (keep_subs)
         if world != null and world.gate != null:
-                world.gate.enter("ped", false)
+                world.gate.enter("ped")
 
 ## ارتفاع ناحیهٔ کارت‌ها متناسب محتوا — تا دو کارت کامل؛ بیشتر از آن با اسکرول
 func _fit_ped_scroll() -> void:
@@ -1189,18 +1150,6 @@ func scam_shake() -> void:
                 tw.tween_property(ped_panel, "position:x", base.x + off, 0.04)
         tw.tween_property(ped_panel, "position:x", base.x, 0.04)
 
-# ================= حباب فروشنده =================
-func show_bubble(txt: String, ped_pos: Vector2) -> void:
-        bubble_label.text = txt
-        bubble.visible = true
-        var size := Vector2(360, 74)
-        var bx := clampf(ped_pos.x - size.x / 2, 8, TFTD.W - size.x - 8)
-        var by := ped_pos.y - 108.0
-        bubble.position = Vector2(bx, by)
-
-func hide_bubble() -> void:
-        bubble.visible = false
-
 # ================= کوله‌پشتی =================
 # ================= همگام‌سازی هر فریم =================
 func _process(_delta: float) -> void:
@@ -1346,7 +1295,6 @@ func hide_overlays_close() -> void:
         collapsed = true
         _apply_collapsed()      # → _sync_open_state → closed → آزادسازی قفل shop
         ped_dialog.visible = false
-        hide_bubble()
         hide_placement()
 
 func refresh_all() -> void:

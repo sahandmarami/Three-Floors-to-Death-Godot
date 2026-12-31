@@ -95,7 +95,6 @@ var font_bold: FontFile
 
 # ---------- فاز ۰٫۲٫۲ — سیستم‌های جدید ----------
 var audio: AudioSys                # موتور صوتی (SFX/موسیقی/گفتار)
-var subs: SubtitleLayer            # زیرنویس تک‌خطی پایین صفحه
 var arshan: Arshan                 # ارشان — دیده‌بان روی بام
 var radio: RadioUi                 # معمای «کوک بی‌سیم»
 var bp_ui: BackpackUi              # پنجرهٔ کوله‌پشتی
@@ -103,8 +102,7 @@ var menu_bg: MenuVideo            # پس‌زمینهٔ ویدیویی متحر�
 var cine: DefeatCine = null        # کات‌سین مرگ و تخریب برج
 var intro_active := false          # در حال پخش کات‌سین افتتاحیه
 var heartbeat_cd := 0.0
-var story: StorySys = null         # موتور داستان فصل ۱ (بخش ۵ v0.2.3)
-var _story_on_done := Callable()   # ادامه پس از پایان گفت‌وگوی داستانی
+var story: StorySys = null         # موتور دیالوگ فصل ۱ — تنها گفتار بازی (v0.4.4)
 var _horde_listen_done := false    # رویداد «مکث گله» شب ۲ — یک‌بار در هر اجرا
 var events: EventManager           # مدیریت‌گر مرکزی رویدادها — بخش ۲ v0.2.4
 var gate: ModalGate                # v0.2.7 بخش ۱۰ — دروازهٔ مرکزی تعاملات مودال
@@ -251,17 +249,12 @@ func _ready() -> void:
         fx_layer.font_black = Gfx.FONT_BLACK
         shake_root.add_child(fx_layer)
 
-        # ---------- موتور صوتی + زیرنویس ----------
+        # ---------- موتور صوتی ----------
         audio = AudioSys.new()
         audio.name = "AudioSys"
         add_child(audio)
-        subs = SubtitleLayer.new()
-        subs.name = "Subtitles"
-        subs.audio = audio
-        add_child(subs)
-        subs.advanced.connect(_on_subs_advanced)
 
-        # موتور داستان — رویدادهای شب‌های ۱..۶ مرجع (بخش ۵ v0.2.3)
+        # موتور دیالوگ فصل ۱ — تنها گفتار بازی؛ ۱۰۲ خط CSV با صدای واقعی (v0.4.4)
         story = StorySys.new()
         story.name = "Story"
         story.world = self
@@ -278,7 +271,6 @@ func _ready() -> void:
         gate.name = "ModalGate"
         add_child(gate)
         events.gate = gate
-        gate.subs = subs
         gate.audio = audio
 
         # پخش‌کنندهٔ ویدیوهای داستان — آماده؛ تا وقتی فایل ویدیو نیست چیزی نمایش نمی‌دهد
@@ -292,7 +284,6 @@ func _ready() -> void:
         # v0.2.7 بخش ۱۰ — رابط‌های تعاملی هنگام توقفِ دنیا زنده می‌مانند
         # (منوی توقف/تنظیمات/پنجرهٔ توضیحات — Process Mode گودو)
         hud.process_mode = Node.PROCESS_MODE_ALWAYS
-        subs.process_mode = Node.PROCESS_MODE_ALWAYS
         audio.process_mode = Node.PROCESS_MODE_ALWAYS
         story.process_mode = Node.PROCESS_MODE_ALWAYS
         hud.start_pressed.connect(_on_start_pressed)
@@ -327,7 +318,6 @@ func _ready() -> void:
         shop.peddler_buy_requested.connect(buy_rare)
         shop.weapon_selected.connect(select_weapon)
         shop.use_slot_requested.connect(use_item)
-        shop.bubble_advanced.connect(_on_bubble_advanced)
         # v0.4.2 §2 — مسیر shop.night_requested حذف شد؛ دکمهٔ «شب شود» در نوار
         # بالای hud است و از hud.night_pressed (وصل در بالای همین تابع) می‌گذرد
         # پنجرهٔ کوله‌پشتی + رادیو
@@ -634,7 +624,7 @@ func _on_pause_pressed() -> void:
                 # زیرنویس منجمد+مخفی، صدای گفتار قطع، درخت متوقف (فریز فوری)
                 _pause_gate_direct = true
                 if gate != null and not gate.is_owner("pause_direct"):
-                        gate.enter("pause_direct", true)
+                        gate.enter("pause_direct")
         elif not paused:
                 if events.is_owner("pause"):
                         events.release("pause")
@@ -759,9 +749,7 @@ func _to_menu_common() -> void:
         player.control_lock = false
         player.visible = true
         intro_active = false
-        _story_on_done = Callable()
         story.reset_queue()
-        subs.hide_now()
         events.reset_all()
         _pause_gate_direct = false         # v0.3.7 §5 — مالک مستقیمِ مکث هم پاک شود
         _ped_pending = {}
@@ -916,7 +904,6 @@ func start_game() -> void:
         player.gold_ammo = false
         peddler.reset()
         peddler.meeting = ""
-        shop.hide_bubble()
         shop.hide_overlays_close()
         hud.hide_overlays()
         hud.hide_announce()
@@ -927,12 +914,10 @@ func start_game() -> void:
         arshan.reset_run()
         bp_ui.close_panel()
         radio.close_panel()
-        subs.hide_now()
         cine = null
         placing = {}                     # v0.3.5 — هیچ وضعیت نصبی به منو منتقل نمی‌شود
         place_reject_n = 0
         _horde_listen_done = false
-        _story_on_done = Callable()
         _update_hud()
         # v0.3.0 — دوربین بدون تاخیر روی نقطهٔ شروع بنشیند (بدون گِلاید اولِ بازی)
         if cam != null:
@@ -976,18 +961,6 @@ func _on_intro_finished() -> void:
         # درست پس از اینترنو؛ شمارش معکوس موج اول تا خالی شدن صف نگه داشته می‌شود
         if story != null:
                 story.play_scene("01_shab1_shoroo")
-
-## پایان دیالوگ‌ها — گفتگوی فروشنده یا دنبالهٔ داستانی (زیرنویس یکپارچه)
-func _on_subs_advanced() -> void:
-        # v0.2.4 — آزادسازی قفل دیالوگ داستانی پس از پایان کامل خطوط
-        if events.is_owner("story"):
-                events.release("story")
-        if _story_on_done.is_valid():
-                var cb := _story_on_done
-                _story_on_done = Callable()
-                cb.call()
-        if peddler.phase == "talk":
-                peddler.open_shop()
 
 ## ادامهٔ بازی از سیو — شروع از روزِ موج ذخیره‌شده (هم‌ارز applySave مرجع)
 ## v0.2.4 بخش ۴ — دو موجودی پس از بارگذاری هم جدا می‌مانند؛ ویدیو دوباره پخش نمی‌شود
@@ -1207,15 +1180,12 @@ func _chapter1_end() -> void:
         if shop.panel_open():
                 shop._on_close()
         peddler.reset()
-        shop.hide_bubble()
         audio.clear_wave()
         audio.morning()
-        # خطوط پایان فصل — عیناً مرجع (t30a1/t30a2/t30n1) سپس پیام + صفحهٔ پیروزی
-        # v0.3.6 §7 — پس از دیالوگ: بیتِ آسیب برج (لرزش/ترک/گردوغبار) → ویدیوی فرار
-        story.play(StorySys.CH_END, func() -> void:
-                hud.announce(StorySys.CH_END_MSG, "آماده‌ی حرکت شو...")
-                announce_t = 5.0
-                _escape_beat())
+        # v0.4.5 — خطوط دیالوگ قدیمی پایان فصل (t30) حذف شد؛ فقط پیام پایان + بیتِ فرار
+        hud.announce("فصل اول به پایان رسید. مقصد بعدی: منطقهٔ صنعتی و مه.", "آماده‌ی حرکت شو...")
+        announce_t = 5.0
+        _escape_beat()
         _update_hud()
 
 ## v0.3.6 §7 — بیتِ پایانی شب ۶ (بلافاصله صفحهٔ پیروزی باز نمی‌شود):
@@ -1283,7 +1253,6 @@ func _victory_phase1() -> void:
                 shop._on_close()       # پنل فروشگاه روی صفحهٔ پیروزی نمی‌ماند
         peddler.reset()
         hud.hide_announce()
-        shop.hide_bubble()
         hud.show_victory(stats.kills, stats.earned, stats.maxCombo, stats.turKills, int(ceil(tower_hp)))
         _update_hud()
 
@@ -1310,7 +1279,6 @@ func start_night() -> void:
         # کنار برج جا نماند؛ سیگنال left هم فقط پس از خروجِ واقعی از صحنه صادر می‌شود.
         if peddler.active:
                 peddler.leave(true)
-                shop.hide_bubble()
                 _announce("غروب شد... باید رفت.", "فروشندهٔ دوره‌گرد رفت — شب بعد شاید برگشت")
         economy.peddler.here = false
         economy.save_game()
@@ -1488,11 +1456,7 @@ func _apply_dynamic_prices() -> void:
                 it["price"] = maxi(TFTD.PED_DYN_MIN, p)
 
 func _on_ped_left() -> void:
-        shop.hide_bubble()
-
-func _on_bubble_advanced() -> void:
-        # حباب قدیمی حذف شد — ادامهٔ گفتگو با لمس صفحه روی زیرنویس (بخش ۳)
-        subs.advance()
+        pass
 
 ## خرید از دستفروش: ۳۰٪ تقلبی (خط ۱۲۸۹۵)
 func buy_rare(idx: int) -> void:
@@ -2337,11 +2301,9 @@ func _game_over_arash() -> void:
         if shop.panel_open() or shop.is_panel_visible():
                 shop._on_close()
         shop.hide_overlays_close()
-        shop.hide_bubble()
         bp_ui.close_panel()
         radio.close_panel()
         peddler.reset()
-        subs.hide_now()
         hud.hide_announce()
         hud.show_player_down(false, 0.0)
         events.reset_all()
@@ -2367,11 +2329,9 @@ func _game_over() -> void:
         if shop.panel_open() or shop.is_panel_visible():
                 shop._on_close()
         shop.hide_overlays_close()
-        shop.hide_bubble()
         bp_ui.close_panel()
         radio.close_panel()
         peddler.reset()
-        subs.hide_now()
         hud.hide_announce()
         events.reset_all()               # v0.2.4 — همهٔ قفل‌ها آزاد؛ سینمایی مالک می‌شود
         _ped_pending = {}
@@ -3019,9 +2979,8 @@ func _update_texts(dt: float) -> void:
 
 # ---------------- ورودی ----------------
 func _unhandled_input(event: InputEvent) -> void:
-        # v0.2.7 بخش ۱۰ — لمس ادامهٔ دیالوگ مسدودکننده حالا در SubtitleLayer خود
-        # پردازش می‌شود (با Process Mode ALWAYS — حتی هنگام توقفِ مودال)؛
-        # این‌جا دیگر تکرار نمی‌شود تا هیچ خطی دو بار جلو نپرد.
+        # v0.4.5 — پیشروی دیالوگ‌ها با دکمهٔ «بعدی» نوار دیالوگ (hud) انجام می‌شود؛
+        # لمس آزاد صفحه دیگر دیالوگ را جلو نمی‌برد.
         if mode == "menu":
                 # v0.3.4 §8 — گارد منو: فقط Enter/Space بازی تازه می‌سازد؛ هر کلیک/لمسِ
                 # آزاد بازی جدید نمی‌سازد (قبلاً یک لمس وسط صفحه بعد از «ذخیره و خروج»

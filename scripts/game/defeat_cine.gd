@@ -11,7 +11,8 @@ extends Node2D
 ##   (همان کلاس Zombie و همان ترسیم برداری: اندازه/نسبت بدن/رنگ‌بندی/سبک هنری
 ##   یکسان — هیچ شکل جایگزین یا موقتی وجود ندارد و هیچ دارایی جدیدی تولید نشده؛
 ##   بالا-رفتن و دویدن با همان اسپرایت برداری و انیمیشن مناسب انجام می‌شود)
-## زمان‌بندی DF_T مرجع (~۲۰٪ فشرده) و زیرنویس‌های DF_CAPS عیناً همان‌ها.
+## زمان‌بندی DF_T مرجع (~۲۰٪ فشرده). v0.4.5 — زیرنویس‌های قدیمی DF_CAPS حذف شدند؛
+##   کات‌سین فقط بصری است — تنها گفتار بازی ۱۰۲ خط CSV نوار دیالوگ است.
 
 const DF_T := {
         "climbEnd": 1.35, "biteEnd": 2.0,
@@ -22,14 +23,6 @@ const DF_T := {
         "swarm": 4.25, "fadeStart": 4.6, "fadeDur": 0.8, "end": 5.6,
 }
 
-const DF_CAPS := [
-        [0.4, 1.5, "زامبی‌ها دارن بالا می‌آن...!"],
-        [1.75, 2.0, "پایه‌ها داره می‌شکنه..."],
-        [2.0, 2.35, "طبقهٔ اول فرو ریخت!"],
-        [2.65, 3.0, "طبقهٔ دوم هم...!"],
-        [3.3, 3.95, "بام می‌لغزه...!"],
-        [4.25, 4.6, "برج... از بین رفت."],
-]
 
 var view_origin := Vector2.ZERO   # v0.3.0 — مبدأ قاب دوربین برای اورلی تمام‌صفحه
 var world: Node = null
@@ -40,7 +33,6 @@ var swarmers: Array = []           # [{zombie, from_x, to_x, delay}]
 var _boom: Array = [false, false, false, false]  # انفجار طبقهٔ ۰/۱ (دو مرحله)
 var _roof_hit := false
 var _landed := false
-var _cap_idx := -1
 # ---- v0.3.1 بخش ۱۷.۵-الف — حالت واقعی آرش لحظهٔ باخت (بدون تلپورت) ----
 var _p_on_roof := false
 var _p_start := Vector2.ZERO
@@ -79,7 +71,6 @@ func setup(w: Node) -> void:
                         "delay": float(i) * 0.37, "dir": 1 if to_x > from_x else -1})
         t = 0.0
         ended = false
-        _cap_idx = -1
         if world.tower_view != null:
                 world.tower_view.reset_cine()
                 world.tower_view.cine_cracks = 0.0
@@ -250,14 +241,6 @@ func _process(dt: float) -> void:
                         A.visible = true
                         A.rotation = 0.0
                         A.position = Vector2(TFTD.TOWER_X - 74.0, TFTD.GROUND_Y)
-
-        ## زیرنویس‌های مرحله‌ای (DF_CAPS — از سیستم یکپارچهٔ زیرنویس)
-        for i in range(DF_CAPS.size()):
-                if t >= float(DF_CAPS[i][0]) and t <= float(DF_CAPS[i][1]) and _cap_idx < i:
-                        _cap_idx = i
-                        if world.subs != null:
-                                world.subs.say(str(DF_CAPS[i][2]), "n", "", false,
-                                        float(DF_CAPS[i][1]) - float(DF_CAPS[i][0]))
 
         ## ۵-b) هجوم زامبی‌های واقعی روی آوار
         if t >= float(DF_T.swarm):

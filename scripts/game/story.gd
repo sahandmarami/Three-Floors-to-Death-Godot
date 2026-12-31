@@ -23,15 +23,6 @@ signal decision_chosen(id: String, key: String)
 
 var world: Node = null
 
-# ---------- رجیستری قدیمی — فقط سه خط سینماییِ پایان فصل (کلیپ‌های t30) ----------
-const DLG := {
-        "CH1_N06_END_01": {"who": "a", "v": "t30a1", "text": "برج داره می‌ریزه! سریع، باید از اینجا بریم!"},
-        "CH1_N06_END_02": {"who": "a", "v": "t30a2", "text": "طناب رو بگیر! من ماشین رو آماده کردم. زود باش، وقت نداریم!"},
-        "CH1_N06_END_03": {"who": "n", "v": "t30n1", "text": "آن‌ها درست پیش از فروریختن برج فرار کردند؛ اما راه پناهگاه هنوز طولانی بود."},
-}
-const CH_END := ["CH1_N06_END_01", "CH1_N06_END_02", "CH1_N06_END_03"]
-const CH_END_MSG := "فصل اول به پایان رسید. مقصد بعدی: منطقهٔ صنعتی و مه."
-
 ## صبحِ بعد از هر موج → صحنهٔ CSV (فروشنده‌ها با ظاهر کاربر: ۱=شنل‌پوش ۲=کلاه‌لبه‌گرد
 ## ۳=ماسک‌دار ۴=بارانی‌زرد — ورودشان گام «peddler» همان صحنه است)
 const MORNING_SCENE := {
@@ -43,11 +34,6 @@ const MORNING_SCENE := {
 }
 ## زنجیرهٔ پس از بسته‌شدن پنجرهٔ دستفروش — صحنهٔ ۶ (پیام نیمه) → صحنهٔ ۷ (کوک رادیو)
 const CHAIN_AFTER_SHOP := {"06_baad_shab4_payam_nesfe": "07_kook_radio"}
-
-## کلیدهای قدیمی زیرنویس → کلید کارت نوار دیالوگ (خطوط سینمایی پایان فصل)
-const LEGACY_WHO := {"a": "ارشان", "p": "آرش", "n": "راوی", "r": "رادیو",
-        "d": "دستفروش", "d1": "شنل‌پوش", "b": "نگهبان", "m": "دکتر مریم"}
-
 # ---------- صف ترتیبی مرکزی (FIFO) ----------
 var _queue: Array = []            # گام‌ها: line | peddler | decision | shop | radio | call
 var _chain := ""                  # صحنهٔ پس از بسته‌شدن دستفروش (۰۶ → ۰۷)
@@ -62,9 +48,8 @@ var _decision_open := false
 var _radio_wait := false          # منتظر حل‌شدن معمای کوک رادیو
 var _shop_wait := false           # منتظر بسته‌شدن پنجرهٔ دستفروش
 var _seen := {}                   # ضدتکرار خط در یک اجرا
-var _queued_play := {}            # سازگاری v0.2.4 — دیالوگ قدیمیِ به‌تعویق‌افتاده
 var _lines_by_num := {}           # شمارهٔ خط → ردیف DialogueData
-## فقط تست/دمو — true = هیچ صحنه‌ای شروع نمی‌شود و play() فوراً on_done را صدا می‌زند
+## فقط تست/دمو — true = هیچ صحنه‌ای شروع نمی‌شود (پخش صحنه‌ها بی‌اثر می‌شود)
 var suppress := false
 
 func _ready() -> void:
@@ -126,50 +111,6 @@ func _schedule_scene(folder: String, delay: float) -> void:
                 else:
                         play_scene(folder))
 
-## صف قدیمی (سه خط پایان فصل با کلیپ‌های سینمایی) — همان امضای قبل
-func play(ids: Array, on_done: Callable = Callable()) -> void:
-        if suppress:
-                # تست/دمو — زنجیرهٔ پایان فصل بدون دیالوگ ادامه می‌یابد
-                for id in ids:
-                        _seen[str(id)] = true
-                if on_done.is_valid():
-                        on_done.call()
-                return
-        var ev: EventManager = world.events if world != null and world.get("events") != null else null
-        if ev != null:
-                if not ev.is_idle() and not ev.is_owner("peddler") and not ev.is_owner("story"):
-                        if _queued_play.is_empty():
-                                _queued_play = {"ids": ids, "on_done": on_done}
-                                ev.enqueue("story", EventManager.St.DIALOGUE_ACTIVE, _play_queued)
-                        return
-                if ev.is_idle() and not ev.is_owner("story"):
-                        ev.acquire("story", EventManager.St.DIALOGUE_ACTIVE)
-        var q: Dictionary = _queued_play
-        _queued_play = {}
-        var ids2: Array = ids
-        var done2: Callable = on_done
-        if not q.is_empty():
-                ids2 = q.get("ids", ids)
-                done2 = q.get("on_done", on_done)
-        var first := true
-        for id in ids2:
-                var L: Dictionary = DLG.get(str(id), {})
-                if L.is_empty() or _seen.has(str(id)):
-                        continue
-                _seen[str(id)] = true
-                _queue.append({"t": "legacy", "id": str(id), "first": first})
-                first = false
-        _scene_done = done2
-
-func _play_queued() -> void:
-        var q: Dictionary = _queued_play
-        _queued_play = {}
-        if q.is_empty():
-                return
-        if world != null:
-                world.events.release("story")
-        play(q.get("ids", []), q.get("on_done", Callable()))
-
 ## بازنشانی کامل (منو/شروع دوباره) — هیچ صدایی و هیچ خطی باقی نمی‌ماند
 func reset_queue() -> void:
         _queue.clear()
@@ -182,7 +123,6 @@ func reset_queue() -> void:
         _scene_done = Callable()
         scene_running = ""
         _seen.clear()
-        _queued_play = {}
         _between = 0.0
         if world != null and world.audio != null:
                 world.audio.dialogue_stop()
@@ -224,8 +164,6 @@ func _process(dt: float) -> void:
         match str(step.get("t", "")):
                 "line":
                         _play_csv_line(int(step.get("n", 0)))
-                "legacy":
-                        _play_legacy_line(str(step.get("id", "")))
                 "peddler":
                         world.peddler_enter_for_scene(int(step.get("look", 0)))
                 "decision":
@@ -251,15 +189,6 @@ func _play_csv_line(n: int) -> void:
         var sp: Dictionary = DialogueData.SPEAKERS.get(who, {})
         var path := "res://assets/audio/story/%s/%s" % [str(L.folder), str(L.file)]
         _start_line(n, who, str(L.text), Color(str(sp.get("color", "#eef1fa"))), str(sp.get("card", "")), path, float(L.secs))
-
-func _play_legacy_line(id: String) -> void:
-        var L: Dictionary = DLG.get(id, {})
-        if L.is_empty():
-                return
-        var who := str(LEGACY_WHO.get(str(L.who), "راوی"))
-        var sp: Dictionary = DialogueData.SPEAKERS.get(who, {})
-        var path: String = str(AudioSys.VOICE_CLIPS.get(str(L.v), "")) if AudioSys.VOICE_CLIPS.has(str(L.v)) else ""
-        _start_line(0, who, str(L.text), Color(str(sp.get("color", "#eef1fa"))), str(sp.get("card", "")), path, 0.0)
 
 func _start_line(n: int, who: String, text: String, col: Color, card: String, path: String, csv_secs: float) -> void:
         _line = {"n": n, "who": who, "text": text}

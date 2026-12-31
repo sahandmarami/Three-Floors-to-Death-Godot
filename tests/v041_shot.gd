@@ -29,7 +29,6 @@ func _ready() -> void:
                 await get_tree().process_frame
                 guard += 1
         world.intro_active = false
-        world.subs.hide_now()
         world.mode = "playing"
         world.wave = 1
         world.intermission = 0.0

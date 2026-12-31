@@ -125,10 +125,9 @@ func _process(_dt: float) -> void:
                                 _busy = false
                                 world.hud._close_settings()
                                 step = 14; t = 0.0
-                14: # دیالوگ داستانی + مکث — فریز فوری زیرنویس/صدا
+                14: # منوی توقف — فریز فوری دنیا (v0.4.5: زیرنویس قدیمی حذف شد)
                         if t > 0.4:
                                 world.events.acquire("story", EventManager.St.DIALOGUE_ACTIVE)
-                                world.subs.say("خط آزمایشی دیالوگ — باید با مکث فریز شود", "n", "", true)
                                 step = 15; t = 0.0
                 15:
                         if t > 0.6:
@@ -142,7 +141,6 @@ func _process(_dt: float) -> void:
                                 world._on_pause_pressed()
                                 if world.events.is_owner("story"):
                                         world.events.release("story")
-                                world.subs.hide_now()
                                 step = 17; t = 0.0
                 17: # فروشنده — فلیپ scale.x (ایستاده سمت راست برج، رو به برج)
                         if t > 0.5:

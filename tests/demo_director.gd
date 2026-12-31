@@ -105,7 +105,7 @@ func _drive(s: int, st: float) -> void:
                         world.mouse_down = false
                         world.move_dir = 0
                         if st > 1.6 and fmod(st, 1.1) < 0.03:
-                                world.subs.advance()
+                                world.story.advance()
                         if st > 2.4 and _once("shot_story"):
                                 _shot("s04_story_afterwave")
                 4:
@@ -122,7 +122,7 @@ func _drive(s: int, st: float) -> void:
                         if world.economy.peddler.here and world.peddler.phase == "enter" and _once("ped_wait"):
                                 world.peddler.position.x = TFTD.TOWER_X - 84.0
                         if world.peddler.phase == "talk" and st > 0.8 and fmod(st, 1.25) < 0.03:
-                                world.subs.advance()
+                                world.story.advance()
                         if st > 2.2 and _once("shot_m1"):
                                 _shot("s06_m1_meeting")
                         if st > dur_left(5) - 0.6 and _once("shot_peddler"):
@@ -239,7 +239,7 @@ func _drive(s: int, st: float) -> void:
                         if world.peddler.phase == "enter" and _once("ped_wait3"):
                                 world.peddler.position.x = TFTD.TOWER_X - 84.0
                         if world.peddler.phase == "talk" and st > 0.6 and fmod(st, 1.2) < 0.03:
-                                world.subs.advance()
+                                world.story.advance()
                         if st > 3.0 and _once("shot_ped_after_radio"):
                                 _shot("s13b_merchant_entered_after_radio")
                         if st > 5.0 and _once("open_ped_dlg2"):

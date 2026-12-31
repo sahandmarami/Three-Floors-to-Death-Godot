@@ -38,7 +38,9 @@ func _ready() -> void:
         check("economy exists", world.economy != null)
         check("shop ui exists", world.shop != null and world.shop.panel != null)
         check("backpack window exists (v0.2.2)", world.bp_ui != null and world.bp_ui.items_box != null)
-        check("subtitle layer exists (v0.2.2)", world.subs != null and world.subs.box != null)
+        # v0.4.5 — زیرنویس قدیمی حذف شد؛ تنها گفتار بازی نوار دیالوگ hud است
+        check("old subtitle layer removed (v0.4.5)", not ("subs" in world))
+        check("dialogue bar exists (v0.4.4)", world.hud.dlg_bar != null and not world.hud.dlg_bar.visible)
         check("audio system exists (v0.2.2)", world.audio != null)
         check("arshan exists (v0.2.2)", world.arshan != null and world.arshan.idle_frames.size() == 8
                 and world.arshan.shot_frames.size() == 4)
@@ -60,14 +62,13 @@ func _ready() -> void:
         check("intro video playing (v0.2.5)", world.video_player.visible
                 and world.video_player._paths.size() == 8)
         check("intro scene count = 4 (v0.2.3)", IntroCine.SCENES.size() == 4)
-        check("intro dlg scene1 exact (v0.2.3)", str(IntroCine.SCENES[0].lines[0].text).begins_with("همه‌چیز با یک ویروس شروع شد"))
-        check("intro dlg scene4 radio exact (v0.2.3)", str(IntroCine.SCENES[3].lines[0].v) == "r30r")
+        # v0.4.5 — دیالوگ‌های قدیمی اینترو حذف شدند؛ کات‌سین فقط بصری است
+        check("intro old dialogues removed (v0.4.5)", not ("lines" in IntroCine.SCENES[0]))
         world.video_player.teardown()   # پاکسازی ویدیو برای ادامهٔ تست
         world._on_intro_finished()      # پایان سریع اینترو برای ادامهٔ تست
         check("mode intermission after intro", world.mode == "intermission")
         check("start coins = 30", world.coins == 30, str(world.coins))
         world.intro_active = false
-        world.subs.hide_now()
         world.intermission = 0.001
         await get_tree().process_frame
         await get_tree().process_frame
@@ -298,8 +299,7 @@ func _ready() -> void:
         world.peddler.talk()
         # v0.4.4 — گفت‌وگوی فروشنده از صف داستان CSV پخش می‌شود؛ رسیدن فروشنده
         # دیگر زیرنویس مستقل نمی‌سازد و فروشگاه با گام «shop» صحنه باز می‌شود
-        check("peddler arrival is story-driven (no old subtitle)",
-                not world.subs.visible_line() and world.peddler.phase == "talk")
+        check("peddler arrival is story-driven", world.peddler.phase == "talk")
         check("peddler lines live in DialogueData (102)", DialogueData.LINES.size() == 102)
         world.story_open_peddler_shop()
         # v0.2.4 — تب دستفروش حذف شد؛ فروشگاهِ فروشنده فقط پنجرهٔ خودش است
@@ -385,7 +385,6 @@ func _ready() -> void:
         world.start_game()
         world._on_intro_finished()
         world.intro_active = false
-        world.subs.hide_now()
         world.intermission = 0.001
         await get_tree().process_frame
         await get_tree().process_frame
@@ -470,24 +469,6 @@ func _ready() -> void:
         check("peddler scale bigger than arash", TFTD.PED_SCALE > TFTD.ARASH_SCALE * 1.2)
         check("peddler scale applied", world.peddler.sprite != null)
 
-        # ---------- v0.2.2 — بخش ۳: زیرنویس تک‌خطی ----------
-        world.subs.hide_now()
-        world.subs.say("خط کوتاه", "a", "", false)
-        check("subtitle visible", world.subs.visible_line())
-        check("subtitle not blocking", not world.subs.is_blocking())
-        var long_text := "این یک متن بسیار طولانی برای آزمایش بخش‌بندی زیرنویس تک‌خطی است که باید به چند بخش متوالی تقسیم شود و هیچ کلمه‌ای از آن حذف نشود تا خوانا بماند"
-        world.subs.hide_now()
-        world.subs.say(long_text, "a", "", false)
-        check("long text split into chunks", world.subs._chunks.size() >= 2, str(world.subs._chunks.size()))
-        var joined := " ".join(PackedStringArray(world.subs._chunks))
-        check("no word lost in chunking", joined == long_text)
-        var fit_ok := true
-        for ch2 in world.subs._chunks:
-                if world.subs._measure_text(ch2, 13) > TFTD.SUB_MAX_W - 46.0 - world.subs._prefix_w("a"):
-                        fit_ok = false
-        check("every chunk fits one line", fit_ok)
-        world.subs.hide_now()
-
         # ---------- v0.2.2 — بخش ۸: رادیو ----------
         check("radio not done initially", not world.economy.radio_done)
         var coins_before_radio := world.coins
@@ -504,10 +485,9 @@ func _ready() -> void:
         check("night track selected", world.audio.music_current() == "night")
         world.audio.click()
         world.audio.coin()
-        check("voice clip map has bark aw1", world.audio.VOICE_CLIPS.has("aw1"))
-        var vdur := world.audio.speak("سلام", "a", "aw1")
-        check("bark voice clip plays", world.audio.voice_playing() and vdur > 1.0, str(vdur))
-        world.audio.voice_stop()
+        # v0.4.5 — کلیپ‌های گفتار قدیمی حذف شدند؛ تنها پلیر دیالوگ CSV
+        check("old voice clips removed (v0.4.5)", not ("VOICE_CLIPS" in world.audio))
+        check("dedicated dialogue player (v0.4.4)", world.audio.dialogue_voice_player != null)
 
         # ---------- سیو v0.2.2 ----------
         var d2 := Economy.load_save_data()
@@ -608,13 +588,8 @@ func _ready() -> void:
                 and str(line53.get("text", "")).begins_with("توجه... این فرکانس"))
         check("radio 074 = full message after tuning",
                 str(line74.get("folder", "")) == "radio" and str(line74.get("file", "")) == "074_radio.wav")
-        check("legacy CH_END lines kept for cinematic end",
-                str(StorySys.DLG["CH1_N06_END_03"].v) == "t30n1" and StorySys.CH_END.size() == 3)
-        var v44 := world.audio.VOICE_CLIPS.has("w44n2a") and world.audio.VOICE_CLIPS.has("n30a") \
-                and world.audio.VOICE_CLIPS.has("t30a1") and world.audio.VOICE_CLIPS.has("pd1i1")
-        check("story voice clips migrated (v0.2.3)", v44)
-        check("who p is Arash (v0.2.3)", str(world.subs.WHO["p"].name) == "آرش")
-        check("who d1 merchant cloak (v0.2.3)", str(world.subs.WHO["d1"].name) == "دستفروش شنل‌پوش")
+        # v0.4.5 — دیالوگ قدیمی پایان فصل و کلیپ‌های قدیمی حذف شدند
+        check("old chapter-end dialogues removed (v0.4.5)", not ("DLG" in StorySys) and not ("CH_END" in StorySys))
         # تصمیم D1 — ثبت و سیو
         world.economy.d1_choice = "probe"
         world.economy.save_game()
@@ -637,8 +612,7 @@ func _ready() -> void:
                         zz2.dead = true
         world._chapter1_end()
         check("chapter end mode (v0.2.3)", world.mode == "chapter_end")
-        world.subs.hide_now()
-        world._on_subs_advanced()       # دنبالهٔ پایان فصل → بیت فرار → پیروزی
+        # v0.4.5 — دیالوگ قدیمی پایان فصل حذف شد؛ بیتِ فرار مستقیم اجرا می‌شود
         # v0.3.6 §7 — پس از دیالوگ، بیتِ آسیب برج (۱٫۶ ثانیه) اجرا می‌شود؛
         # ترک‌ها باید رشد کنند و بدون ویدیوی فرار، پس از گذار کوتاه پیروزی بیاید
         check("escape beat: cracks start (v0.3.6)", world.tower_view.cine_cracks >= 0.0)
@@ -670,7 +644,6 @@ func _v032_checks() -> void:
         world.start_game()
         world._on_intro_finished()
         world.intro_active = false
-        world.subs.hide_now()
         world.mode = "playing"
         world.dayness = 0.0
         world.day_target = 0.0
@@ -828,7 +801,6 @@ func _v032_checks() -> void:
         world.start_game()
         world._on_intro_finished()
         world.intro_active = false
-        world.subs.hide_now()
         world.mode = "playing"
         world.dayness = 0.0
         world.player.on_roof = false
@@ -842,7 +814,6 @@ func _v032_checks() -> void:
         world.start_game()
         world._on_intro_finished()
         world.intro_active = false
-        world.subs.hide_now()
         world.mode = "playing"
         world.dayness = 0.0
         var zd := world.spawn_zombie("normal")
@@ -858,7 +829,6 @@ func _v032_checks() -> void:
         world.start_game()
         world._on_intro_finished()
         world.intro_active = false
-        world.subs.hide_now()
         world.mode = "playing"
         world.dayness = 0.0
         world.player.on_roof = false
@@ -989,7 +959,6 @@ func _v036_checks() -> void:
         world.start_game()
         world._on_intro_finished()
         world.intro_active = false
-        world.subs.hide_now()
         world.mode = "playing"
         world.wave = 1
         await get_tree().process_frame
@@ -1147,7 +1116,6 @@ func _v037_checks() -> void:
         world.start_game()
         world._on_intro_finished()
         world.intro_active = false
-        world.subs.hide_now()
         world.mode = "playing"
         world.wave = 1
         world.paused = false
@@ -1302,21 +1270,15 @@ func _v037_checks() -> void:
                 world.events.release(world.events.owner_id)
         var locked := world.events.acquire("story", EventManager.St.DIALOGUE_ACTIVE)
         check("v037 dialogue lock acquired (story)", locked)
-        world.subs.say("خط آزمایشی مکث وسط دیالوگ", "n", "", true)
-        check("v037 dialogue line visible before pause", world.subs.visible_line())
         world._on_pause_pressed()
-        check("v037 pause during dialogue freezes subs instantly",
-                world.paused and world.subs.is_frozen() and not world.subs.box.visible)
-        check("v037 pause during dialogue enters ModalGate directly",
-                world.gate.is_owner("pause_direct") and get_tree().paused)
+        check("v037 pause enters ModalGate directly",
+                world.paused and world.gate.is_owner("pause_direct") and get_tree().paused)
         world._on_pause_pressed()
-        check("v037 resume: dialogue continues from same point",
-                not world.paused and not world.gate.is_owner("pause_direct")
-                and not world.subs.is_frozen() and world.subs.box.visible)
+        check("v037 resume: world continues",
+                not world.paused and not world.gate.is_owner("pause_direct"))
         # پاک‌سازی وضعیت مکث آزمایشی
         if world.events.is_owner("story"):
                 world.events.release("story")
-        world.subs.hide_now()
         world.paused = false
         get_tree().paused = false
 
@@ -1337,7 +1299,6 @@ func _v038_checks() -> void:
         world.start_game()
         world._on_intro_finished()
         world.intro_active = false
-        world.subs.hide_now()
         world.mode = "day"
         world.wave = 1
         world.paused = false
@@ -1428,7 +1389,6 @@ func _v039_checks() -> void:
         world.start_game()
         world._on_intro_finished()
         world.intro_active = false
-        world.subs.hide_now()
         world.mode = "day"
         world.wave = 1
         world.paused = false
@@ -1679,7 +1639,6 @@ func _v041_checks() -> void:
         world.start_game()
         world._on_intro_finished()
         world.intro_active = false
-        world.subs.hide_now()
         world.mode = "playing"
         world.wave = 1
         world.paused = false

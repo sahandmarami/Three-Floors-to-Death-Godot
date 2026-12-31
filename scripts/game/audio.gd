@@ -12,92 +12,16 @@ extends Node
 ## رندر برنامه‌ایِ همان جلوه خودکار جایگزین می‌شود (بدون سکوت).
 ## صداهای غیرقابل تفکیک از موسیقی پس‌زمینه (برخورد/مرگ/سکه/...) رندر برنامه‌ای قبلی‌اند
 ## و در گزارش نسخه مستند شده‌اند؛ هیچ موسیقی/افکت تازه‌ای بدون اجازهٔ کاربر ساخته نشده.
-## گفتار: کلیپ‌های اصلی MP3 پروژه (VOICES23 مرجع) + بلیپ جایگزین شخصیت‌محور.
+## v0.4.5 — گفتار قدیمی (VOICE_CLIPS + بلیپ) حذف شد؛ تنها گفتار بازی
+## ۱۰۲ خط CSV روی dialogue_voice_player پخش می‌شود (بخش پایین فایل).
 ## مسیر همهٔ خروجی‌ها به باس‌های SFX/Music/Voice → دکمهٔ قطع صدا (Master) همه را قطع می‌کند.
 
 const SR := 32000                    # نرخ نمونه‌برداری رندر داخلی
 
-# ---------- کلیپ‌های گفتار (کاتالوگ VOICES23 مرجع → فایل‌های MP3 اصلی پروژه) ----------
-const VOICE_CLIPS := {
-        "in1p": "res://assets/audio/asset_035_1669336.mp3",
-        "in2a": "res://assets/audio/asset_036_1696191.mp3",
-        "in3p": "res://assets/audio/asset_037_1724070.mp3",
-        "in4a": "res://assets/audio/asset_038_1738893.mp3",
-        "in7p": "res://assets/audio/asset_039_1767668.mp3",
-        "in8a": "res://assets/audio/asset_040_1781211.mp3",
-        "in9p": "res://assets/audio/asset_041_1806274.mp3",
-        "in10a": "res://assets/audio/asset_042_1825066.mp3",
-        "in13p": "res://assets/audio/asset_043_1856018.mp3",
-        "in14a": "res://assets/audio/asset_044_1867898.mp3",
-        "in17a": "res://assets/audio/asset_045_1893218.mp3",
-        "in18p": "res://assets/audio/asset_046_1922506.mp3",
-        "aw1": "res://assets/audio/asset_151_3996691.mp3",
-        "aw2": "res://assets/audio/asset_152_4017785.mp3",
-        "aw3": "res://assets/audio/asset_153_4035806.mp3",
-        "aw4": "res://assets/audio/asset_154_4051652.mp3",
-        "aw5": "res://assets/audio/asset_155_4065578.mp3",
-        "aw6": "res://assets/audio/asset_156_4080400.mp3",
-        "pd1a1": "res://assets/audio/asset_170_4359223.mp3",
-        "pd1i1": "res://assets/audio/asset_167_4292735.mp3",
-        "c1er": "res://assets/audio/asset_208_5130514.mp3",
-        # ---------- صدای اینترو سینمایی v30 (asset_248..280 — همان کلیپ‌های اصلی) ----------
-        "n30a": "res://assets/audio/asset_250_6175126.mp3",
-        "n30b": "res://assets/audio/asset_251_6219773.mp3",
-        "s30a": "res://assets/audio/asset_277_6961629.mp3",
-        "s30p": "res://assets/audio/asset_280_7074962.mp3",
-        "s30b": "res://assets/audio/asset_278_6985540.mp3",
-        "s30n": "res://assets/audio/asset_279_7022507.mp3",
-        "k30a": "res://assets/audio/asset_248_6131273.mp3",
-        "k30p": "res://assets/audio/asset_249_6151600.mp3",
-        "r30r": "res://assets/audio/asset_276_6902006.mp3",
-        "r30a": "res://assets/audio/asset_273_6795072.mp3",
-        "r30p": "res://assets/audio/asset_275_6872334.mp3",
-        "r30n": "res://assets/audio/asset_274_6818600.mp3",
-        "t30a1": "res://assets/audio/asset_285_7182997.mp3",
-        "t30a2": "res://assets/audio/asset_286_7202173.mp3",
-        "t30n1": "res://assets/audio/asset_290_7316637.mp3",
-        # ---------- صدای رویدادهای شب ۱..۶ فصل ۱ (مهاجرت از VOICES44_DATA مرجع) ----------
-        "w44n1a": "res://assets/audio/asset_w44_w44n1a_3070000_c3a1427.mp3",
-        "w44n1b": "res://assets/audio/asset_w44_w44n1b_4440000_c114507.mp3",
-        "w44n2a": "res://assets/audio/asset_w44_w44n2a_6480000_cd4f592.mp3",
-        "w44n2b": "res://assets/audio/asset_w44_w44n2b_6050000_36aa120.mp3",
-        "w44n2c": "res://assets/audio/asset_w44_w44n2c_6700000_8e9792a.mp3",
-        "w44n3a": "res://assets/audio/asset_w44_w44n3a_5420000_1a51a7a.mp3",
-        "w44n3b": "res://assets/audio/asset_w44_w44n3b_5380000_298d762.mp3",
-        "w44n3c": "res://assets/audio/asset_w44_w44n3c_6530000_23b75dc.mp3",
-        "w44n3d": "res://assets/audio/asset_w44_w44n3d_6840000_72c85b4.mp3",
-        "w44n3e": "res://assets/audio/asset_w44_w44n3e_5690000_3279c2b.mp3",
-        "w44n4r": "res://assets/audio/asset_w44_w44n4r_6860000_4f3da01.mp3",
-        "w44n4a": "res://assets/audio/asset_w44_w44n4a_5570000_ce66b44.mp3",
-        "w44n4b": "res://assets/audio/asset_w44_w44n4b_7900000_a6088f1.mp3",
-        "w44n5a": "res://assets/audio/asset_w44_w44n5a_5540000_d254793.mp3",
-        "w44n5b": "res://assets/audio/asset_w44_w44n5b_6170000_d6aeedf.mp3",
-        "w44n5c": "res://assets/audio/asset_w44_w44n5c_1490000_35567d5.mp3",
-        "w44n5d": "res://assets/audio/asset_w44_w44n5d_5540000_9d661dc.mp3",
-        "w44n6a": "res://assets/audio/asset_w44_w44n6a_5690000_9af6e3e.mp3",
-        "w44n6b": "res://assets/audio/asset_w44_w44n6b_5740000_5b76713.mp3",
-        "w44m1a": "res://assets/audio/asset_w44_w44m1a_6910000_88eed9a.mp3",
-        "w44m1b": "res://assets/audio/asset_w44_w44m1b_4100000_fc5c1d7.mp3",
-        "w44m1c": "res://assets/audio/asset_w44_w44m1c_7250000_389855b.mp3",
-}
-
-# پروفایل صوتی شخصیت‌ها (خط ۸۷۳۹ مرجع): f=فرکانس بلیپ، w=موج، r=سرعت‌مبنای مدت
-const WHO_PROFILE := {
-        "n": {"f": 262.0, "w": "sine", "r": 0.95, "g": 1.0},
-        "a": {"f": 415.0, "w": "triangle", "r": 1.12, "g": 1.0},
-        "p": {"f": 330.0, "w": "triangle", "r": 1.0, "g": 1.0},
-        "r": {"f": 208.0, "w": "square", "r": 1.05, "g": 1.1},
-        "b": {"f": 131.0, "w": "sawtooth", "r": 0.78, "g": 1.2},
-        "d": {"f": 294.0, "w": "triangle", "r": 1.06, "g": 1.0},
-        "d1": {"f": 288.0, "w": "triangle", "r": 1.04, "g": 1.05},
-}
-
 var _pool: Array = []                # استخر AudioStreamPlayer برای SFX
-var _voice_p: AudioStreamPlayer      # پخش کلیپ گفتار (اینترنو/بلیپ‌های قدیمی)
 # v0.4.4 §2 — تنها پلیر گفتارِ دیالوگ داستانی (۱۰۲ خط)؛ تمام خط‌های داستانی از همین
 # یک پلیر پخش می‌شوند تا هیچ‌وقت دو صدای دیالوگ هم‌زمان نشود؛ صف ترتیبی در StorySys
 var dialogue_voice_player: AudioStreamPlayer
-var _voice_key := ""
 var _dlg_cache := {}                 # مسیر کلیپ دیالوگ → AudioStream (کش)
 var _music_a: AudioStreamPlayer      # قطعهٔ فعلی
 var _music_b: AudioStreamPlayer      # قطعهٔ در حال کراس‌فید
@@ -106,7 +30,6 @@ var _music_tweens: Array = []
 var _sfx_cache := {}                 # نام جلوه → AudioStreamWAV
 var _track_cache := {}               # نام قطعه → AudioStreamWAV (لوپ کامل)
 var _radio_noise: AudioStreamPlayer  # نویز زندهٔ رادیو
-var _blip_gate := 0.0
 var _duck_tw: Tween
 
 func _ready() -> void:
@@ -118,11 +41,7 @@ func _ready() -> void:
                 p.bus = sfx_bus
                 add_child(p)
                 _pool.append(p)
-        _voice_p = AudioStreamPlayer.new()
-        _voice_p.bus = voc_bus
-        add_child(_voice_p)
-        _voice_p.finished.connect(_on_voice_finished)
-        # v0.4.4 §2 — پلیر اختصاصی دیالوگ داستانی (جدا از _voice_p اینترنو)
+        # v0.4.4 §2 / v0.4.5 — تنها پلیر گفتار بازی (۱۰۲ خط CSV)
         dialogue_voice_player = AudioStreamPlayer.new()
         dialogue_voice_player.name = "DialogueVoicePlayer"
         dialogue_voice_player.bus = voc_bus
@@ -774,55 +693,6 @@ func dialogue_playing() -> bool:
 
 func _on_dlg_finished() -> void:
         music_unduck()
-
-# ============================================================ گفتار (VOICE مرجع)
-## پخش یک خط: کلیپ اصلی اگر موجود، وگرنه بلیپ. خروجی: مدت (ثانیه)
-func speak(text: String, who: String, key := "") -> float:
-        voice_stop()
-        if text.is_empty():
-                return 0.0
-        var muted: bool = not AudioServer.is_bus_mute(AudioServer.get_bus_index("Master")) and false
-        var pr: Dictionary = WHO_PROFILE.get(who, {"f": 320.0, "w": "triangle", "r": 1.0, "g": 1.0})
-        if key != "" and VOICE_CLIPS.has(key):
-                var path: String = VOICE_CLIPS[key]
-                if ResourceLoader.exists(path):
-                        var st: AudioStream = load(path)
-                        if st != null:
-                                _voice_key = key
-                                _voice_p.stream = st
-                                _voice_p.volume_db = linear_to_db(0.55 * float(pr.get("g", 1.0)))
-                                _voice_p.play()
-                                music_duck(0.35)
-                                return st.get_length()
-        # جایگزین بلیپ — مدت مثل مرجع: 0.65 + words*0.46/r
-        var words := text.strip_edges().split(" ").size()
-        return clampf(0.65 + words * (0.46 / float(pr.get("r", 1.0))), 1.1, 7.5)
-
-func voice_playing() -> bool:
-        return _voice_p != null and _voice_p.playing
-
-func _on_voice_finished() -> void:
-        _voice_key = ""
-        music_unduck()
-
-func voice_stop() -> void:
-        if _voice_p != null and _voice_p.playing:
-                _voice_p.stop()
-        _voice_key = ""
-        music_unduck()
-
-## بلیپ یک هجا — با هر حرف تازهٔ زیرنویس صدا زده می‌شود (max ۱۵ در ثانیه)
-func blip(who: String) -> void:
-        var now := Time.get_ticks_msec()
-        if now - _blip_gate < 64:
-                return
-        _blip_gate = now
-        var pr: Dictionary = WHO_PROFILE.get(who, {"f": 320.0, "w": "triangle"})
-        var f := float(pr.get("f", 320.0)) * randf_range(0.9, 1.14)
-        var key := "blip_" + str(pr.get("w", "triangle"))
-        if not _sfx_cache.has(key):
-                _sfx_cache[key] = _wav_from(_render_osc(str(pr.get("w", "triangle")), f, f * 0.82, 0.05, 0.06))
-        play(key)
 
 # ============================================================ نویز زندهٔ رادیو
 func radio_noise_set(openness: float) -> void:

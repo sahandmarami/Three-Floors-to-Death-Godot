@@ -74,7 +74,6 @@ func _ready() -> void:
 
         # ---------- ادامهٔ بازی هرگز ویدیو را پخش نمی‌کند ----------
         world.intro_active = false
-        world.subs.hide_now()
         world.intermission = 0.001
         await get_tree().process_frame
         world.economy.save_game()
@@ -156,12 +155,9 @@ func _ready() -> void:
         check("shop scroll cap 262", world.shop.scroll.custom_minimum_size.y <= 262.0)
         check("backpack panel compact 380", world.bp_ui.panel.custom_minimum_size.x == 380)
         world.shop._on_close()
-        # زیرنویس: فونت Medium + کادر تک‌خطی
-        var subf: FontFile = world.subs.rtl_text.get_theme_font("normal_font")
-        check("subtitle uses Medium weight (نه همه Bold)", subf != null
-                and subf.get_font_name().contains("Medium"))
-        check("subtitle single-line box exists", world.subs.box != null
-                and world.subs.rtl_text.autowrap_mode == TextServer.AUTOWRAP_OFF)
+        # v0.4.5 — زیرنویس قدیمی حذف شد؛ تنها گفتار بازی نوار دیالوگ hud است
+        check("old subtitle removed (v0.4.5)", not ("subs" in world))
+        check("dialogue bar exists (v0.4.4)", world.hud.dlg_bar != null)
         # تم: متن معمولی Regular، برچسب Medium، دکمه SemiBold
         var th: Theme = UiKit.shared_theme()
         check("theme default font Regular", th.default_font.resource_path.contains("Regular"), th.default_font.resource_path)

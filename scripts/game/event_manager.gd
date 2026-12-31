@@ -25,11 +25,9 @@ signal state_changed(new_state: int, owner_id: String)
 
 enum St { IDLE, RADIO_ACTIVE, MERCHANT_ACTIVE, DIALOGUE_ACTIVE, CUTSCENE_ACTIVE, SHOP_OPEN, INVENTORY_OPEN, PAUSED, INFO_WINDOW, DECISION_ACTIVE }
 
-## v0.2.7 بخش ۱۰ — نقشهٔ مودال‌ها: true = زیرنویس/دیالوگ هم مخفی و منجمد
-## (پنجرهٔ توضیحات، رادیو، کارت تصمیم، منوی توقف). پنجرهٔ دستفروش مستقیماً
-## با ModalGate و با اجازهٔ فعالیت دیالوگ خودش مودال می‌شود.
-## v0.3.4 §11 — فروشگاه/کوله هم مودال واقعی شدند (دستور: «هنگام باز بودن پنل
+## v0.3.4 §11 — فروشگاه/کوله هم مودال واقعی‌اند (دستور: «هنگام باز بودن پنل
 ## Modal، بازی پشت آن متوقف شود») — زامبی/شلیک/حرکت پشت پنل ادامه نمی‌یابد
+## v0.4.5 — زیرنویس قدیمی حذف شد؛ همهٔ وضعیت‌های زیر مودال واقعی می‌مانند
 const MODAL_FREEZE := {
         St.PAUSED: true,
         St.RADIO_ACTIVE: true,
@@ -85,7 +83,7 @@ func _grant(id: String, st: St) -> void:
         _grace_left = -1.0
         # v0.2.7 بخش ۱۰ — وضعیت مودال = توقف واقعی دنیا (SceneTree.paused)
         if gate != null and MODAL_FREEZE.has(st):
-                gate.enter(id, bool(MODAL_FREEZE[st]))
+                gate.enter(id)
         state_changed.emit(state, id)
 
 ## آزادکردن قفل — فقط دارنده. پس از آزادشدن مهلتِ آرام آغاز می‌شود.
